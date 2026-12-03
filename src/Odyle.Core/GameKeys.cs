@@ -2,19 +2,66 @@ namespace Odyle.Core;
 
 /// <summary>
 /// The own character's key counts, from the same stat records as Odyle (resource ids, base and
-/// bonus as the game shows them, docs/packet-reader.md Wire format): Shugo Festival keys and the
-/// Dimensional Invasion reward keys. The backend stores them under the decoder's adapter name.
+/// bonus as the game shows them, docs/packet-reader.md Wire format). Only the Shugo Festival keys
+/// are read so far; the Dimensional Invasion reward keys wait until a spent key shows which of
+/// InvasionCandidates they are. The backend stores them under the decoder's adapter name.
 /// </summary>
 public static class GameKeys
 {
-    /// <summary>Shugo Festival keys, bytes 01 B4 C4 04 on the wire: base and bonus, shown "3+3" in the game.</summary>
-    public const uint ShugoResource = 80000001;
-    /// <summary>Dimensional Invasion reward keys: base only so far (tag 04, 5 to 7 seen). The id is the strong candidate
-    /// of the 2026-12-03 probe, not yet confirmed against the game's window: change it here only.</summary>
-    public const uint InvasionResource = 90000004;
+    /// <summary>Shugo Festival keys: resource 1, the snapshot's first record, base and bonus as the game's festival
+    /// window shows them ("2(+3)/21"), the same on every character of the server. A spent key took the base from 3
+    /// to 2 on 2026-12-03. (80000001, read as these keys in 1.3.0, is another, per-character counter.)</summary>
+    public const uint ShugoResource = 1;
+    /// <summary>The Dimensional Invasion reward keys are one of these, not read yet: both are 7 (the keys' cap) on
+    /// every character and refill at the 07:00 UTC reset. The log names each change, so the next key spent at an
+    /// invasion tells which. (90000004, read as these keys in 1.3.0, differs per character.)</summary>
+    public static readonly IReadOnlyList<uint> InvasionCandidates = [102, 103];
     /// <summary>A total above this is no key count: the record is not read.</summary>
     public const int Limit = 1000;
-    public static bool IsKey(uint resource) => resource is ShugoResource or InvasionResource;
+    public static bool IsKey(uint resource) => resource == ShugoResource;
+    public static bool IsInvasionCandidate(uint resource) => resource is 102 or 103;
+
+    /// <summary>
+    /// The stat snapshot (0B61) walked whole with the live client's record format: a tag, the resource id (u32 LE),
+    /// the base varint (tag bit 4), the bonus varint (bit 8), then 8 bytes for bit 1 and 8 for bit 2 (timers: 3 and
+    /// 7 hours in milliseconds are seen). Null unless the records end exactly with the payload and its count, so a
+    /// layout this does not understand yields nothing rather than a guess. Never throws.
+    /// </summary>
+    public static List<StatRecord>? Walk(ReadOnlySpan<byte> payload)
+    {
+        var p = 0;
+        if (!OdyleDecoder.TryVarint(payload, ref p, out var count) || count > (ulong)payload.Length / 5) return null;
+        var records = new List<StatRecord>((int)count);
+        for (var i = 0UL; i < count; i++)
+        {
+            if (payload.Length - p < 5 || (payload[p] & ~0x0f) != 0) return null;
+            var tag = payload[p]; var resource = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(payload[(p + 1)..]); p += 5;
+            ulong value = 0, bonus = 0;
+            if ((tag & 4) != 0 && !OdyleDecoder.TryVarint(payload, ref p, out value)) return null;
+            if ((tag & 8) != 0 && !OdyleDecoder.TryVarint(payload, ref p, out bonus)) return null;
+            var timers = ((tag & 1) != 0 ? 8 : 0) + ((tag & 2) != 0 ? 8 : 0);
+            if (payload.Length - p < timers) return null;
+            p += timers;
+            records.Add(new(tag, resource, (long)value, (long)bonus));
+        }
+        return p == payload.Length ? records : null;
+    }
+
+    /// <summary>The Shugo Festival keys of a walked snapshot: null without their record, with records that disagree,
+    /// with timer bits (never seen on it: where their bytes sit beside the values is not known) or above Limit.</summary>
+    public static KeyCount? Shugo(IReadOnlyList<StatRecord> records)
+    {
+        KeyCount? found = null;
+        foreach (var record in records)
+        {
+            if (record.Resource != ShugoResource) continue;
+            if ((record.Tag & 3) != 0 || record.Total > Limit) return null;
+            var count = new KeyCount((int)record.Base, (int)record.Bonus);
+            if (found is { } first && first != count) return null;
+            found = count;
+        }
+        return found;
+    }
 }
 
 /// <summary>One key count: base and bonus as the game shows them ("3+3"; "6" when the bonus is 0).</summary>
