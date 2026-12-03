@@ -2,6 +2,12 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it.
 
+## 1.3.0 · 2026-12-03
+
+### New
+- The card shows your character's keys beside the cubes, as the game shows them: **Shugo 3+3** for your Shugo Festival keys (the keys you have plus the extra ones) and **Invasion 6** for your Dimensional Invasion reward keys. The line appears once the game has told Odyle a key count, after your next login, teleport or channel change, or when a count changes.
+- Odyle sends those key counts to your account with your Odyle, so the dashboard can show them too. A server that does not know them yet simply gets none.
+
 ## 1.2.2 · 2026-11-27
 
 ### Changed

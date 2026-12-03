@@ -132,7 +132,7 @@ public partial class MainWindow : Window
     public MainWindow(bool enableTray, Preferences? saved = null)
     {
         // Starting over also forgets where the named character was and the party it was in.
-        attribution = new(publishDelay, () => { locations.Reset(); groups.Reset(); });
+        attribution = new(publishDelay, () => { locations.Reset(); groups.Reset(); keys.Clear(); });
         reminders = new(() => preferences, saved => PreferencesStore.Save(preferences = saved), Notify);
         partyQueue = new(() => api, id => rooms.Any(r => r.Id == id), ApplyRoomsAsync, ApplySnapshots);
         updates = new(() => api, () => quitting, () => busy, card => { RenderUpdate(); if (card) RenderHero(); }, NotifyReady, Status, () => QuitAsync(restart: true));
@@ -193,6 +193,7 @@ public partial class MainWindow : Window
         link.Heartbeat.Tick += async (_, _) => await Guarded("The heartbeat", PulseAsync);
         npcapTimer.Tick += async (_, _) => await Guarded("The Npcap check", NpcapTickAsync);
         publishDelay.Tick += async (_, _) => await Guarded("Sending the reading", async () => { publishDelay.Stop(); AttributePending(); RenderHero(); await PublishLatestAsync(); });
+        keysDelay.Tick += async (_, _) => await Guarded("Sending the key counts", () => { keysDelay.Stop(); return SendKeysAsync(); });
         // Every second: a failure is logged once per distinct message and the next tick runs as usual (#83).
         clock.Tick += (_, _) => GuardedTick("The one-second tick", Tick);
         clock.Start();
@@ -571,7 +572,7 @@ public partial class MainWindow : Window
             : T("No reading yet · start the reader before logging in.");
         // A saved live reading needs no caption: the card shows the total only.
         ReadingLabel.Visibility = ReadingLabel.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        RenderClock();
+        RenderClock(); RenderKeys();
         var name = character?.CharacterName ?? accountName;
         var tip = offline ? T("Odyle · Offline") : !connected ? T("Odyle · Not connected") : value is { } shown ? $"Odyle · {name} · {shown.ToString("N0", Culture)}" : $"Odyle · {name}";
         tray.ShowTip(tip);
@@ -1855,6 +1856,7 @@ public partial class MainWindow : Window
         next.LocationObserved += location => Dispatcher.BeginInvoke(() => OnLocation(next, location));
         next.GroupObserved += change => Dispatcher.BeginInvoke(() => OnGroup(next, change));
         next.TeammatesObserved += names => Dispatcher.BeginInvoke(() => OnTeammates(next, names));
+        next.KeysObserved += observed => Dispatcher.BeginInvoke(() => OnKeys(next, observed));
         next.ReadPvp = PvpWanted; next.PvpObserved += e => Dispatcher.BeginInvoke(() => OnPvp(next, e));
         // Decoder diagnostics for a value that is wrong or missing: every Odyle update, stat
         // snapshot and identity, and once per run each distinct stat frame layout and each other
@@ -1870,10 +1872,24 @@ public partial class MainWindow : Window
         next.UpdateObserved += u =>
         {
             var odyle = u.Resource == OdyleDecoder.OdyleResource;
+            // The key counts' changes have their own line below.
+            if (GameKeys.IsKey(u.Resource) && trace is null) return;
             if (!odyle) lock (resources) if (resources.Count >= limit || !resources.Add(u.Resource)) return;
             Log.Info($"Decoder: {(odyle ? "Odyle update" : "stat update, not Odyle (once per run)")}, resource {u.Resource}, tag {u.Tag:X2}, direction {u.Direction}, values {u.Base} + {u.Bonus}, {u.TrailerBytes} trailer bytes.");
         };
         next.SnapshotObserved += s => Log.Info($"Decoder: stat snapshot, {s.PayloadBytes} bytes, {(s.Records is { } count ? $"{count} records" : "layout not walked")}, {(s.Fields.Length == 0 ? "no Odyle record" : string.Join("; ", s.Fields.Select(f => $"Odyle {f.Base} + {f.Bonus} (tag {f.Tag:X2} at {f.Offset})")))}, {(s.Read ? "read" : "not read")}.");
+        // Every change of a key count, numbers only.
+        var keysLogged = new KeyCount?[2];
+        next.KeysObserved += k =>
+        {
+            lock (keysLogged)
+                foreach (var (index, name, count) in new[] { (0, "Shugo Festival keys", k.Shugo), (1, "Dimensional Invasion keys", k.Invasion) })
+                {
+                    if (count is not { } now || keysLogged[index] == now) continue;
+                    var before = keysLogged[index]; keysLogged[index] = now;
+                    Log.Info($"Decoder: {name} {now.Base} + {now.Bonus} ({(k.Source == CandidateSource.Snapshot ? "snapshot" : "update")}{(before is { } was ? $", was {was.Base} + {was.Bonus}" : "")}).");
+                }
+        };
         next.LayoutObserved += l => { lock (layouts) if (layouts.Count >= limit || !layouts.Add(l)) return; Log.Info($"Decoder: stat frame {l.Opcode:X4} {l.Header0:X2} {l.Header1:X2} {l.Header2:X2}, {l.PayloadBytes} bytes."); };
         next.IdentityObserved += identity => Log.Info($"Decoder: own character {identity.CharacterName}, server {identity.ServerId} ({identity.Server ?? "unmapped"}, {identity.Region ?? "unmapped region"}), class {identity.Class}.");
         try { startCapture(next); }
@@ -2013,7 +2029,7 @@ public partial class MainWindow : Window
             // The game switched characters on this connection: until it names the new one, no reading may be
             // attributed to either character. Once it named the new one, a second interface's report changes nothing.
             if (capture != source || !attribution.Switched(character)) return;
-            locations.Switched();
+            locations.Switched(); if (keys.Switched()) RenderKeys();
             await InvalidateActiveAsync(); SetReaderState(ReaderState.Listening, T("Character changed · detecting the new character.")); RenderHero();
         }
         finally { operations.Release(); }
@@ -2071,8 +2087,9 @@ public partial class MainWindow : Window
             _ = SendTeammatesAsync();
             // PvP events read before the character was saved are its own.
             _ = SendPvpAsync();
-            // A snapshot still waiting for its owner belongs to the character just named.
+            // A snapshot still waiting for its owner belongs to the character just named, and so do its key counts.
             attribution.Claim(key);
+            if (attribution.DetectedKey == key && currentCharacterId.Length > 0) { keys.Named(currentCharacterId); RenderKeys(); ScheduleKeys(); }
             if (attribution.Latest is not null) await PublishCoreAsync();
             RenderHero();
         }
@@ -2263,6 +2280,91 @@ public partial class MainWindow : Window
         }
     }
 
+    // ----- Key counts -----
+    // The own character's Shugo Festival and Dimensional Invasion keys (GameKeys), read from the same stat
+    // frames as Odyle. KeyTracker decides which character they belong to; they show on the card beside the
+    // cubes and go to POST /api/odyle/keys (KeysReporter): once the game named the character and it is
+    // saved, again when a count changes (changes within KeysCoalesce go as one), and again under a new
+    // reader session. Never while the readers are paused; a server from before key counts (404) gets none
+    // on this connection, another failure is tried again after Retry.Backoff.
+    private static readonly TimeSpan KeysCoalesce = TimeSpan.FromSeconds(2);
+    private readonly KeyTracker keys = new();
+    internal KeyTracker Keys => keys;
+    private readonly DispatcherTimer keysDelay = new() { Interval = KeysCoalesce };
+    private bool keysSending;
+    private void OnKeys(PacketCapture source, KeysObservation observed)
+    {
+        if (capture != source || attribution.TwoClients) return;
+        var changed = keys.Observe(observed, DateTimeOffset.UtcNow);
+        if (NamedAndSaved) keys.Settle(currentCharacterId, DateTimeOffset.UtcNow);
+        if (changed) RenderKeys();
+        ScheduleKeys();
+    }
+    // A send soon, unless one is already timed (a change within the wait, or a retry's wait, goes with it).
+    private void ScheduleKeys()
+    {
+        if (keysDelay.IsEnabled || !keys.Any) return;
+        keysDelay.Interval = KeysCoalesce; keysDelay.Start();
+    }
+    private async Task SendKeysAsync()
+    {
+        var state = connection; var now = DateTimeOffset.UtcNow;
+        if (NamedAndSaved) keys.Settle(currentCharacterId, now);
+        if (keysSending || readerPaused || capture is null || !NamedAndSaved || api is not { } current || !keys.Any || keys.Owner != currentCharacterId) return;
+        var (owner, shugo, invasion, session) = (keys.Owner, keys.Shugo, keys.Invasion, link.SessionId);
+        var signature = KeysReporter.Signature(session, owner, shugo, invasion);
+        if (!state.Keys.Due(signature, now)) return;
+        keysSending = true;
+        try
+        {
+            await current.KeysAsync(session, owner, shugo, invasion);
+            if (state.Keys.Failures > 0) Log.Info("The key counts are sent again.");
+            state.Keys.Sent(signature);
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (state.Keys.NotFound()) Log.Info("The server does not take key counts (a dashboard from before them); none are sent until Odyle connects again.");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.ServiceUnavailable && error.Message == PartyApi.ReadersPaused) { NoteReaderPause(true); }
+        catch (ServerBusyException error) { state.Keys.Busy(error.Until); Retime(error.Until - DateTimeOffset.UtcNow); }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.BadRequest)
+        {
+            state.Keys.Refused(signature); Log.Warn($"The server refused the key counts: {error.Message}");
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            var wait = state.Keys.Failed(DateTimeOffset.UtcNow);
+            if (state.Keys.Failures == 1) Log.Info($"The key counts were not sent: {Describe(error)}; trying again in {Wait(wait)}.");
+            Retime(wait);
+        }
+        finally { keysSending = false; }
+        // A change while that request was on its way goes now.
+        if (state == connection && api is not null && keys.Any && state.Keys.Due(KeysReporter.Signature(link.SessionId, keys.Owner, keys.Shugo, keys.Invasion), DateTimeOffset.UtcNow)) ScheduleKeys();
+        void Retime(TimeSpan wait)
+        {
+            if (state != connection) return;
+            keysDelay.Stop(); keysDelay.Interval = wait < KeysCoalesce ? KeysCoalesce : wait; keysDelay.Start();
+        }
+    }
+    // The card's keys line beside the cubes: SHUGO 3+3 · INVASION 6, hidden until a key count is known.
+    private void RenderKeys()
+    {
+        var shown = capture is not null && keys.Any && !attribution.TwoClients;
+        KeysLine.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        if (!shown) { KeysLabel.Inlines.Clear(); KeysLine.ToolTip = null; return; }
+        KeysLabel.Inlines.Clear();
+        var hints = new List<string>();
+        void Add(string caption, KeyCount count)
+        {
+            if (KeysLabel.Inlines.Count > 0) KeysLabel.Inlines.Add(new System.Windows.Documents.Run("  ·  ") { Foreground = Brush("Faint") });
+            KeysLabel.Inlines.Add(new System.Windows.Documents.Run(caption) { FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("Muted") });
+            KeysLabel.Inlines.Add(new System.Windows.Documents.Run(" " + count) { FontWeight = FontWeights.SemiBold });
+        }
+        if (keys.Shugo is { } shugo) { Add(T("SHUGO"), shugo); hints.Add(T("Shugo Festival keys · {0} + {1} as the game shows them", shugo.Base, shugo.Bonus)); }
+        if (keys.Invasion is { } invasion) { Add(T("INVASION"), invasion); hints.Add(invasion.Bonus == 0 ? T("Dimensional Invasion keys · {0} as the game shows them", invasion.Base) : T("Dimensional Invasion keys · {0} + {1} as the game shows them", invasion.Base, invasion.Bonus)); }
+        KeysLine.ToolTip = string.Join("\n", hints);
+    }
+
     // ----- Restart hand-over -----
     // The character the reader keeps live right now: named by the game, saved, its reading sent.
     private Handover? LiveHandover()
@@ -2355,6 +2457,8 @@ public partial class MainWindow : Window
         Log.Info("Started a new publisher session."); NoteServerVersion(); Status(""); NoteReaderPause(session.ReaderPaused); NoteShareLocation(session.ShareLocation); NotePvpStats(session.PvpStats); NoteShareTeammates(session.ShareTeammates);
         if (readerPaused) await FollowReaderPauseAsync();
         if (capture is not null && attribution.Latest is not null) await PublishCoreAsync();
+        // The key counts go again under the new session.
+        ScheduleKeys();
         RenderHero();
     }
     private async Task PulseAsync()
@@ -2382,6 +2486,8 @@ public partial class MainWindow : Window
             NoteReaderPause(answer.ReaderPaused); await FollowReaderPauseAsync(); NoteShareLocation(answer.ShareLocation); NotePvpStats(answer.PvpStats); NoteShareTeammates(answer.ShareTeammates);
             // PvP events that could not be sent (no connection, a busy server) go with the next heartbeat.
             _ = SendPvpAsync();
+            // Key counts waiting for their owner or for a retry are looked at with each heartbeat too.
+            ScheduleKeys();
             if (busyShown || StatusLabel.Text == T("Server busy · retrying now.")) { busyShown = false; Status(""); }
             if (pendingIdentity is { } retry) { pendingIdentity = null; _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character", () => SaveDetectedCharacterAsync(retry.Capture, retry.Identity))); }
         }

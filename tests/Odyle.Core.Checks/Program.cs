@@ -4,6 +4,7 @@
 //   dotnet run --project tests/Odyle.Core.Checks -c Release -- <url> <code>        also against a live backend
 var run = new CheckRunner(args);
 run.Add("Packet", PacketChecks.Run);
+run.Add("Keys", KeysChecks.Run);
 run.Add("Capture", CaptureChecks.Run);
 run.Add("Location", LocationChecks.Run);
 run.Add("Group", GroupChecks.Run);
