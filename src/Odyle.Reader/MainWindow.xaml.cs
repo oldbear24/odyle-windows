@@ -1869,11 +1869,26 @@ public partial class MainWindow : Window
         }
         // The map of every world load, for naming maps on the dashboard; positions are never logged.
         next.LocationObserved += l => { if (l.Map is { } map) Log.Info($"Decoder: world load on map {map}."); };
+        // The Dimensional Invasion key candidates (GameKeys.InvasionCandidates): every change, numbers only, so
+        // the next key spent at an invasion shows which of them the keys are.
+        var candidates = new Dictionary<uint, (long Base, long Bonus)>();
+        void Candidate(uint resource, long value, long bonus, string source)
+        {
+            lock (candidates)
+            {
+                var known = candidates.TryGetValue(resource, out var was);
+                if (known && was == (value, bonus)) return;
+                candidates[resource] = (value, bonus);
+                Log.Info($"Decoder: invasion key candidate {resource} {value} + {bonus} ({source}{(known ? $", was {was.Base} + {was.Bonus}" : "")}).");
+            }
+        }
+        next.SnapshotWalked += records => { foreach (var r in records) if (GameKeys.IsInvasionCandidate(r.Resource)) Candidate(r.Resource, r.Base, r.Bonus, "snapshot"); };
         next.UpdateObserved += u =>
         {
             var odyle = u.Resource == OdyleDecoder.OdyleResource;
-            // The key counts' changes have their own line below.
-            if (GameKeys.IsKey(u.Resource) && trace is null) return;
+            if (GameKeys.IsInvasionCandidate(u.Resource)) Candidate(u.Resource, u.Base, u.Bonus, "update");
+            // The key counts' and the candidates' changes have their own lines.
+            if ((GameKeys.IsKey(u.Resource) || GameKeys.IsInvasionCandidate(u.Resource)) && trace is null) return;
             if (!odyle) lock (resources) if (resources.Count >= limit || !resources.Add(u.Resource)) return;
             Log.Info($"Decoder: {(odyle ? "Odyle update" : "stat update, not Odyle (once per run)")}, resource {u.Resource}, tag {u.Tag:X2}, direction {u.Direction}, values {u.Base} + {u.Bonus}, {u.TrailerBytes} trailer bytes.");
         };
@@ -1885,6 +1900,7 @@ public partial class MainWindow : Window
             lock (keysLogged)
                 foreach (var (index, name, count) in new[] { (0, "Shugo Festival keys", k.Shugo), (1, "Dimensional Invasion keys", k.Invasion) })
                 {
+                    // A switch to another character on the server shows the same keys: nothing to log.
                     if (count is not { } now || keysLogged[index] == now) continue;
                     var before = keysLogged[index]; keysLogged[index] = now;
                     Log.Info($"Decoder: {name} {now.Base} + {now.Bonus} ({(k.Source == CandidateSource.Snapshot ? "snapshot" : "update")}{(before is { } was ? $", was {was.Base} + {was.Bonus}" : "")}).");

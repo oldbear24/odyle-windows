@@ -2,6 +2,12 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it.
 
+## 1.3.1 · 2026-12-03
+
+### Fixed
+- The Shugo Festival keys on the card now match the festival window: **Shugo 2+3** when the game shows *2(+3)*, the same on every character of your server. 1.3.0 read another counter that only matched by chance, so your other characters showed different numbers.
+- The Dimensional Invasion keys are hidden until Odyle reads the right number. 1.3.0 showed a counter that is not the invasion keys. They come back in a later update.
+
 ## 1.3.0 · 2026-12-03
 
 ### New
