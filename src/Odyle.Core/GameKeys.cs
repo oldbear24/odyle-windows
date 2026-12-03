@@ -2,9 +2,9 @@ namespace Odyle.Core;
 
 /// <summary>
 /// The own character's key counts, from the same stat records as Odyle (resource ids, base and
-/// bonus as the game shows them, docs/packet-reader.md Wire format). Only the Shugo Festival keys
-/// are read so far; the Dimensional Invasion reward keys wait until a spent key shows which of
-/// InvasionCandidates they are. The backend stores them under the decoder's adapter name.
+/// bonus as the game shows them, docs/packet-reader.md Wire format): the Shugo Festival keys and
+/// the Dimensional Invasion reward keys, both shared by the characters of a server. The backend
+/// stores them under the decoder's adapter name.
 /// </summary>
 public static class GameKeys
 {
@@ -12,14 +12,13 @@ public static class GameKeys
     /// window shows them ("2(+3)/21"), the same on every character of the server. A spent key took the base from 3
     /// to 2 on 2026-12-03. (80000001, read as these keys in 1.3.0, is another, per-character counter.)</summary>
     public const uint ShugoResource = 1;
-    /// <summary>The Dimensional Invasion reward keys are one of these, not read yet: both are 7 (the keys' cap) on
-    /// every character and refill at the 07:00 UTC reset. The log names each change, so the next key spent at an
-    /// invasion tells which. (90000004, read as these keys in 1.3.0, differs per character.)</summary>
-    public static readonly IReadOnlyList<uint> InvasionCandidates = [102, 103];
+    /// <summary>Dimensional Invasion reward keys: resource 8, base only, the same on every character of the server. A
+    /// key spent at an invasion took it from 4 to 3 on 2026-12-03, when the game had shown 4. (90000004, read as these
+    /// keys in 1.3.0, differs per character; 102 and 103, the candidates of 1.3.1, did not move.)</summary>
+    public const uint InvasionResource = 8;
     /// <summary>A total above this is no key count: the record is not read.</summary>
     public const int Limit = 1000;
-    public static bool IsKey(uint resource) => resource == ShugoResource;
-    public static bool IsInvasionCandidate(uint resource) => resource is 102 or 103;
+    public static bool IsKey(uint resource) => resource is ShugoResource or InvasionResource;
 
     /// <summary>
     /// The stat snapshot (0B61) walked whole with the live client's record format: a tag, the resource id (u32 LE),
@@ -47,14 +46,15 @@ public static class GameKeys
         return p == payload.Length ? records : null;
     }
 
-    /// <summary>The Shugo Festival keys of a walked snapshot: null without their record, with records that disagree,
-    /// with timer bits (never seen on it: where their bytes sit beside the values is not known) or above Limit.</summary>
-    public static KeyCount? Shugo(IReadOnlyList<StatRecord> records)
+    /// <summary>One key count of a walked snapshot (ShugoResource or InvasionResource): null without its record, with
+    /// records that disagree, with timer bits (never seen on them: where their bytes sit beside the values is not
+    /// known) or above Limit.</summary>
+    public static KeyCount? Read(IReadOnlyList<StatRecord> records, uint resource)
     {
         KeyCount? found = null;
         foreach (var record in records)
         {
-            if (record.Resource != ShugoResource) continue;
+            if (record.Resource != resource) continue;
             if ((record.Tag & 3) != 0 || record.Total > Limit) return null;
             var count = new KeyCount((int)record.Base, (int)record.Bonus);
             if (found is { } first && first != count) return null;

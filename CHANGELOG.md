@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it.
 
+## 1.4.0 · 2026-12-03
+
+### New
+- The card shows your Dimensional Invasion keys again, now from the right number: **Invasion 4** beside **Shugo 2+3**, the same on every character of your server. They appear after your next login or teleport, or when you use or get a key, and your party sees them on the dashboard too.
+
 ## 1.3.1 · 2026-12-03
 
 ### Fixed

@@ -8,7 +8,7 @@ static class PacketChecks
     // Synthetic protocol fixtures exercise transport and confidence behavior; they are not
     // captures. The stat fixtures rebuild the shapes the owner's decoder log recorded on
     // Global (EU Lumiel, 2026-10-14 and 15): record layout, resource ids and values.
-    const uint Odyle = OdyleDecoder.OdyleResource, Counter = 80000001, Shugo = GameKeys.ShugoResource;
+    const uint Odyle = OdyleDecoder.OdyleResource, Counter = 80000001, Shugo = GameKeys.ShugoResource, Invasion = GameKeys.InvasionResource;
     static readonly byte[] Tags = [0x00, 0x04, 0x08, 0x0c];
     public static void Run()
     {
@@ -142,71 +142,86 @@ static class PacketChecks
         decoder.Feed(Frame(Update(0, Stat(0x08, Odyle, 0, 20))));
         Check(seen.Last().Total == 20, "other stats never disturb the Odyle reading");
     }
-    // The Shugo Festival keys: resource 1, the first record of the live client's stat snapshot, base and bonus
-    // as the festival window shows them ("2(+3)/21"). The live snapshot walks whole only with its timer records
-    // (tag bit 1 and bit 2, 8 bytes each), so the fixtures rebuild that layout from the 2026-12-03 probe: 73
-    // records, resource 3 with both timers, 9 and 13 with one, Odyle, 80000001 and 90000004 beside them.
+    // The key counts: the Shugo Festival keys (resource 1, the first record of the live client's stat snapshot,
+    // base and bonus as the festival window shows them, "2(+3)/21") and the Dimensional Invasion keys (resource 8,
+    // base only so far). The live snapshot walks whole only with its timer records (tag bit 1 and bit 2, 8 bytes
+    // each), so the fixtures rebuild that layout from the 2026-12-03 probe: 73 records, resource 3 with both timers,
+    // 9 and 13 with one, Odyle, 80000001 and 90000004 beside them.
     static void Keys()
     {
-        Check(Shugo == 1, GameKeys.IsKey(1), "the Shugo keys' resource id");
-        Check(!GameKeys.IsKey(Counter), !GameKeys.IsKey(90000004), "1.3.0's counters are no keys");
-        Check(GameKeys.InvasionCandidates.SequenceEqual([102u, 103u]), GameKeys.IsInvasionCandidate(102), !GameKeys.IsInvasionCandidate(1), "the invasion key candidates");
-        var decoder = new OdyleDecoder(); var keys = new List<KeysObservation>(); var seen = new List<PacketCandidate>(); var walked = new List<IReadOnlyList<StatRecord>>();
-        decoder.KeysObserved += keys.Add; decoder.Candidate += seen.Add; decoder.SnapshotWalked += walked.Add;
+        Check(Shugo == 1, Invasion == 8, GameKeys.IsKey(Shugo) && GameKeys.IsKey(Invasion), "the keys' resource ids");
+        Check(!GameKeys.IsKey(Counter), !GameKeys.IsKey(90000004), !GameKeys.IsKey(102) && !GameKeys.IsKey(103), "1.3.0's counters and 1.3.1's candidates are no keys");
+        var decoder = new OdyleDecoder(); var keys = new List<KeysObservation>(); var seen = new List<PacketCandidate>();
+        decoder.KeysObserved += keys.Add; decoder.Candidate += seen.Add;
         // The live layout: Odyle is still found by its id (the old walk stops at the first timer), the keys by the new walk.
-        decoder.Feed(Frame(Live(Stat(0x0c, Shugo, 2, 3), Stat(0x0c, Odyle, 120, 800))));
-        Check(keys.Single() == new KeysObservation(new KeyCount(2, 3), null, CandidateSource.Snapshot), seen.Single() is { Total: 920, Base: 120, Bonus: 800 }, "the live snapshot's Shugo keys, and Odyle read the same");
-        Check(walked.Single().Count == 73, walked[0][0] == new StatRecord(0x0c, 1, 2, 3), walked[0].Single(r => r.Resource == 102) is { Base: 7 }, "the live snapshot walks whole: 73 records");
-        Check(keys[0].Shugo.ToString() == "2+3", new KeyCount(3, 0).ToString() == "3", "a count shows its base and bonus");
-        // Every tag of the keys' record: 0C base and bonus, 08 bonus only, 04 base only, 00 none left.
+        byte[] live = Live(Stat(0x0c, Shugo, 2, 3), Stat(0x0c, Odyle, 120, 800));
+        decoder.Feed(Frame(live));
+        Check(keys.Single() == new KeysObservation(new KeyCount(2, 3), new KeyCount(4, 0), CandidateSource.Snapshot), seen.Single() is { Total: 920, Base: 120, Bonus: 800 }, "the live snapshot's keys, and Odyle read the same");
+        var walked = GameKeys.Walk(live.AsSpan(2));
+        Check(walked?.Count == 73, walked?[0] == new StatRecord(0x0c, 1, 2, 3), walked?.Single(r => r.Resource == 8) == new StatRecord(0x04, 8, 4, 0), "the live snapshot walks whole: 73 records");
+        Check(keys[0].Shugo.ToString() == "2+3", keys[0].Invasion.ToString() == "4", "a count shows its base and bonus");
+        // Every tag of each key's record: 0C base and bonus, 08 bonus only, 04 base only, 00 none left.
         foreach (var (tag, expected) in new (byte, KeyCount)[] { (0x0c, new(3, 4)), (0x08, new(0, 4)), (0x04, new(3, 0)), (0x00, new(0, 0)) })
         {
             decoder.Feed(Frame(Live(Stat(tag, Shugo, 3, 4), Stat(0x0c, Odyle, 1, 1))));
-            Check(keys.Last() == new KeysObservation(expected, null, CandidateSource.Snapshot), $"tag {tag:X2} Shugo record");
+            Check(keys.Last() == new KeysObservation(expected, new KeyCount(4, 0), CandidateSource.Snapshot), $"tag {tag:X2} Shugo record");
+            decoder.Feed(Frame(Live(Stat(0x0c, Shugo, 2, 3), Stat(tag, Invasion, 3, 4))));
+            Check(keys.Last() == new KeysObservation(new KeyCount(2, 3), expected, CandidateSource.Snapshot), $"tag {tag:X2} invasion record");
         }
-        var count = keys.Count;
-        // No guessing: without the record, with a layout that does not end exactly, with an unknown tag, with
-        // records that disagree, with timer bits on the keys' record or above 1,000, the snapshot gives no keys.
+        // One key without the other: the snapshot holds what it can read.
         decoder.Feed(Frame(Live(Stat(0x0c, Odyle, 1, 1))));
-        byte[] live = Live(Stat(0x0c, Shugo, 2, 3), Stat(0x0c, Odyle, 1, 1));
+        Check(keys.Last() == new KeysObservation(null, new KeyCount(4, 0), CandidateSource.Snapshot), "invasion keys without the Shugo record");
+        decoder.Feed(Frame(Snapshot(Stat(0x0c, Shugo, 2, 3), Stat(0x04, Invasion, 4), Stat(0x04, Invasion, 3))));
+        Check(keys.Last() == new KeysObservation(new KeyCount(2, 3), null, CandidateSource.Snapshot), "Shugo keys beside invasion records that disagree");
+        var count = keys.Count;
+        // No guessing: without the records, with a layout that does not end exactly, with an unknown tag, with
+        // records that disagree, with timer bits on a key's record or above 1,000, the snapshot gives no keys.
+        decoder.Feed(Frame(Snapshot(Stat(0x0c, Odyle, 1, 1), Filler(1))));
         decoder.Feed(Frame([.. live, 0]));
         decoder.Feed(Frame(live[..^1]));
         decoder.Feed(Frame(Snapshot(Stat(0x0c, Shugo, 2, 3), [0x10, 1, 2, 3, 4], Stat(0x0c, Odyle, 1, 1))));
         decoder.Feed(Frame(Snapshot(Stat(0x0c, Shugo, 2, 3), Stat(0x0c, Shugo, 1, 3))));
-        decoder.Feed(Frame(Snapshot([0x0d, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0])));
-        decoder.Feed(Frame(Snapshot(Stat(0x0c, Shugo, 600, 401))));
-        // An id search would find 01 00 00 00 after a valid tag inside other records: it is never searched for.
-        decoder.Feed(Frame([0x0b, 0x61, 0x49, 0x10, 0x0c, 1, 0, 0, 0, 2, 3]));
+        decoder.Feed(Frame(Snapshot([0x0d, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0], [0x05, 8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0])));
+        decoder.Feed(Frame(Snapshot(Stat(0x0c, Shugo, 600, 401), Stat(0x04, Invasion, 1001))));
+        // An id search would find 01 00 00 00 or 08 00 00 00 after a valid tag inside other records: never searched for.
+        decoder.Feed(Frame([0x0b, 0x61, 0x49, 0x10, 0x0c, 1, 0, 0, 0, 2, 3, 0x04, 8, 0, 0, 0, 4]));
         Check(keys.Count == count, "no keys from a snapshot that does not walk whole or holds no single readable record");
         // Agreeing duplicates count once; the old shape (no timers) still walks.
         decoder.Feed(Frame(Snapshot(Stat(0x0c, Shugo, 2, 3), Stat(0x0c, Shugo, 2, 3), Filler(1))));
-        Check(keys.Count == count + 1, keys.Last().Shugo == new KeyCount(2, 3), "agreeing duplicates are read once");
-        // Updates: direction 1 (a key gained) with its 5-byte trailer, direction 0 (a key spent: 3 to 2 at the
-        // festival of 2026-12-03, the bonus untouched) with 1 byte, as Odyle's.
+        Check(keys.Count == count + 1, keys.Last() == new KeysObservation(new KeyCount(2, 3), null, CandidateSource.Snapshot), "agreeing duplicates are read once");
+        // Updates: direction 1 (a key gained) with its 5-byte trailer, direction 0 (a key spent) with 1 byte, as
+        // Odyle's. On 2026-12-03 a Shugo key spent at the festival took the base from 3 to 2 (the bonus untouched),
+        // and an invasion key spent took resource 8 from 4 to 3.
         decoder.Feed(Frame(Update(0, Stat(0x0c, Shugo, 2, 3))));
         Check(keys.Last() == new KeysObservation(new KeyCount(2, 3), null, CandidateSource.Update), "a Shugo key spent");
+        decoder.Feed(Frame(Update(0, Stat(0x04, Invasion, 3))));
+        Check(keys.Last() == new KeysObservation(null, new KeyCount(3, 0), CandidateSource.Update), "an invasion key spent");
+        decoder.Feed(Frame(Update(1, Stat(0x04, Invasion, 4))));
+        Check(keys.Last() == new KeysObservation(null, new KeyCount(4, 0), CandidateSource.Update), "an invasion key gained");
         decoder.Feed(Frame(Update(1, Stat(0x0c, Shugo, 3, 3))));
         decoder.Feed(Frame(Update(1, Stat(0x08, Shugo, 0, 4))));
         decoder.Feed(Frame(Update(0, Stat(0x04, Shugo, 3))));
         decoder.Feed(Frame(Update(0, Stat(0x00, Shugo))));
         Check(keys.TakeLast(4).Select(k => k.Shugo).SequenceEqual([new KeyCount(3, 3), new KeyCount(0, 4), new KeyCount(3, 0), new KeyCount(0, 0)]), keys.TakeLast(4).All(k => k.Invasion is null && k.Source == CandidateSource.Update), "Shugo keys gained and spent, in every shape");
         count = keys.Count; var odyle = seen.Count;
-        // 1.3.0's counters, the invasion candidates, wrong trailers, unknown directions and totals above 1,000
-        // are no key count, and never Odyle.
+        // 1.3.0's counters, 1.3.1's candidates, wrong trailers, unknown directions and totals above 1,000 are no
+        // key count, and never Odyle.
         decoder.Feed(Frame(Update(0, Stat(0x0c, Counter, 3, 3))));
         decoder.Feed(Frame(Update(0, Stat(0x04, 90000004, 6))));
         decoder.Feed(Frame(Update(0, Stat(0x04, 102, 6))));
         decoder.Feed(Frame(Update(1, Stat(0x0c, Shugo, 3, 3), [0])));
-        decoder.Feed(Frame(Update(0, Stat(0x0c, Shugo, 3, 3), [0, 0])));
+        decoder.Feed(Frame(Update(0, Stat(0x04, Invasion, 3), [0, 0])));
         decoder.Feed(Frame([0x0c, 0x61, 2, .. Stat(0x0c, Shugo, 3, 3), 0]));
         decoder.Feed(Frame(Update(0, Stat(0x04, Shugo, 1001))));
+        decoder.Feed(Frame(Update(0, Stat(0x04, Invasion, 1001))));
         Check(keys.Count == count, seen.Count == odyle, "other counters, wrong trailers, directions and oversized key updates are not read");
         // Odyle's updates are read as before, and raise no key count.
         decoder.Feed(Frame(Update(0, Stat(0x0c, Odyle, 15, 895))));
         Check(keys.Count == count, seen.Last() is { Total: 910, Source: CandidateSource.Update }, "Odyle updates are read as before");
     }
     // The live client's stat snapshot as the 2026-12-03 probe walked it (73 records): the given records first,
-    // then timer records (tag 03 with two 8-byte values, tag 01 with one), plain counters and the 6/8/9xxxxxxx ones.
+    // then timer records (tag 03 with two 8-byte values, tag 01 with one), plain counters (the invasion keys, 8,
+    // at 4 unless given) and the 6/8/9xxxxxxx ones.
     static byte[] Live(params byte[][] first)
     {
         static byte[] Timers(byte tag, uint resource, params ulong[] values)
@@ -217,10 +232,11 @@ static class PacketChecks
         }
         var records = new List<byte[]>(first)
         {
-            Timers(0x03, 3, 22569000, 22196000), Stat(0x0c, 4, 14, 3), Stat(0x00, 6), Stat(0x04, 7, 32), Stat(0x04, 8, 4), Timers(0x01, 9, 25200000),
+            Timers(0x03, 3, 22569000, 22196000), Stat(0x0c, 4, 14, 3), Stat(0x00, 6), Stat(0x04, 7, 32), Timers(0x01, 9, 25200000),
             Stat(0x04, 10, 14), Stat(0x04, 11, 2), Stat(0x04, 12, 14), Timers(0x01, 13, 10800000), Stat(0x04, 14, 14), Stat(0x04, 15, 14),
             Stat(0x0c, 101, 10, 23), Stat(0x04, 102, 7), Stat(0x04, 103, 7),
         };
+        if (!first.Any(r => BinaryPrimitives.ReadUInt32LittleEndian(r.AsSpan(1)) == Invasion)) records.Add(Stat(0x04, Invasion, 4));
         records.AddRange(Enumerable.Range(201, 6).Select(id => Timers(0x01, (uint)id, 25200000)));
         records.AddRange(Enumerable.Range(1, 12).Select(n => n == 9 ? Timers(0x01, 10000000 + (uint)n, 130000) : Stat(0x00, 10000000 + (uint)n)));
         records.AddRange(new uint[] { 60000002, 60000003, 60000004, 60000005, 60000006, 60000007, 60000008, 60000009, 60000010 }.Select(id => Stat(0x04, id, 14)));
