@@ -36,8 +36,6 @@ public sealed class PacketCapture : IAsyncDisposable
     public event Action<OdyleSnapshotObservation>? SnapshotObserved;
     // The own character's key counts (GameKeys), from the same stat frames as Odyle.
     public event Action<KeysObservation>? KeysObserved;
-    // Diagnostics: the records of every stat snapshot that walks whole (GameKeys.Walk).
-    public event Action<IReadOnlyList<StatRecord>>? SnapshotWalked;
     public event Action<GameLocation>? LocationObserved;
     public event Action<GameGroupEvent>? GroupObserved;
     public event Action<IReadOnlyList<string>>? TeammatesObserved;
@@ -347,7 +345,6 @@ public sealed class PacketCapture : IAsyncDisposable
         decoder.SnapshotObserved += value => SnapshotObserved?.Invoke(value); decoder.SnapshotWithoutOdyle += () => SnapshotWithoutOdyle?.Invoke();
         decoder.LocationObserved += value => LocationObserved?.Invoke(value); decoder.GroupObserved += value => GroupObserved?.Invoke(value);
         decoder.TeammatesObserved += value => TeammatesObserved?.Invoke(value); decoder.KeysObserved += value => KeysObserved?.Invoke(value);
-        decoder.SnapshotWalked += value => SnapshotWalked?.Invoke(value);
         decoder.ReadPvp = () => readPvp; decoder.PvpObserved += value => PvpObserved?.Invoke(value); decoder.PvpFrameObserved += value => PvpFrameObserved?.Invoke(value);
     }
     // The game server's packets, over IPv4 and IPv6. The port test of a BPF filter reads the TCP

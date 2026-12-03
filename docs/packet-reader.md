@@ -1,6 +1,6 @@
 # Packet reader
 
-What it is for: your party sees your character's Odyle as the game reports it, with nothing typed in, and its Shugo Festival key count ([Key counts](#key-counts)). Only when the account turns on location sharing on the dashboard does it also send where your own character is, and only when it turns on PvP stats there does it read and send the own character's PvP kills, assists and deaths. Unless the account turns it off on the dashboard, it sends the names of the other players in its party and force to the armory's scout ([Parties and forces](#parties-and-forces)). What it never does: read damage numbers, HP or skills, read game memory, change or send game traffic, automate play, or let raw traffic leave the PC (the [README](../README.md#non-goals) lists the non-goals).
+What it is for: your party sees your character's Odyle as the game reports it, with nothing typed in, and its Shugo Festival and Dimensional Invasion key counts ([Key counts](#key-counts)). Only when the account turns on location sharing on the dashboard does it also send where your own character is, and only when it turns on PvP stats there does it read and send the own character's PvP kills, assists and deaths. Unless the account turns it off on the dashboard, it sends the names of the other players in its party and force to the armory's scout ([Parties and forces](#parties-and-forces)). What it never does: read damage numbers, HP or skills, read game memory, change or send game traffic, automate play, or let raw traffic leave the PC (the [README](../README.md#non-goals) lists the non-goals).
 
 The Windows companion reads Odyle and the own character's key counts from the game's own network traffic and publishes them to the paired account. It never accepts typed values. It only listens to the player's own game connection: it never reads game memory, changes or sends game traffic, automates play or collects combat data. Of other players it reads only the names of the other members of its own character's party and force, sent for the armory's scout until the account turns that off on the dashboard ([Parties and forces](#parties-and-forces)), and, with PvP stats on, the names of the players in its character's PvP kills, assists and deaths ([PvP stats](#pvp-stats)). It sends the own character's map and position only for an account that turned on location sharing on the dashboard ([Location sharing](#location-sharing)). The installer's welcome page and **Settings → Packet reader** show this scope notice, with the note that Odyle is an unofficial fan project, not affiliated with or endorsed by NCSOFT, whose rules ban unauthorized programs, so it is used at the player's own risk. Readings carry the adapter name `global-reference-v2`; the backend stores a reading only when its registry (`backend/odyle/protocols.go` in the dashboard repository, or the adapters added under the superuser **Server controls**) lists that name, so an outdated or unknown client cannot write totals. Each stored history row records the adapter that decoded it.
 
@@ -53,30 +53,33 @@ Sprint/dash fields and other stat IDs are ignored without disturbing the Odyle r
 
 ### Key counts
 
-The own character's keys are read from the same stat frames as Odyle (`GameKeys` in `src/Odyle.Core/GameKeys.cs`). So far only the Shugo Festival keys are read:
+The own character's keys are read from the same stat frames as Odyle (`GameKeys` in `src/Odyle.Core/GameKeys.cs`):
 
 | Resource | Bytes | Key | Values |
 | --- | --- | --- | --- |
 | 1 | `01 00 00 00` | Shugo Festival keys | base and bonus, as the festival window shows them: *2(+3)/21* is base 2, bonus 3 (tag `0C`), with 21 the membership cap. They are the same on every character of the server. On 2026-12-03 a key spent at the festival took the base from 3 to 2 (an update, direction 0) and left the bonus at 3. |
+| 8 | `08 00 00 00` | Dimensional Invasion reward keys | base only so far (tag `04`), the same on every character of the server. On 2026-12-03, during an invasion, the game showed 4 and a key spent took it from 4 to 3 (an update, direction 0). |
 
 * **The live snapshot's record format.** The live client's stat snapshot (`0B61`, 501 to 510 bytes, 73 records on 2026-12-03) has two more tag bits than Odyle's records use. Bit 1 and bit 2 each add an 8-byte little-endian value after the base and bonus varints; they look like timers in milliseconds (10,800,000 = 3 h and 25,200,000 = 7 h are seen). Records with them are resources 3, 9, 13, 201 to 206 and 10000009. The Odyle reading still walks with the older format, which stops at the first of them ("layout not walked"), and then finds Odyle by its id.
   * The keys are read only from a snapshot walked whole with the new format: every record read and the last one ending exactly at the payload's end.
-  * Their record is the snapshot's first. Its id is too short to be searched for, because `01 00 00 00` after a valid tag also occurs inside other records, so a layout that does not walk whole gives no keys.
-  * Records of the keys that disagree, a keys record with timer bits (never seen: where their bytes sit beside the values is not known), and a total above 1,000 are not read.
-* **Updates.** An update of the keys is read like an Odyle update: direction 1 with a 5-byte trailer, direction 0 with 1 byte. Anything else, and a total above 1,000, is not read.
-* **Dimensional Invasion reward keys** are not read yet. The guides give them a cap of 7 and one key a day, shared by the characters of a server. Resources 102 and 103 both fit: they hold 7 on every character and refill at the 07:00 UTC reset. Which one is the keys shows only when a key is spent, so the app logs every change of both, numbers only (*Decoder: invasion key candidate 102 6 + 0 (update, was 7 + 0).*).
-  * 1.3.0 read the Shugo keys from 80000001 and the invasion keys from 90000004. Both are per-character counters of something else: 80000001 held 3 + 3 on the author's main character by chance when the game showed the keys as 3(+3), and 3 + 0 on the alt, whose festival window showed 3(+3) too.
+  * The Shugo record is the snapshot's first, the invasion record its sixth. Their ids are too short to be searched for, because `01 00 00 00` or `08 00 00 00` after a valid tag also occurs inside other records, so a layout that does not walk whole gives no keys.
+  * Records of one key that disagree, a key's record with timer bits (never seen: where their bytes sit beside the values is not known), and a total above 1,000 are not read; the other key is still read.
+* **Updates.** An update of either key is read like an Odyle update: direction 1 with a 5-byte trailer, direction 0 with 1 byte. Anything else, and a total above 1,000, is not read.
+* **How the keys were found.** 1.3.0 read the Shugo keys from 80000001 and the invasion keys from 90000004. Both are per-character counters of something else.
+  * 80000001 held 3 + 3 on the author's main character by chance when the game showed the keys as 3(+3), and 3 + 0 on the alt, whose festival window showed 3(+3) too. 90000004 held 6 and 7.
+  * 1.3.1 logged every change of resources 102 and 103, which hold 7 on every character and refill at the 07:00 UTC reset. Neither moved when an invasion key was spent; resource 8 did, from 4 to 3, when the game had shown 4 keys.
+  * The previous change of resource 8 came exactly three hours earlier, likely an earlier invasion.
 * **Which character the keys belong to.** Keys belong to a character the way a reading does.
   * A snapshot's keys wait for the game to name its character after the loading screen, so after a switch they go to the new character, never the previous one. If the character stays unnamed for 30 seconds, they go to the named character.
   * An update keeps the owner of what it changes, and one read before any snapshot goes to the named character.
   * A character switch drops the keys of the character left, and stopping the reader forgets them.
-* **Card and sending.** The card shows the keys beside the cubes, *SHUGO 2+3* (just the base when the bonus is 0), once they are known; its tooltip names them.
-  * The app sends `POST /api/odyle/keys` (`{ sessionId, characterId, adapter: "global-reference-v2", keys: { shugo: { base, bonus } } }`). It sends once the game named the character and it is saved to the account, again when a count changes (changes within two seconds go as one request), and again under a new reader session.
+* **Card and sending.** The card shows the keys beside the cubes, *SHUGO 2+3 · INVASION 4* (just the base when the bonus is 0), once they are known; its tooltip names them.
+  * The app sends `POST /api/odyle/keys` (`{ sessionId, characterId, adapter: "global-reference-v2", keys: { shugo: { base, bonus }, invasion: { base, bonus } } }`, a key it does not know left out). It sends once the game named the character and it is saved to the account, again when a count changes (changes within two seconds go as one request), and again under a new reader session.
   * Nothing is sent while the server's operators pause packet readers.
   * A server from before key counts answers 404. The app then sends none until it connects again, and logs that once.
   * The dashboard from 1.11.1 on takes key counts only from apps of 1.3.1 or later, because 1.3.0 sent the wrong counters.
   * A refused set (400) waits for the next change. Other failures are tried again after 15 s, 30 s, 1 min, 2 min and then every 5 minutes, and a 429 when the server allows it.
-* **Log.** Every change of the keys is written to the log as a decoder diagnostic, numbers only (*Decoder: Shugo Festival keys 2 + 3 (update, was 3 + 3).*). The generic once-per-run line for other stat resources leaves out the keys and the invasion candidates.
+* **Log.** Every change of the keys is written to the log as a decoder diagnostic, numbers only (*Decoder: Dimensional Invasion keys 3 + 0 (update, was 4 + 0).*). The generic once-per-run line for other stat resources leaves the keys out.
 
 ## Location sharing
 
