@@ -289,6 +289,8 @@ public sealed class PartyApi : IDisposable
     // The named character's PvP kills, assists and deaths (PvpOutbox), up to 20 at a time, for an
     // account that turned on PvP stats; Enabled is false when it has not (nothing was stored). An
     // event the server already has is not stored twice. A server from before PvP stats answers 404.
+    public Task<PvpResponse> PvpAsync(string sessionId, string characterId, IReadOnlyCollection<PvpReport> events) =>
+        PostAsync<PvpResponse>("api/odyle/pvp", new { sessionId, characterId, adapter = PvpTracker.Adapter, events });
     // The named character's key counts (GameKeys) as the game shows them, under the decoder's adapter name: the
     // keys it knows (either may be missing), when they change and with each new reader session. A server from
     // before key counts answers 404.
@@ -299,8 +301,6 @@ public sealed class PartyApi : IDisposable
         if (invasion is { } i) keys["invasion"] = i;
         return PostAsync<JsonElement>("api/odyle/keys", new { sessionId, characterId, adapter = OdyleDecoder.Version, keys });
     }
-    public Task<PvpResponse> PvpAsync(string sessionId, string characterId, IReadOnlyCollection<PvpReport> events) =>
-        PostAsync<PvpResponse>("api/odyle/pvp", new { sessionId, characterId, adapter = PvpTracker.Adapter, events });
     public async Task<Character> SaveCharacterAsync(string characterName, string server, string region)
     {
         if (string.IsNullOrWhiteSpace(characterName) || characterName.Trim().Length > 40) throw new ArgumentException(Localizer.T("Enter a character name (up to 40 characters)."));

@@ -143,7 +143,7 @@ static class PacketChecks
         Check(seen.Last().Total == 20, "other stats never disturb the Odyle reading");
     }
     // The key counts: Shugo Festival keys (80000001, base and bonus) and Dimensional Invasion keys (90000004,
-    // base only so far), in the shapes the owner's log and the 2026-12-02 probe recorded: 3 + 3 (tag 0C),
+    // base only so far), in the shapes the owner's log and the 2026-12-03 probe recorded: 3 + 3 (tag 0C),
     // 0 + 3 (08), 3 + 0 (04), invasion 6 (04), in a 510-byte snapshot whose layout is not walked.
     static void Keys()
     {

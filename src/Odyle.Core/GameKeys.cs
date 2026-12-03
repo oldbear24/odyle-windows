@@ -10,7 +10,7 @@ public static class GameKeys
     /// <summary>Shugo Festival keys, bytes 01 B4 C4 04 on the wire: base and bonus, shown "3+3" in the game.</summary>
     public const uint ShugoResource = 80000001;
     /// <summary>Dimensional Invasion reward keys: base only so far (tag 04, 5 to 7 seen). The id is the strong candidate
-    /// of the 2026-12-02 probe, not yet confirmed against the game's window: change it here only.</summary>
+    /// of the 2026-12-03 probe, not yet confirmed against the game's window: change it here only.</summary>
     public const uint InvasionResource = 90000004;
     /// <summary>A total above this is no key count: the record is not read.</summary>
     public const int Limit = 1000;
