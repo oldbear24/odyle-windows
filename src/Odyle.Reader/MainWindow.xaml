@@ -139,6 +139,12 @@
        <TextBlock x:Name="CubeWord" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="5,0,0,4"/>
       </StackPanel>
       <TextBlock x:Name="RefillCaption" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+      <!-- The character's keys as the game shows them (Shugo Festival base+bonus, Dimensional Invasion), once one is
+           known; it fits beside the ring, so the card stays as tall -->
+      <DockPanel x:Name="KeysLine" Margin="0,3,0,0" Background="Transparent" Visibility="Collapsed">
+       <TextBlock DockPanel.Dock="Left" Text="&#xE8D7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,1,5,0"/>
+       <TextBlock x:Name="KeysLabel" FontSize="11.5" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
      </StackPanel>
     </Grid>
 

@@ -23,6 +23,7 @@ using Odyle.Reader;
 //   --list                 the scenarios' names
 //   --screenshots <dir>    previews of the window (writes PNGs; see Screenshots)
 //   --server-screenshots <dir>  previews of the old-server notice and of a pairing from before device keys (ServerScreenshots)
+//   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with both, in English and Czech (KeysScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -48,6 +49,7 @@ static partial class ReaderChecks
             {
                 if (args is ["--screenshots", var directory]) { probe = NewWindow(); Screenshots(probe, directory); return; }
                 if (args is ["--server-screenshots", var previews]) { await ServerScreenshots(previews); return; }
+                if (args is ["--keys-screenshots", var keyShots]) { await KeysScreenshots(keyShots); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
                 if (args is ["--compact-probe"]) { probe = NewWindow(); CompactProbe(probe); return; }
                 if (args is ["--acrylic-probe", var shots]) { probe = NewWindow(); await AcrylicProbe(probe, shots); return; }
@@ -104,6 +106,7 @@ static partial class ReaderChecks
         Add("diagnostics", DiagnosticsScenario);
         AddStatic("unpair", UnpairScenario);
         Add("position", PositionScenario);
+        Add("keys", KeysScenario);
         AddStatic("czech", CzechScenario);
         Add("run-reminders", RunRemindersScenario);
         AddStatic("reset-reminders", ResetRemindersScenario);

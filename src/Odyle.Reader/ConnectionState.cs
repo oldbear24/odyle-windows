@@ -70,6 +70,8 @@ public sealed class ConnectionState
     public bool PvpStats;
     public readonly PvpOutbox PvpOutbox = new();
     public readonly OneAtATime Pvp = new(PartyApi.PvpAdapterRefused, $"The server does not accept the PvP adapter {PvpTracker.Adapter}; PvP is not read or sent until Odyle connects again.", "PvP events were not sent");
+    // The key counts sent last, a server from before them (404) and the wait after a failure.
+    public readonly KeysReporter Keys = new();
     // The character whose missing Odyle the rooms were told of.
     public string NoOdyleSent = "";
     // The server refused this build's adapter name: Odyle needs an update to keep reading.

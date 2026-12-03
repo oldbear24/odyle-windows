@@ -291,6 +291,16 @@ public sealed class PartyApi : IDisposable
     // event the server already has is not stored twice. A server from before PvP stats answers 404.
     public Task<PvpResponse> PvpAsync(string sessionId, string characterId, IReadOnlyCollection<PvpReport> events) =>
         PostAsync<PvpResponse>("api/odyle/pvp", new { sessionId, characterId, adapter = PvpTracker.Adapter, events });
+    // The named character's key counts (GameKeys) as the game shows them, under the decoder's adapter name: the
+    // keys it knows (either may be missing), when they change and with each new reader session. A server from
+    // before key counts answers 404.
+    public Task KeysAsync(string sessionId, string characterId, KeyCount? shugo, KeyCount? invasion)
+    {
+        var keys = new Dictionary<string, KeyCount>();
+        if (shugo is { } s) keys["shugo"] = s;
+        if (invasion is { } i) keys["invasion"] = i;
+        return PostAsync<JsonElement>("api/odyle/keys", new { sessionId, characterId, adapter = OdyleDecoder.Version, keys });
+    }
     public async Task<Character> SaveCharacterAsync(string characterName, string server, string region)
     {
         if (string.IsNullOrWhiteSpace(characterName) || characterName.Trim().Length > 40) throw new ArgumentException(Localizer.T("Enter a character name (up to 40 characters)."));

@@ -34,6 +34,8 @@ public sealed class PacketCapture : IAsyncDisposable
     public event Action<OdyleUpdateObservation>? UpdateObserved;
     public event Action<OdyleFrameLayout>? LayoutObserved;
     public event Action<OdyleSnapshotObservation>? SnapshotObserved;
+    // The own character's key counts (GameKeys), from the same stat frames as Odyle.
+    public event Action<KeysObservation>? KeysObserved;
     public event Action<GameLocation>? LocationObserved;
     public event Action<GameGroupEvent>? GroupObserved;
     public event Action<IReadOnlyList<string>>? TeammatesObserved;
@@ -342,7 +344,7 @@ public sealed class PacketCapture : IAsyncDisposable
         decoder.UpdateObserved += value => UpdateObserved?.Invoke(value); decoder.LayoutObserved += value => LayoutObserved?.Invoke(value); decoder.IdentityObserved += value => IdentityObserved?.Invoke(value);
         decoder.SnapshotObserved += value => SnapshotObserved?.Invoke(value); decoder.SnapshotWithoutOdyle += () => SnapshotWithoutOdyle?.Invoke();
         decoder.LocationObserved += value => LocationObserved?.Invoke(value); decoder.GroupObserved += value => GroupObserved?.Invoke(value);
-        decoder.TeammatesObserved += value => TeammatesObserved?.Invoke(value);
+        decoder.TeammatesObserved += value => TeammatesObserved?.Invoke(value); decoder.KeysObserved += value => KeysObserved?.Invoke(value);
         decoder.ReadPvp = () => readPvp; decoder.PvpObserved += value => PvpObserved?.Invoke(value); decoder.PvpFrameObserved += value => PvpFrameObserved?.Invoke(value);
     }
     // The game server's packets, over IPv4 and IPv6. The port test of a BPF filter reads the TCP
