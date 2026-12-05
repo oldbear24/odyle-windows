@@ -15,15 +15,54 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+# The checks of a pull request (checks.yml) are not run again for what they already passed on:
+# they record each tree they passed on, and a push to main with one of those trees, merged from
+# that pull request's last checked commit, skips them (job checked). Any other push, for example
+# one merged after main moved on, runs them here before it releases.
 jobs:
+  # Whether the checks already passed on this commit's tree: checks.yml uploads checked-tree-<tree>
+  # once the build and the dashboard checks passed. Only a run on the head of a pull request this
+  # commit came from counts; a lookup that fails runs the checks again.
+  checked:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      checked: ${{ steps.checked.outputs.checked }}
+    steps:
+      - id: checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checked=false
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.tree.sha) &&
+            heads=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].head.sha') &&
+            markers=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=checked-tree-$tree" --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.id) \(.workflow_run.head_sha)"') || markers=""
+          while read -r run head; do
+            [ -n "$run" ] && grep -qxF "$head" <<< "$heads" || continue
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.path + " " + .conclusion')" = ".github/workflows/checks.yml success" ] || continue
+            checked=true
+            echo "The checks passed on this tree ($tree) in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            break
+          done <<< "$markers"
+          [ "$checked" = true ] || echo "No pull request's checks passed on this tree; they run here."
+          echo "checked=$checked" >> "$GITHUB_OUTPUT"
   # A release waits for the app's checks against the dashboard backend (dashboard.yml).
   dashboard:
+    needs: checked
+    if: needs.checked.outputs.checked != 'true'
     uses: ./.github/workflows/dashboard.yml
   release:
-    needs: dashboard
+    needs: [checked, dashboard]
+    # The dashboard checks passed here, or in the pull request on this very tree (dashboard skipped).
+    if: ${{ !cancelled() && (needs.dashboard.result == 'success' || needs.checked.outputs.checked == 'true') }}
     runs-on: windows-latest
     permissions:
       contents: write
+    env:
+      CHECKED: ${{ needs.checked.outputs.checked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,14 +76,23 @@ jobs:
       - id: version
         run: ./scripts/version.ps1 release
       - run: dotnet build src/Odyle.Reader/Odyle.Reader.csproj -c Release
+        if: env.CHECKED != 'true'
       - run: dotnet run --project tests/Odyle.Core.Checks -c Release
+        if: env.CHECKED != 'true'
       - run: dotnet run --project tests/Odyle.Reader.Checks -c Release
+        if: env.CHECKED != 'true'
       # x64 and ARM64, small and self-contained; a per-user installer wraps each self-contained build.
+      # A push that releases nothing (only CI or scripts changed) builds no packages.
       - run: ./scripts/publish.ps1 -Version ${{ steps.version.outputs.version }}
+        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
       - run: ./scripts/publish.ps1 -SelfContained -Installer -Version ${{ steps.version.outputs.version }}
+        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
       - run: ./scripts/publish.ps1 -Runtime win-arm64 -Version ${{ steps.version.outputs.version }}
+        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
       - run: ./scripts/publish.ps1 -Runtime win-arm64 -SelfContained -Installer -Version ${{ steps.version.outputs.version }}
+        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
         with:
           name: odyle-windows
           path: |
