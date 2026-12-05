@@ -1,7 +1,8 @@
 name: Windows checks
 # Pull requests only: a push to a branch with a pull request would run everything twice.
-# Every change reaches main through a pull request, and pushes to main run the same checks
-# in the release workflow; a branch without a pull request can be checked by hand.
+# Every change reaches main through a pull request. The tree they passed on is recorded (job
+# record), and the release workflow runs them again only for a push to main with any other tree;
+# a branch without a pull request can be checked by hand.
 on:
   pull_request:
   workflow_dispatch:
@@ -18,10 +19,16 @@ jobs:
     uses: ./.github/workflows/dashboard.yml
   build:
     runs-on: windows-latest
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # main and the release tags, for the version check
+      # The tree under test: in a pull request, its merge with the base branch.
+      - id: tree
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       # A change to what ships bumps <Version> (AGENTS.md, Versioning).
       - name: Version bump
         run: ./scripts/version.ps1 check -Base '${{ github.event.pull_request.base.sha }}'
@@ -43,3 +50,18 @@ jobs:
             artifacts/*.zip
             artifacts/*.exe
             artifacts/*.sha256
+  # The tree the build and the dashboard checks passed on: a push to main with this tree, from this
+  # run's commit, does not run them again (release.yml, job checked).
+  record:
+    needs: [build, dashboard]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record the checked tree
+        env:
+          TREE: ${{ needs.build.outputs.tree }}
+        run: echo "$TREE" > checked-tree
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-tree-${{ needs.build.outputs.tree }}
+          path: checked-tree
+          retention-days: 30
