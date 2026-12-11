@@ -37,7 +37,7 @@ static class ClockChecks
             var answeredNo = OdyleClock.Of(500, 0, now, now, rules, null, 500, 560);
             Check(answeredNo is { Cap: 560, Settled: true } && answeredNo.Fills.Select(f => f.Cap).SequenceEqual([560]) && !OdyleClock.Line(answeredNo, now, true).Contains(" at 560"), "without the membership the pool is full at 560, said without hedging");
             Check(OdyleClock.Of(500, 0, now, now, rules, null, 500, 840) is { Cap: 840, Settled: true }, "with it a pool that never passed 560 counts up to 840");
-            Check(OdyleClock.Mismatch(700, 560) == "Natural pool held 700, more than 560: has the membership started? Answer on the dashboard.", OdyleClock.Mismatch(560, 560) == "", OdyleClock.Mismatch(700, null) == "", OdyleClock.Mismatch(300, 840) == "", "readings above the answered cap are pointed out");
+            Check(OdyleClock.Mismatch(700, 560) == "Natural pool held 700, more than 560: has the membership started? Odyle reads it at the next character login.", OdyleClock.Mismatch(560, 560) == "", OdyleClock.Mismatch(700, null) == "", OdyleClock.Mismatch(300, 840) == "", "readings above the answered cap are pointed out");
             // Orange two days before the natural pool is full, red once it is or within the hour (the dashboard's capLevel).
             var soonAt = At("2026-10-15T05:30:00Z"); var readSoon = At("2026-10-15T05:00:00Z");
             ClockState? Pool(int natural, DateTimeOffset at, int? answered = 560) => OdyleClock.Of(natural, 0, readSoon, at, rules, null, null, answered);

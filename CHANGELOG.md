@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it.
 
+## 1.5.1 · 2026-12-11
+
+### Changed
+- When a reading shows more Odyle than your cap without the membership, the card no longer asks you to answer on the dashboard: the membership comes from the game alone now, and Odyle reads it at your next character login.
+
 ## 1.5.0 · 2026-12-11
 
 ### New

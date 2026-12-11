@@ -91,7 +91,7 @@ public static class OdyleClock
     // answered cap (the membership started, most likely). The readings stay as read; the card
     // says so under the clock, or "" when they fit.
     public static string Mismatch(int? naturalMax, int? answeredCap) =>
-        answeredCap is > 0 and var cap && naturalMax is { } held && held > cap ? Localizer.T("Natural pool held {0:N0}, more than {1:N0}: has the membership started? Answer on the dashboard.", held, cap) : "";
+        answeredCap is > 0 and var cap && naturalMax is { } held && held > cap ? Localizer.T("Natural pool held {0:N0}, more than {1:N0}: has the membership started? Odyle reads it at the next character login.", held, cap) : "";
 
     // The dashboard's capLevel (src/clock.js): while the cap is open it goes by the smallest one,
     // as cap alerts do.
