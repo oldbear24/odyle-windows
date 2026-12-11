@@ -328,7 +328,7 @@ static class ConnectionChecks
         {
             var answer = await api.SaveNotificationsAsync(NotificationSettings.Default with { Channels = new(Tray: false) });
             Check(saved.Requests.Single().Route == "/api/odyle/notifications", answer is { Saved: true, RunsInTray: false }, "the saved settings come back as the server keeps them");
-            Check(saved.Requests[0].Body == """{"channels":{"tray":false,"browser":true,"push":true},"leadMinutes":[15],"kinds":{"runs":true,"cap":false,"tasks":null,"ready":null},"capTicks":1,"quiet":{"from":"","to":"","timeZone":""}}""", "the notification settings go out whole: " + saved.Requests[0].Body);
+            Check(saved.Requests[0].Body == """{"channels":{"tray":false,"browser":true,"push":true},"leadMinutes":[15],"kinds":{"runs":true,"cap":false,"tasks":null,"ready":null,"membership":null},"capTicks":1,"quiet":{"from":"","to":"","timeZone":""}}""", "the notification settings go out whole: " + saved.Requests[0].Body);
             saved.Requests.Clear();
             await api.SaveNotificationsAsync(new NotificationSettings(LeadMinutes: [60, 5], Kinds: new(Cap: true, Tasks: false), Quiet: new("22:00", "07:00", "Europe/Prague"), CapTicks: 0));
             using var body = JsonDocument.Parse(saved.Requests.Single().Body); var root = body.RootElement;

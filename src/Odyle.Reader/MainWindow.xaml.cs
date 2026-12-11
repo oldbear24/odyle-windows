@@ -1114,6 +1114,7 @@ public partial class MainWindow : Window
         // Cap alerts of the account's characters (the server checked the quiet hours).
         if (reminders.Settings.RunsInTray) foreach (var invite in news.Invites) { var (title, text) = invite.Notice(); Notify(title, text); Log.Info(invite.Now ? $"Called to run {invite.RunId}." : $"Invited to run {invite.RunId}."); }
         if (reminders.Settings.ReadyInTray) foreach (var party in news.PartyReady) { var (title, text) = party.Notice(); Notify(title, text); Log.Info($"Told that the party of run {party.RunId} is ready."); }
+        if (reminders.Settings.MembershipInTray) foreach (var alert in news.MembershipAlerts) { var (title, text) = alert.Notice(DateTimeOffset.Now); Notify(title, text); Log.Info($"Told that the membership ends {alert.Until}: {alert.State}."); }
         if (reminders.Settings.CapInTray) foreach (var alert in news.CapAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told of the natural pool of {alert.CharacterId}: {alert.State}."); }
         if (news.Release is { } release && release > Updater.Current) { Log.Info($"The server says Odyle {release} is out; looking for it now."); await updates.CheckAsync(manual: false); }
         // Versions the operators hold back (#19): a downloaded one is dropped, and this build moves off one it runs.
@@ -1857,6 +1858,7 @@ public partial class MainWindow : Window
         next.GroupObserved += change => Dispatcher.BeginInvoke(() => OnGroup(next, change));
         next.TeammatesObserved += names => Dispatcher.BeginInvoke(() => OnTeammates(next, names));
         next.KeysObserved += observed => Dispatcher.BeginInvoke(() => OnKeys(next, observed));
+        next.MembershipObserved += observed => Dispatcher.BeginInvoke(() => OnMembership(next, observed));
         next.ReadPvp = PvpWanted; next.PvpObserved += e => Dispatcher.BeginInvoke(() => OnPvp(next, e));
         // Decoder diagnostics for a value that is wrong or missing: every Odyle update, stat
         // snapshot and identity, and once per run each distinct stat frame layout and each other
@@ -2087,6 +2089,8 @@ public partial class MainWindow : Window
             _ = SendTeammatesAsync();
             // PvP events read before the character was saved are its own.
             _ = SendPvpAsync();
+            // The membership's end read at the login, once the character is saved to the account.
+            _ = SendMembershipAsync();
             // A snapshot still waiting for its owner belongs to the character just named, and so do its key counts.
             attribution.Claim(key);
             if (attribution.DetectedKey == key && currentCharacterId.Length > 0) { keys.Named(currentCharacterId); RenderKeys(); ScheduleKeys(); }
@@ -2280,6 +2284,48 @@ public partial class MainWindow : Window
         }
     }
 
+    // ----- Game membership -----
+    // When the game account's membership ends (GameMembership), from the 3B E3 frame of each login. Every frame's
+    // records are logged, to learn what the other ids are. The end goes to POST /api/odyle/game-membership once the
+    // game named a character saved to the account, once per reader session and end; the server takes it as the
+    // membership's answer and warns before it ends (MembershipAlerts on the account's topic, shown in the tray). It
+    // is the game account's, so it is kept across character switches and connections. Never while the readers are
+    // paused; a server from before it (404) gets none on this connection; another failure is tried again at the next
+    // naming or session.
+    private DateTimeOffset? membershipUntil;
+    private void OnMembership(PacketCapture source, MembershipObservation observed)
+    {
+        if (capture != source || attribution.TwoClients) return;
+        Log.Info($"Decoder: account benefits, {observed.Records.Count} record(s){(observed.Records.Count > 0 ? ": " + string.Join("; ", observed.Records) : "")}; {(observed.Until is { } end ? "membership until " + GameMembership.Iso(end) : "no membership record")}.");
+        if (observed.Until is not { } until) return;
+        membershipUntil = until;
+        _ = SendMembershipAsync();
+    }
+    private Task SendMembershipAsync()
+    {
+        var state = connection;
+        if (membershipUntil is not { } until || state.MembershipMissing || readerPaused || !NamedAndSaved) return Task.CompletedTask;
+        return state.Membership.RunAsync(() =>
+        {
+            var session = link.SessionId; var signature = session + "|" + GameMembership.Iso(until);
+            if (state != connection || state.MembershipMissing || readerPaused || !NamedAndSaved || api is not { } current || state.MembershipSent == signature) return null;
+            return SendMembershipEndAsync(state, current, session, until, signature);
+        });
+    }
+    private static async Task SendMembershipEndAsync(ConnectionState state, PartyApi current, string session, DateTimeOffset until, string signature)
+    {
+        try
+        {
+            var answer = await current.MembershipAsync(session, until);
+            state.MembershipSent = signature;
+            Log.Info($"The membership's end {GameMembership.Iso(until)} is sent; the account's membership answer is {answer.Membership ?? "unknown"}.");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            state.MembershipMissing = true; Log.Info("The server does not take the membership's end (a dashboard from before it); it is not sent until Odyle connects again.");
+        }
+    }
+
     // ----- Key counts -----
     // The own character's Shugo Festival and Dimensional Invasion keys (GameKeys), read from the same stat
     // frames as Odyle. KeyTracker decides which character they belong to; they show on the card beside the
@@ -2457,8 +2503,9 @@ public partial class MainWindow : Window
         Log.Info("Started a new publisher session."); NoteServerVersion(); Status(""); NoteReaderPause(session.ReaderPaused); NoteShareLocation(session.ShareLocation); NotePvpStats(session.PvpStats); NoteShareTeammates(session.ShareTeammates);
         if (readerPaused) await FollowReaderPauseAsync();
         if (capture is not null && attribution.Latest is not null) await PublishCoreAsync();
-        // The key counts go again under the new session.
+        // The key counts and the membership's end go again under the new session.
         ScheduleKeys();
+        _ = SendMembershipAsync();
         RenderHero();
     }
     private async Task PulseAsync()

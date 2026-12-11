@@ -81,6 +81,17 @@ The own character's keys are read from the same stat frames as Odyle (`GameKeys`
   * A refused set (400) waits for the next change. Other failures are tried again after 15 s, 30 s, 1 min, 2 min and then every 5 minutes, and a 429 when the server allows it.
 * **Log.** Every change of the keys is written to the log as a decoder diagnostic, numbers only (*Decoder: Dimensional Invasion keys 3 + 0 (update, was 4 + 0).*). The generic once-per-run line for other stat resources leaves the keys out.
 
+## Membership
+
+From 1.5.0 the app reads when the game account's membership (the Special Quai Membership) ends, so the dashboard can warn before it does (`GameMembership` in `src/Odyle.Core/GameMembership.cs`).
+
+* **What is read.** The frame `3B E3`, which the game sends inside an LZ4 bundle at every character login, the same on every character of the game account: a varint count, then that many 21-byte records of the account's timed benefits, each the benefit's id (u8), its kind (u32 LE), when it started and when it ends (u64 LE each, Unix milliseconds). A frame whose records do not end exactly with it is ignored.
+* **Which records are the membership.** The records of kind 4. On 2026-12-11 the author's login carried ids 34, 35 and 37 to 42, all of kind 4 with the same start (2026-09-30 15:55 UTC) and end (2026-12-30 16:55:35.687 UTC); at 18:34 UTC the game showed *18d 22h* left, which is that end. One character also carried id 44 of kind 8, 60 days long and ending sooner, which is not the membership and is never sent. The membership's end is the latest end of the kind-4 records; an end before 2020 or more than two years ahead is ignored. A frame without kind-4 records sends nothing: no login of an account without the membership has been seen, so it is not taken as a *no*.
+* **Sending.** The app sends `POST /api/odyle/game-membership` (`{ sessionId, adapter: "global-reference-v2", until }`) once the game named a character saved to the account, once per reader session and end, and keeps the end it read across character switches and connections. The server takes it as the account's membership answer and warns three days before, on the last day and when it ended; those warnings come to the tray like cap alerts ([API](api.md)), and the window shows nothing else of the membership.
+  * Nothing is sent while the server's operators pause packet readers.
+  * A server from before it (dashboard 2.8 or older) answers 404; the app then sends none until it connects again, and logs that once. A 400 for the adapter stops it until Odyle restarts. Anything else is tried again at the next naming or reader session.
+* **Log.** Every `3B E3` frame is written to the log as a decoder diagnostic with each record's id, kind, start and end (*Decoder: account benefits, 8 record(s): id 34 kind 4 2026-09-30T15:55:26.667Z → 2026-12-30T16:55:35.687Z; …*), to learn what the other ids are.
+
 ## Location sharing
 
 An account that turns on **Share my location with my rooms** on the dashboard (off by default; the session and heartbeat answers carry it as `shareLocation`) also sends where its own character is, with `POST /api/odyle/location` under the adapter name `global-location-v1`, which the backend lists separately from the reading adapters and which **Server controls** can switch off. Without the opt-in the positions are decoded but never leave the PC; the decoder trace counts them without keeping any.

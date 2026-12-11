@@ -163,7 +163,7 @@ public sealed record OdyleFrameLayout(ushort Opcode, byte Header0, byte Header1,
 
 /// <summary>
 /// The production decoder of the Global AION2 stream: length-prefixed frames, optional transport
-/// flag, LZ4 blocks, own identity (3336), stat snapshot (0B61) and stat update (0C61).
+/// flag, LZ4 blocks, own identity (3336), stat snapshot (0B61), stat update (0C61) and the account's timed benefits (3BE3).
 /// </summary>
 public sealed class OdyleDecoder
 {
@@ -199,6 +199,8 @@ public sealed class OdyleDecoder
     public event Action<OdyleSnapshotObservation>? SnapshotObserved;
     /// <summary>The own character's key counts (GameKeys) of a stat snapshot that holds at least one, or of a stat update of one.</summary>
     public event Action<KeysObservation>? KeysObserved;
+    /// <summary>The game account's timed benefits (GameMembership) at a login, with the membership's end when they hold one.</summary>
+    public event Action<MembershipObservation>? MembershipObserved;
     /// <summary>The own character's map and position at a world load or arrival, or where one of its own effects landed (GameLocation).</summary>
     public event Action<GameLocation>? LocationObserved;
     /// <summary>The own character's party or force formed, changed or ended (GameGroups): only the ids the game gives them.</summary>
@@ -293,7 +295,7 @@ public sealed class OdyleDecoder
         if (data.Length > 10) Drop(data.Length - 10);
         return false;
     }
-    private static bool Readable(byte first, byte second) => (first, second) is (0xff, 0xff) or (0x33, 0x36) or (0x0b, 0x61) or (0x0c, 0x61) or (0x21, 0x36) or (0x23, 0x36) or (0x2a, 0x38);
+    private static bool Readable(byte first, byte second) => (first, second) is (0xff, 0xff) or (0x33, 0x36) or (0x0b, 0x61) or (0x0c, 0x61) or (0x21, 0x36) or (0x23, 0x36) or (0x2a, 0x38) or (GameMembership.Opcode0, GameMembership.Opcode1);
     private void DecodeFrame(ReadOnlySpan<byte> frame, int depth)
     {
         // Global frames can carry one transport flag (F0 to FE) before the opcode. It is taken for one
@@ -371,6 +373,12 @@ public sealed class OdyleDecoder
         if (GamePvp.IsOpcode(frame[0], frame[1]))
         {
             if (ReadPvp?.Invoke() == true) { pvpRead = true; ReadPvpFrame(frame); }
+            return;
+        }
+        // The game account's timed benefits (GameMembership), the membership's end among them.
+        if (frame[0] == GameMembership.Opcode0 && frame[1] == GameMembership.Opcode1)
+        {
+            if (MembershipObserved is { } observed && GameMembership.Read(frame[2..], Clock()) is { } membership) observed(membership);
             return;
         }
         if (frame[1] != 0x61) return; // Sprint/dash fields never enter this adapter.

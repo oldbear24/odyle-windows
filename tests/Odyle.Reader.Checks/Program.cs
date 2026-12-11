@@ -107,6 +107,7 @@ static partial class ReaderChecks
         AddStatic("unpair", UnpairScenario);
         Add("position", PositionScenario);
         Add("keys", KeysScenario);
+        Add("membership", MembershipScenario);
         AddStatic("czech", CzechScenario);
         Add("run-reminders", RunRemindersScenario);
         AddStatic("reset-reminders", ResetRemindersScenario);

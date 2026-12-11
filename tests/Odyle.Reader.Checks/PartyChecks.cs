@@ -130,6 +130,12 @@ static partial class ReaderChecks
         Check(Notice() is null, "cap alerts stay off until the account turns them on");
         window.Reminders.Settings = NotificationSettings.Default with { Kinds = new(Cap: true) }; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", capNews)!;
         Check(Notice() is { Title: "Lumina is losing Odyle", Text: "Its natural pool is full: each tick of 15 is lost until you spend some." }, "a cap alert shows in the tray");
+        // Warnings that the game's membership ends show in the tray unless the account turned them off.
+        var membershipNews = RealtimeNews.Parse(System.Text.Json.JsonDocument.Parse("""{"membershipAlerts":[{"state":"ended","until":"2026-12-30T16:55:35.687Z"}]}""").RootElement.Clone());
+        ClearNotice(); window.Reminders.Settings = NotificationSettings.Default with { Kinds = new(Membership: false) }; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", membershipNews)!;
+        Check(Notice() is null, "membership warnings stay away when the account turned them off");
+        window.Reminders.Settings = NotificationSettings.Default; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", membershipNews)!;
+        Check(Notice() is { Title: "Your membership has ended" }, "a membership warning shows in the tray");
     }
     static async Task RunChipAndPlacesScenario(MainWindow window)
     {

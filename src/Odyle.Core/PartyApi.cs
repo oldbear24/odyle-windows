@@ -82,6 +82,9 @@ public sealed record TeammatesResponse(bool? Shared = null, int Queued = 0)
 }
 // Enabled is false when the account has PvP stats off: the server stored nothing.
 public sealed record PvpResponse(bool Enabled, int Stored = 0);
+// POST /api/odyle/game-membership: the account's membership answer after the game's end was taken ("yes" while it
+// lasts) and that end as stored.
+public sealed record MembershipResponse(string? Membership = null, string? MembershipUntil = null);
 // Shared is false when the account does not share its location: the server stored nothing.
 public sealed record LocationResponse(bool Shared);
 // Base is the natural pool (it regenerates up to a cap), Bonus what items added; Kind and Delta
@@ -106,6 +109,9 @@ public sealed class PartyApi : IDisposable
     public const string PvpAdapterRefused = "This PvP adapter is not accepted.";
     // The same for the party and force members' names (POST /api/odyle/teammates): none are sent until the app restarts.
     public const string TeammateAdapterRefused = "This teammate adapter is not accepted.";
+    // The same for the membership's end (POST /api/odyle/game-membership), sent under the decoder's adapter name like
+    // the key counts: it is not sent until the app restarts.
+    public const string MembershipAdapterRefused = "This packet adapter is not accepted.";
     private readonly HttpClient client;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // The window's requests run on its UI thread and the realtime connection's on a pool thread (#92): the
@@ -301,6 +307,11 @@ public sealed class PartyApi : IDisposable
         if (invasion is { } i) keys["invasion"] = i;
         return PostAsync<JsonElement>("api/odyle/keys", new { sessionId, characterId, adapter = OdyleDecoder.Version, keys });
     }
+    // When the game account's membership ends (GameMembership), as the game sent it at a login, under the decoder's
+    // adapter name: the account's, not a character's. The server takes it as the membership's answer and warns
+    // before it ends. A server from before it answers 404.
+    public Task<MembershipResponse> MembershipAsync(string sessionId, DateTimeOffset until) =>
+        PostAsync<MembershipResponse>("api/odyle/game-membership", new { sessionId, adapter = OdyleDecoder.Version, until = GameMembership.Iso(until) });
     public async Task<Character> SaveCharacterAsync(string characterName, string server, string region)
     {
         if (string.IsNullOrWhiteSpace(characterName) || characterName.Trim().Length > 40) throw new ArgumentException(Localizer.T("Enter a character name (up to 40 characters)."));

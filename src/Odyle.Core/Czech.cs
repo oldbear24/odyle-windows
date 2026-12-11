@@ -238,6 +238,10 @@ public static class Czech
         ["Its natural pool reaches {0:N0} ≈ {1}, full if that is its cap."] = "Přirozená zásoba dosáhne {0:N0} ≈ {1}, plná, pokud je to její strop.",
         ["Its natural pool is full: each tick of {0} is lost until you spend some."] = "Přirozená zásoba je plná: každých {0} propadá, dokud něco neutratíš.",
         ["Its natural pool is at {0:N0}: if that is its cap, each tick of {1} is lost."] = "Přirozená zásoba je na {0:N0}: pokud je to její strop, každých {1} propadá.",
+        ["Your membership ends today"] = "Členství ti dnes končí", ["Your membership ends tomorrow"] = "Členství ti zítra končí", ["Your membership has ended"] = "Členství ti skončilo",
+        ["The game's membership ends at {0}."] = "Členství ve hře skončí v {0}.",
+        ["The game's membership ends {0}. Renew it in the game to keep its benefits."] = "Členství ve hře skončí {0}. Prodluž si ho ve hře, ať ti zůstanou jeho výhody.",
+        ["The Odyle clock now counts with the cap without the membership. Renewed it? Log in to the game with Odyle running and it reads the new end."] = "Hodiny Odyle teď počítají se stropem bez členství. Máš ho prodloužené? Přihlas se do hry se spuštěnou Odyle a ta si nový konec přečte.",
         ["starting now"] = "právě začíná", ["in {0}"] = "za {0}", ["{0} going"] = "jde {0}", ["{0} at {1:HH:mm} was cancelled"] = "{0} v {1:HH:mm} byl zrušen",
         ["{0} moved to {1:ddd HH:mm}"] = "{0} se přesunul na {1:ddd HH:mm}", ["Party · nobody live"] = "Parta · nikdo není živě", ["you"] = "ty",
         ["Party · {0} · lowest {1}"] = "Parta · {0} · nejnižší {1}", ["{0} not live"] = "{0} není živě", ["Going ✓"] = "Jdu ✓", ["Join"] = "Přidat se",
@@ -297,6 +301,7 @@ public static class Czech
     public static readonly IReadOnlyDictionary<string, string[]> Plurals = new Dictionary<string, string[]>
     {
         ["{0} cube|{0} cubes"] = ["{0} kostka", "{0} kostky", "{0} kostek"],
+        ["Your membership ends in {0} day|Your membership ends in {0} days"] = ["Členství ti končí za {0} den", "Členství ti končí za {0} dny", "Členství ti končí za {0} dní"],
         ["cube|cubes"] = ["kostka", "kostky", "kostek"],
         ["{0} player|{0} players"] = ["{0} hráč", "{0} hráči", "{0} hráčů"],
         ["{1} starts in {0} minute|{1} starts in {0} minutes"] = ["{1} začíná za {0} minutu", "{1} začíná za {0} minuty", "{1} začíná za {0} minut"],

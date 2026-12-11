@@ -8,7 +8,8 @@ public sealed record NotificationChannels(bool Tray = true, bool Browser = true,
 // Tasks: the tasks still open two hours before a reset (odyle-dashboard#48); left out by older
 // backends and saved settings from before it, which means on.
 // Ready: everyone going to a run can claim a cube (odyle-dashboard#48); left out means on.
-public sealed record NotificationKinds(bool Runs = true, bool Cap = false, bool? Tasks = null, bool? Ready = null);
+// Membership: the game's membership ends soon or ended (odyle-dashboard 2.9.0); left out means on.
+public sealed record NotificationKinds(bool Runs = true, bool Cap = false, bool? Tasks = null, bool? Ready = null, bool? Membership = null);
 // From and To are "HH:mm" (both empty: none) in the IANA TimeZone; a span over midnight wraps.
 public sealed record QuietHours(string From = "", string To = "", string TimeZone = "");
 // CapTicks: how many regeneration ticks before the cap a cap alert comes (0: when full; 1 when left out).
@@ -26,6 +27,8 @@ public sealed record NotificationSettings(NotificationChannels? Channels = null,
     public bool TasksInTray => Where.Tray && (What.Tasks ?? true);
     // Party-ready notices show in this app's tray (the server already skipped quiet hours).
     public bool ReadyInTray => Where.Tray && (What.Ready ?? true);
+    // Warnings that the game's membership ends soon or ended show in this app's tray (the server skipped quiet hours).
+    public bool MembershipInTray => Where.Tray && (What.Membership ?? true);
 
     // Whether a moment falls in the quiet hours; an unknown time zone has none.
     public bool QuietAt(DateTimeOffset at)

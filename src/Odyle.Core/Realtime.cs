@@ -11,7 +11,8 @@ namespace Odyle.Core;
 // comes on the account's topic too: Release is the version of a newer Windows release, and
 // AnnouncementChanged says the announcement changed to Announcement (null when cleared).
 // Notifications are the account's notification settings, saved meanwhile on the dashboard, and
-// CapAlerts the cap alerts of its characters (CapAlerts.cs).
+// CapAlerts the cap alerts of its characters (CapAlerts.cs) and MembershipAlerts the warnings that the game's
+// membership ends (GameMembership.cs).
 public sealed record RealtimeNews(bool Refresh, bool Removed, Character[] Characters, IReadOnlyDictionary<string, string> Seen)
 {
     public Version? Release { get; init; }
@@ -27,6 +28,8 @@ public sealed record RealtimeNews(bool Refresh, bool Removed, Character[] Charac
     public PartyReady[] PartyReady { get; init; } = [];
     // Runs planned from the wishlist that invite the account (odyle-dashboard#45), and calls to a run now.
     public RunInvite[] Invites { get; init; } = [];
+    // Warnings that the game's membership ends soon or ended (odyle-dashboard 2.9.0).
+    public MembershipAlert[] MembershipAlerts { get; init; } = [];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     // A message the app cannot read means "fetch again".
     public static RealtimeNews Parse(JsonElement data)
@@ -64,13 +67,16 @@ public sealed record RealtimeNews(bool Refresh, bool Removed, Character[] Charac
         RunInvite[] invites = [];
         if (data.TryGetProperty("invites", out var invited) && invited.ValueKind == JsonValueKind.Array)
             try { invites = invited.Deserialize<RunInvite[]>(Json)?.Where(i => i is { RunId.Length: > 0, Dungeon.Length: > 0 }).ToArray() ?? []; } catch (JsonException) { }
+        MembershipAlert[] membership = [];
+        if (data.TryGetProperty("membershipAlerts", out var warned) && warned.ValueKind == JsonValueKind.Array)
+            try { membership = warned.Deserialize<MembershipAlert[]>(Json)?.Where(a => a is not null && MembershipAlert.Known(a.State)).ToArray() ?? []; } catch (JsonException) { }
         Version[]? heldBack = null;
         if (data.TryGetProperty("windowsBlocked", out var held) && held.ValueKind == JsonValueKind.Array)
             heldBack = ReleaseFeed.HeldBack(held.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!));
         UpdateRequest? update = null;
         if (data.TryGetProperty("windowsUpdate", out var asked) && asked.ValueKind == JsonValueKind.Object)
             update = new(asked.TryGetProperty("version", out var latest) && latest.ValueKind == JsonValueKind.String && ReleaseFeed.TryParseTag(latest.GetString(), out var known) ? known : null);
-        return new(Flag("refresh"), Flag("removed"), characters, seen) { Release = release, HeldBack = heldBack, UpdateNow = update, PartyReady = ready, Invites = invites, AnnouncementChanged = changed, Announcement = announcement, Notifications = notifications, CapAlerts = alerts };
+        return new(Flag("refresh"), Flag("removed"), characters, seen) { Release = release, HeldBack = heldBack, UpdateNow = update, PartyReady = ready, Invites = invites, AnnouncementChanged = changed, Announcement = announcement, Notifications = notifications, CapAlerts = alerts, MembershipAlerts = membership };
     }
 }
 // "Update all apps now" (windowsUpdate): Version is the latest release the server knows, null when it
