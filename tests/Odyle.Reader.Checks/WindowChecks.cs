@@ -133,7 +133,7 @@ static partial class ReaderChecks
         window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("currentCharacterId").SetValue(window, "c1");
         // A membership answer the readings contradict is pointed out under the clock; readings that fit it are not.
         Field("characters").SetValue(window, new[] { new Character("c1", "u", "TestHero", "Lumiel", "GLOBAL_EU", 700, true, true, Stamp(DateTimeOffset.UtcNow.AddMinutes(-5)), NaturalMax: 700, AnsweredCap: 560) }); Call(window, "RenderHero");
-        Check(Control<TextBlock>(window, "CapMismatchLabel") is { Visibility: Visibility.Visible, Text: "Natural pool held 700, more than 560: has the membership started? Answer on the dashboard." }, "the card points out readings above the answered cap");
+        Check(Control<TextBlock>(window, "CapMismatchLabel") is { Visibility: Visibility.Visible, Text: "Natural pool held 700, more than 560: has the membership started? Odyle reads it at the next character login." }, "the card points out readings above the answered cap");
         Field("characters").SetValue(window, new[] { new Character("c1", "u", "TestHero", "Lumiel", "GLOBAL_EU", 700, true, true, Stamp(DateTimeOffset.UtcNow.AddMinutes(-5)), NaturalMax: 700, AnsweredCap: 840) }); Call(window, "RenderHero");
         Check(Control<TextBlock>(window, "CapMismatchLabel").Visibility == Visibility.Collapsed, "readings that fit the answer need no hint");
     }

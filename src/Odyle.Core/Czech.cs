@@ -35,7 +35,7 @@ public static class Czech
         ["party"] = "parta",
         ["Hide the daily & weekly tasks"] = "Skrýt denní a týdenní úkoly", ["Show your daily & weekly tasks beside the card"] = "Ukázat denní a týdenní úkoly vedle karty",
         ["Hide until the message changes"] = "Skrýt, dokud se zpráva nezmění",
-        ["Natural pool held {0:N0}, more than {1:N0}: has the membership started? Answer on the dashboard."] = "Přirozená zásoba měla {0:N0}, víc než {1:N0}: začalo členství? Odpověz na dashboardu.",
+        ["Natural pool held {0:N0}, more than {1:N0}: has the membership started? Odyle reads it at the next character login."] = "Přirozená zásoba měla {0:N0}, víc než {1:N0}: začalo členství? Odyle ho přečte při dalším přihlášení postavy.",
         // Class and level from PLAYNC
         ["Lv {0}"] = "Úr. {0}",
         // Offline: paired, the server not reachable yet
