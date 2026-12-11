@@ -2,6 +2,12 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it.
 
+## 1.5.0 · 2026-12-11
+
+### New
+- Odyle now reads when your game membership ends. The game sends it every time you log in to a character, and Odyle passes it to your account, so you no longer have to tell the dashboard whether you have the membership.
+- Odyle warns you in the tray three days before your membership ends, on its last day and once it has ended. You can turn these warnings off with the other notifications on the dashboard. The warnings need dashboard 2.9.0 or later on your server.
+
 ## 1.4.0 · 2026-12-03
 
 ### New
