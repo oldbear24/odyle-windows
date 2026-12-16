@@ -1,6 +1,6 @@
 # Third-party notices
 
-K4os.Compression.LZ4 1.3.8 — https://github.com/MiloszKrajewski/K4os.Compression.LZ4
+K4os.Compression.LZ4 1.3.10 — https://github.com/MiloszKrajewski/K4os.Compression.LZ4
 
 MIT License
 

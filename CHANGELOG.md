@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it.
 
+## 1.5.2 · 2026-12-17
+
+### Changed
+- The library that unpacks the game's data is current. It now refuses damaged data it used to unpack wrongly.
+
 ## 1.5.1 · 2026-12-11
 
 ### Changed
