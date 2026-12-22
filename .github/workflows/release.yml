@@ -1,24 +1,26 @@
 name: Windows release
-# Every push to main that changes more than documentation publishes a GitHub release.
-# Manual runs (any branch) only run the checks and keep the packages as artifacts.
+# By hand only (Actions → Windows release → Run workflow); merging to main builds nothing.
+# Without "publish" a run (any branch) runs the checks and keeps the packages as its artifact: no
+# tag, no release, so no app updates. With it, on main, the run releases the project's version with
+# everything merged since the latest release, and installed apps update to it.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'THIRD-PARTY.md'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (main only); off = only build and check
+        type: boolean
+        default: false
 permissions:
   contents: read
-# Releases run one at a time; a newer push replaces a release still waiting to start.
+# Releases run one at a time, and a newer one replaces one still waiting to start; builds that
+# publish nothing run on their own.
 concurrency:
-  group: release
+  group: ${{ inputs.publish && 'release' || format('build-{0}', github.run_id) }}
   cancel-in-progress: false
 # The checks of a pull request (checks.yml) are not run again for what they already passed on:
-# they record each tree they passed on, and a push to main with one of those trees, merged from
-# that pull request's last checked commit, skips them (job checked). Any other push, for example
-# one merged after main moved on, runs them here before it releases.
+# they record each tree they passed on, and a run on a commit with one of those trees, merged from
+# that pull request's last checked commit, skips them (job checked). Any other commit, for example
+# one merged after main moved on, runs them here before it is released.
 jobs:
   # Whether the checks already passed on this commit's tree: checks.yml uploads checked-tree-<tree>
   # once the build and the dashboard checks passed. Only a run on the head of a pull request this
@@ -32,6 +34,12 @@ jobs:
     outputs:
       checked: ${{ steps.checked.outputs.checked }}
     steps:
+      # Every other job waits for this one, so a refused run builds nothing.
+      - name: Publish from main only
+        if: inputs.publish && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Only main can be published; run this on main, or without publish."
+          exit 1
       - id: checked
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,9 +80,9 @@ jobs:
           dotnet-version: 10.0.x
       # The project's semantic version, bumped by each change (AGENTS.md, Versioning). Nothing is
       # released when nothing that ships changed since the latest release; shipped code without a
-      # higher version fails here.
+      # higher version fails here; a run that publishes nothing only warns about it.
       - id: version
-        run: ./scripts/version.ps1 release
+        run: ./scripts/version.ps1 ${{ inputs.publish && 'release' || 'preview' }}
       - run: dotnet build src/Odyle.Reader/Odyle.Reader.csproj -c Release
         if: env.CHECKED != 'true'
       - run: dotnet run --project tests/Odyle.Core.Checks -c Release
@@ -82,32 +90,36 @@ jobs:
       - run: dotnet run --project tests/Odyle.Reader.Checks -c Release
         if: env.CHECKED != 'true'
       # x64 and ARM64, small and self-contained; a per-user installer wraps each self-contained build.
-      # A push that releases nothing (only CI or scripts changed) builds no packages.
+      # A run that publishes builds them only when there is something to release.
+      # What's new in the app lists the release with everything since the one before it; the notes
+      # below come from the same rewritten file.
+      - run: ./scripts/changelog.ps1 release -Version ${{ steps.version.outputs.version }}
+        if: steps.version.outputs.release == 'true' || !inputs.publish
       - run: ./scripts/publish.ps1 -Version ${{ steps.version.outputs.version }}
-        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.version.outputs.release == 'true' || !inputs.publish
       - run: ./scripts/publish.ps1 -SelfContained -Installer -Version ${{ steps.version.outputs.version }}
-        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.version.outputs.release == 'true' || !inputs.publish
       - run: ./scripts/publish.ps1 -Runtime win-arm64 -Version ${{ steps.version.outputs.version }}
-        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.version.outputs.release == 'true' || !inputs.publish
       - run: ./scripts/publish.ps1 -Runtime win-arm64 -SelfContained -Installer -Version ${{ steps.version.outputs.version }}
-        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.version.outputs.release == 'true' || !inputs.publish
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.version.outputs.release == 'true' || !inputs.publish
         with:
           name: odyle-windows
           path: |
             artifacts/*.zip
             artifacts/*.exe
             artifacts/*.sha256
-      # Only a push to main publishes, and that release becomes the latest one installed apps update to.
+      # Only a run on main with publish releases, and that release becomes the latest one installed apps update to.
       - name: Create release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.version.outputs.release == 'true'
+        if: inputs.publish && github.ref == 'refs/heads/main' && steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $assets = (Get-ChildItem artifacts/*.zip, artifacts/*.exe, artifacts/*.sha256).FullName
-          # The notes start with what the version changed, from CHANGELOG.md, between the markers the
+          # The notes start with what changed since the release before, from CHANGELOG.md, between the markers the
           # dashboard's What's new reads back; GitHub adds the merged pull requests.
           ./scripts/changelog.ps1 notes -Version $env:VERSION | Set-Content -Encoding utf8 notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

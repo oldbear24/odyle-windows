@@ -5,11 +5,13 @@
 #                                               its version must be higher than the base's (default:
 #                                               where it left origin/main), and CHANGELOG.md must
 #                                               describe it
-#   ./scripts/version.ps1 release               the release workflow: writes version= and release= to
+#   ./scripts/version.ps1 release               the release workflow, publishing: writes version= and release= to
 #                                               $GITHUB_OUTPUT. No release when nothing that ships changed
 #                                               since the latest release; a failure when shipped code
 #                                               changed without a version above every earlier release
-param([Parameter(Mandatory)][ValidateSet('check', 'release')][string]$Mode, [string]$Base = '')
+#   ./scripts/version.ps1 preview               the release workflow, building only: writes the same, but
+#                                               what would stop a release is a warning
+param([Parameter(Mandatory)][ValidateSet('check', 'release', 'preview')][string]$Mode, [string]$Base = '')
 $ErrorActionPreference = 'Stop'
 $project = 'src/Odyle.Reader/Odyle.Reader.csproj'
 function VersionOf([xml]$xml) { ($xml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1) }
@@ -40,13 +42,14 @@ $tags = @(git tag --list 'v*' | Where-Object { $_ -match '^v\d+(\.\d+){1,3}$' } 
 $latest = if ($tags.Count) { $tags[-1] } else { '' }
 $changed = if ($latest) { Shipped @(git diff --name-only $latest HEAD) } else { , @('(no release yet)') }
 $release = 'true'
+function Stop-Release([string]$message) { if ($Mode -eq 'release') { Fail $message }; Write-Host "::warning::This build cannot be published: $message"; $script:release = 'false' }
 if ($changed.Count -eq 0) {
     Write-Host "Nothing that ships changed since ${latest}: no release."
     $release = 'false'
 } elseif ($tags -contains "v$version") {
-    Fail "v$version is already released and $($changed.Count) shipped file(s) changed since the latest release $latest ($(List $changed)). Bump <Version> in $project (AGENTS.md, Versioning)."
+    Stop-Release "v$version is already released and $($changed.Count) shipped file(s) changed since the latest release $latest ($(List $changed)). Bump <Version> in $project (AGENTS.md, Versioning)."
 } elseif ($latest -and (Compare-Version $version $latest) -le 0) {
-    Fail "$version is not above the latest release $latest; installed apps would not take it as newer."
+    Stop-Release "$version is not above the latest release $latest; installed apps would not take it as newer."
 }
 $out = "version=$version`nrelease=$release"
 if ($env:GITHUB_OUTPUT) { Add-Content -Path $env:GITHUB_OUTPUT -Value $out } else { Write-Host $out }

@@ -1,7 +1,7 @@
 name: Windows checks
 # Pull requests only: a push to a branch with a pull request would run everything twice.
 # Every change reaches main through a pull request. The tree they passed on is recorded (job
-# record), and the release workflow runs them again only for a push to main with any other tree;
+# record), and the release workflow (by hand) runs them again only for a commit with any other tree;
 # a branch without a pull request can be checked by hand.
 on:
   pull_request:
@@ -32,6 +32,8 @@ jobs:
       # A change to what ships bumps <Version> (AGENTS.md, Versioning).
       - name: Version bump
         run: ./scripts/version.ps1 check -Base '${{ github.event.pull_request.base.sha }}'
+      # The release scripts, in a repository of their own.
+      - run: ./tests/release-scripts.ps1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
@@ -50,7 +52,7 @@ jobs:
             artifacts/*.zip
             artifacts/*.exe
             artifacts/*.sha256
-  # The tree the build and the dashboard checks passed on: a push to main with this tree, from this
+  # The tree the build and the dashboard checks passed on: a release of this tree, from this
   # run's commit, does not run them again (release.yml, job checked).
   record:
     needs: [build, dashboard]
