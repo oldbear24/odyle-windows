@@ -1873,11 +1873,13 @@ public partial class MainWindow : Window
         {
             if (capture != next) return;
             if (kind == CaptureStatus.TwoClients) OnTwoClients();
+            // One of two game clients closed: start over like a new connection, the next identity names the character.
+            // Only the capture knows: while both run, either one's connections report their own statuses.
+            else if (!next.TwoClients && attribution.OneClientLeft()) { Log.Info("One game client is left; reading again."); RenderHero(); }
             if (kind is CaptureStatus.Listening or CaptureStatus.Waiting or CaptureStatus.TwoClients) attribution.ConnectionRead = false;
+            closedConnection = kind == CaptureStatus.Waiting && (closedConnection || readerState is ReaderState.Listening or ReaderState.Midstream or ReaderState.Live or ReaderState.Stale);
             // The game closed: who plays next is not known until it names them.
             if (kind == CaptureStatus.Waiting) attribution.ConnectionNamed = false;
-            // One of two game clients closed: start over like a new connection, the next identity names the character.
-            else if (attribution.OneClientLeft()) { Log.Info("One game client is left; reading again."); RenderHero(); }
             // A reading the game never attributed belongs to its connection; a new connection starts over.
             if (kind == CaptureStatus.Listening && attribution.DropUnowned()) RenderHero();
             if (kind == CaptureStatus.Resyncing) attribution.Resync();
@@ -1937,15 +1939,19 @@ public partial class MainWindow : Window
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException) { await next.DisposeAsync(); ShowNpcapProblem(error); RenderHero(); return; }
         catch { await next.DisposeAsync(); throw; }
         npcapTimer.Stop();
-        capture = next; lastGameBytes = 0; attribution.Latest = null; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue; attribution.Reset();
+        closedConnection = false; capture = next; lastGameBytes = 0; attribution.Latest = null; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue; attribution.Reset();
         RenderReaderButton(); CaptureStatsLabel.Text = T("Waiting for packets…"); ToolTipService.SetIsEnabled(ReaderRow, true);
         SetReaderState(ReaderState.Waiting, T("Waiting for the AION2 game connection…"));
         RenderHero();
     }
+    // The game closed. A reading that was in its last packets is still shown and saved, but the reader goes on
+    // waiting: it must not look as if the game were back (following it, the Discord status).
+    private bool GameClosed => readerState == ReaderState.Waiting && closedConnection;
+    private bool closedConnection;
     private void OnCandidate(PacketCapture source, PacketCandidate observation)
     {
         if (capture != source || attribution.TwoClients || !attribution.Candidate(observation, DateTimeOffset.UtcNow)) return;
-        if (readerState is ReaderState.Waiting or ReaderState.Listening or ReaderState.Midstream) SetReaderState(ReaderState.Listening, T("Saving…"));
+        if (!GameClosed && readerState is ReaderState.Waiting or ReaderState.Listening or ReaderState.Midstream) SetReaderState(ReaderState.Listening, T("Saving…"));
         RenderHero();
         if (attribution.OwnerKey.Length > 0) _ = PublishLatestAsync();
     }
@@ -2013,7 +2019,7 @@ public partial class MainWindow : Window
             if (activeCharacterId.Length > 0 && activeCharacterId != saved.Id) { var previous = activeCharacterId; try { await api.InvalidateAsync(previous, link.SessionId); } catch { } }
             activeCharacterId = saved.Id; publishedTotal = reading.Total; link.LastTick = DateTimeOffset.UtcNow; publishFailure = null; connection.AdapterOutdated = false;
             UpdateCharacterInList(saved);
-            SetReaderState(ReaderState.Live, T("Live"));
+            if (!GameClosed) SetReaderState(ReaderState.Live, T("Live"));
             OfferAutostart();
         }
         // The server's operators paused packet readers: the capture stops below until they resume them.

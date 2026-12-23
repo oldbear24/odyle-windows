@@ -36,6 +36,8 @@ public sealed class TcpReceiveStream
         if (next is not null) return;
         next = unchecked(initialSequence + 1); resume = null;
     }
+    // Whether every byte before this sequence number was delivered (the server's FIN takes the number after its last byte).
+    public bool Reached(uint sequence) => (next ?? resume) is { } delivered && unchecked((int)(delivered - sequence)) >= 0;
     // The in-order bytes of one segment as copies, for the checks; the capture uses the Feed below.
     public IEnumerable<byte[]> Feed(uint sequence, ReadOnlySpan<byte> payload)
     {
@@ -66,9 +68,12 @@ public sealed class TcpReceiveStream
         foreach (var piece in pending) CheckOverlap(sequence, payload, piece.Key, piece.Value);
         if (distance > 0)
         {
-            if (distance > PendingLimit || pending.Count >= PendingSegments || pendingBytes + payload.Length > PendingLimit) throw new InvalidDataException("TCP gap exceeds buffer limit.");
-            if (pending.TryGetValue(sequence, out var old)) { if (old.Length >= payload.Length) return; pendingBytes -= old.Length; }
-            pending[sequence] = payload.ToArray(); pendingBytes += payload.Length; GapSince ??= DateTimeOffset.UtcNow; return;
+            // A retransmission of a held segment adds nothing, and a longer one only its additional bytes: neither
+            // may overflow buffers that have room for it (#134).
+            var held = pending.TryGetValue(sequence, out var old) ? old.Length : 0;
+            if (held >= payload.Length) return;
+            if (distance > PendingLimit || held == 0 && pending.Count >= PendingSegments || pendingBytes - held + payload.Length > PendingLimit) throw new InvalidDataException("TCP gap exceeds buffer limit.");
+            pending[sequence] = payload.ToArray(); pendingBytes += payload.Length - held; GapSince ??= DateTimeOffset.UtcNow; return;
         }
         var first = Take(sequence, payload);
         // In the dictionary's order, as before: the held segments the stream has reached.

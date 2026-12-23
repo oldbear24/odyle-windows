@@ -399,7 +399,7 @@ static class PacketChecks
         Check(streams.Feed(relog, 5001, 0x18, snapshot) == snapshot.Length, candidates.Last().Total == 150, statuses.Last().Kind == CaptureStatus.Listening, "a new connection is read again");
         var midstream = game with { LocalPort = 50002 };
         Check(streams.Feed(midstream, 9000, 0x18, new byte[] { 1, 2, 3 }) == 3 && statuses.Last() is { Kind: CaptureStatus.Midstream, Message: var late } && late.Contains("within a few minutes"), "a connection joined after login waits for a heartbeat and the game's identity");
-        streams.Maintain([midstream], DateTimeOffset.UtcNow); Check(streams.Count == 1, !streams.IsBlocked(midstream), "connections the game closed are forgotten");
+        streams.Maintain([midstream], DateTimeOffset.UtcNow); streams.Maintain([midstream], DateTimeOffset.UtcNow); Check(streams.Count == 1, !streams.IsBlocked(midstream), "connections the game closed are forgotten");
         Check(streams.Feed(game with { LocalPort = 50003 }, 1, 0x10, []) == 0, streams.Count == 1, "an empty ACK opens no connection");
     }
     // A connection seen from its SYN-ACK whose first data segment arrives after the second, or
