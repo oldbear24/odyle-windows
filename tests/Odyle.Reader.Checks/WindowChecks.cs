@@ -226,6 +226,38 @@ static partial class ReaderChecks
         }
         Localizer.Use("en"); Console.WriteLine("Rendered the state previews to " + directory);
     }
+    // The next run at its dungeon's own cost (#124), on the card and in compact mode, for a look before a change ships.
+    static async Task RunScreenshots(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var language in new[] { "en", "cs" })
+        {
+            Localizer.Use(language);
+            var window = NewWindow(); var inert = new PacketCapture();
+            Character Hero(string id, string name, int natural, int items, bool shared = true) => new(id, "u", name, "Lumiel", "GLOBAL_EU", natural + items, true, true, Stamp(DateTimeOffset.UtcNow.AddMinutes(-1)), id == "c1" ? Stamp(DateTimeOffset.UtcNow.AddSeconds(-2)) : "", "packet", NaturalMax: 700, AnsweredCap: 840, Parts: new OdyleParts(natural, items), Shared: shared);
+            void Show(string name, Character[] own, double hours, string? pick = null)
+            {
+                var room = new Room("r1", "Evening", 40, "reporter", true, own.Where(c => c.Shared == true).Select(c => c.Id).ToArray()); var party = PartySnapshot();
+                Field("rooms").SetValue(window, new[] { room }); Field("characters").SetValue(window, own); Field("currentCharacterId").SetValue(window, "c1"); Field("activeCharacterId").SetValue(window, "c1");
+                window.Attribution.Latest = new PacketCandidate(own[0].Value, OdyleDecoder.Version) { Base = own[0].Parts!.Base, Bonus = own[0].Parts!.Bonus }; window.Attribution.LatestAt = DateTimeOffset.UtcNow;
+                Field("snapshots").SetValue(window, new[] { party with { Room = room, Members = [new RoomMember("m1", "u", "reporter", "Sample account", own), .. party.Members[1..]], Runs = [new PlannedRun("run9", "Fire Temple", Stamp(DateTimeOffset.UtcNow.AddHours(hours)), "", "k", ["k", "l", "u"], [], pick is null ? null : new() { ["u"] = pick })], Catalog = [new("Fire Temple", 80)] } });
+                Call(window, "ForgetRun"); Call(window, "SetCompact", false, false); Call(window, "RenderHero"); Call(window, "RenderParty"); Snapshot(window, Path.Combine(directory, $"{language}-card-{name}.png"));
+                Call(window, "SetCompact", true, false); Call(window, "RenderHero"); Snapshot(window, Path.Combine(directory, $"{language}-compact-{name}.png"), (int)CompactStrip.Width);
+            }
+            try
+            {
+                window.Link.Endpoint = "https://party.example"; window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("accountId").SetValue(window, "u"); Field("accountName").SetValue(window, "Sample account"); Field("capture").SetValue(window, inert);
+                window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304";
+                Show("1-two-costs", [Hero("c1", "TestHero", 160, 0)], 0.75);
+                Show("2-another-by-the-start", [Hero("c1", "TestHero", 150, 0)], 3.1);
+                Show("3-not-shared", [Hero("c1", "TestHero", 160, 0, shared: false)], 0.75);
+                Show("4-much-odyle", [Hero("c1", "TestHero", 540, 850)], 0.75);
+                Show("5-picked-another", [Hero("c1", "TestHero", 160, 0), Hero("c2", "Kaelina", 230, 20)], 0.75, "c2");
+            }
+            finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; await Retire(window); }
+        }
+        Localizer.Use("en"); Console.WriteLine("Rendered the run previews to " + directory);
+    }
     static void CapMismatchScenario(MainWindow window)
     {
         window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("currentCharacterId").SetValue(window, "c1");

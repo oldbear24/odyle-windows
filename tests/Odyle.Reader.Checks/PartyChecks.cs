@@ -226,6 +226,46 @@ static partial class ReaderChecks
         Check(Silent() && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && ((UserTask[])Field("tasks").GetValue(window)!).Length == 0, "another account never sees the previous one's notice, party or checklist: " + notice.Text);
         await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!;
     }
+    // The next run at its dungeon's own cost (#124): the card and compact mode name the cost of both counts while they
+    // differ, whichever room comes first, and say nothing more when they do not.
+    static void RunCostScenario(MainWindow window)
+    {
+        Character Hero(int value, int read = 60, bool shared = true) => new("c1", "u", "TestHero", "Lumiel", "GLOBAL_EU", value, true, true, Stamp(DateTimeOffset.UtcNow.AddSeconds(-read)), Stamp(DateTimeOffset.UtcNow.AddSeconds(-2)), "packet", Shared: shared);
+        var start = Stamp(DateTimeOffset.UtcNow.AddMinutes(50)); CatalogDungeon[] catalog = [new("Fire Temple", 80), new("Ice Cave")];
+        RoomSnapshot Of(string id, Character hero, string? dungeon, CatalogDungeon[]? listed, string role = "reporter") => new(new Room(id, "Room " + id, 40, role, true, ["c1"]), [new RoomMember("m1", "u", role, "You", [hero], true)], DateTime.UtcNow.ToString("O"), dungeon is null ? [] : [new PlannedRun("run9", dungeon, start, "", "k", ["u"], [])], listed);
+        void Show(Character held, params RoomSnapshot[] snapshots) { Field("rooms").SetValue(window, snapshots.Select(s => s.Room).ToArray()); Field("snapshots").SetValue(window, snapshots); Field("characters").SetValue(window, new[] { held }); Call(window, "ForgetRun"); Call(window, "RenderParty"); Call(window, "RenderHero"); }
+        TextBlock line = Control<TextBlock>(window, "RunCubesLabel"), number = Control<TextBlock>(window, "CubeLabel"), word = Control<TextBlock>(window, "CubeWord");
+        string Now() => $"{number.Text} {word.Text}|{(line.Visibility == Visibility.Visible ? line.Text : "")}";
+        window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("accountId").SetValue(window, "u"); Field("currentCharacterId").SetValue(window, "c1");
+        var hero = Hero(160); RoomSnapshot plans = Of("r1", hero, "Fire Temple", catalog), other = Of("r2", hero, null, catalog);
+        Show(hero, plans, other);
+        Check(Now() == "4 cubes at 40 each|2 cubes at 80 Odyle each", "160 Odyle: four cubes at 40, two in the run at 80: " + Now());
+        Check((string)number.ToolTip == "4 cubes · 0/40 · the usual 40 Odyle per cube" && (string)line.ToolTip == "Fire Temple · 80 Odyle per cube\nTestHero · 2 cubes now", "the tooltips say what each rests on: " + number.ToolTip + " / " + line.ToolTip);
+        Show(hero, other, plans);
+        Check(Now() == "4 cubes at 40 each|2 cubes at 80 Odyle each", "the same with the rooms the other way round: " + Now());
+        Check(((PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource).All(r => r.Summary == "Party · 4 cubes · lowest you"), "each room's own summary stays at the room's cost");
+        // Compact mode names both the same way.
+        Call(window, "SetCompact", true, false); Call(window, "RenderCompact");
+        string Strip() => Control<TextBlock>(window, "CompactCubes").Text + "|" + string.Concat(Control<TextBlock>(window, "CompactRun").Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Strip(), @"^4 cubes at 40\|RUN \d+:\d\d · 2 cubes at 80 Odyle each$"), "compact mode: " + Strip());
+        Show(hero, Of("r1", hero, "Ice Cave", catalog));
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Strip(), @"^4 cubes\|RUN \d+:\d\d$"), "compact mode with one cost: " + Strip());
+        Call(window, "SetCompact", false, false);
+        // One cost, no more words: a dungeon without its own, one the catalog does not list, no catalog, no run.
+        foreach (var same in new[] { Of("r1", hero, "Ice Cave", catalog), Of("r1", hero, "Nowhere", catalog), Of("r1", hero, "Fire Temple", null), Of("r1", hero, null, catalog) })
+        {
+            Show(hero, plans); Show(hero, same); Check(Now() == "4 cubes|", "one cost needs no naming: " + Now());
+        }
+        // The run's room is gone, the character is not shared there, and a viewer brings nobody.
+        Show(hero, plans); Show(hero, other); Check(Now() == "4 cubes|" && Control<Border>(window, "RunChipBox").Visibility == Visibility.Collapsed, "a room that is gone takes the run's count along: " + Now());
+        Show(hero, Of("r1", Hero(160, shared: false), "Fire Temple", catalog)); Check(Now() == "4 cubes at 40 each|80 Odyle per cube", "a character the run's room does not see is not counted for it: " + Now());
+        Show(hero, Of("r1", hero, "Fire Temple", catalog, "viewer")); Check(Now() == "4 cubes|", "a viewer's card counts nothing for the run: " + Now());
+        // A spend: the card's character is read again before the room's next snapshot, and both counts follow.
+        Show(Hero(80, read: 1), plans); Check(Now() == "2 cubes at 40 each|1 cube at 80 Odyle", "both counts follow a newer reading: " + Now());
+        // Without a value there is no count to name, and a run of an account that was disconnected leaves nothing.
+        Show(Hero(0) with { Confirmed = false, LastReadingAt = "" }, Of("r1", Hero(0) with { Confirmed = false, LastReadingAt = "" }, "Fire Temple", catalog)); Check(Now() == "— cubes|80 Odyle per cube", "a character nobody read: " + Now());
+        Show(hero, plans); window.Link.Api = null; Call(window, "RenderRunChip"); Call(window, "RenderHero"); Check(line.Visibility == Visibility.Collapsed && word.Text == "cubes", "disconnected: " + Now());
+    }
     static async Task RunChipAndPlacesScenario(MainWindow window)
     {
         string RunAt(DateTimeOffset at) => at.ToString("yyyy-MM-dd HH:mm:ss.fffZ");

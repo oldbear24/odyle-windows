@@ -67,13 +67,17 @@ public sealed record RecordList<T>(T[] Items);
 // Sharing (whether the member shares any character here) and each character's Shared say what the room sees.
 public sealed record RoomMember(string Id, string User, string Role, string DisplayName, Character[] Characters, bool? Sharing = null);
 // A planned run of a room: planner and attendees are account ids, startsAt a PocketBase date. Waiting are the attendees beyond its dungeon's party size, who wait for a place: they stay in Attendees (null from backends before dashboard 0.41).
-public sealed record PlannedRun(string Id, string Dungeon, string StartsAt, string Note = "", string Planner = "", string[]? Attendees = null, string[]? Waiting = null)
+// Picks: the character an attendee brings, by account id, when they picked one on the dashboard.
+public sealed record PlannedRun(string Id, string Dungeon, string StartsAt, string Note = "", string Planner = "", string[]? Attendees = null, string[]? Waiting = null, Dictionary<string, string>? Picks = null)
 {
     // Whether the account joined and has a place, or joined and waits for one.
     public bool Goes(string accountId) => Attendees?.Contains(accountId) == true && !Waits(accountId);
     public bool Waits(string accountId) => Waiting?.Contains(accountId) == true;
 }
-public sealed record RoomSnapshot(Room Room, RoomMember[] Members, string ServerNow, PlannedRun[]? Runs = null);
+// A dungeon of the server's catalog: what one of its cubes costs (0: the server's Odyle per cube) and whether that cost
+// is still unconfirmed for Global. Its party size, category and modes stay on the dashboard.
+public sealed record CatalogDungeon(string? Name = null, int Cost = 0, bool Unconfirmed = false);
+public sealed record RoomSnapshot(Room Room, RoomMember[] Members, string ServerNow, PlannedRun[]? Runs = null, CatalogDungeon[]? Catalog = null);
 // ShareLocation: the account shares its characters' location with its rooms (an opt-in on the
 // dashboard); backends from before location sharing leave it out, which means no.
 // PvpStats: the account turned on PvP stats (an opt-in on the dashboard too), so the app reads and

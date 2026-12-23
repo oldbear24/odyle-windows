@@ -2,6 +2,15 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.7.0 · 2026-12-23
+
+### New
+- When your next run's dungeon costs something else than the usual Odyle per cube, the card says how many cubes you have for that run and at what cost: *2 cubes at 80 Odyle each*. The cubes above it then name their own cost too: *4 cubes at 40 each*. It counts as the room's page on the dashboard does: with the character you picked for the run, else your best one shared in that room, and with the Odyle the clock brings by the start.
+- Compact mode says the same on its **RUN** chip.
+
+### Changed
+- The tooltip of your cubes says which Odyle per cube they count with instead of naming a room. It is the same in every room.
+
 ## 1.6.1 · 2026-12-23
 
 ### Fixed

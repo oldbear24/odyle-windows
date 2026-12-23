@@ -71,7 +71,7 @@
      <TextBlock x:Name="CompactNote" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="270"/>
     </Border>
     <local:PillBorder x:Name="CompactClock" HorizontalAlignment="Left" Style="{StaticResource FloatChip}" Padding="11,5" Margin="0,6,0,0" Visibility="Collapsed">
-     <TextBlock x:Name="CompactRun" FontSize="11" Typography.NumeralAlignment="Tabular"/>
+     <TextBlock x:Name="CompactRun" FontSize="11" Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis"/>
     </local:PillBorder>
    </StackPanel>
   </Border>
@@ -175,12 +175,14 @@
     </Grid>
     <!-- When the natural pool is full, led by its flag: only while it nearly is or is (else in the first tile's tooltip) -->
     <TextBlock x:Name="OdyleClockLabel" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,8,0,0" Visibility="Collapsed"/>
-    <!-- The next planned run: its dungeon, when, who goes and Going; a cancelled or moved run of yours says so -->
+    <!-- The next planned run: its dungeon, when, who goes and Going, and your cubes for it when its dungeon costs something
+         else than the cubes above count with; a cancelled or moved run of yours says so -->
     <Border x:Name="RunChipBox" Visibility="Collapsed" Style="{StaticResource Tile}" Margin="0,8,0,0" Padding="10,5,5,5">
      <DockPanel>
       <Button x:Name="RunGoingButton" DockPanel.Dock="Right" Style="{StaticResource AccentSmall}" Click="RunGoing_Click" VerticalAlignment="Center" Margin="8,0,0,0"/>
       <StackPanel VerticalAlignment="Center">
        <TextBlock x:Name="RunChipLabel" FontSize="11" TextTrimming="CharacterEllipsis"/>
+       <TextBlock x:Name="RunCubesLabel" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
        <TextBlock x:Name="RunChipNotice" FontSize="10" Foreground="{StaticResource Amber}" TextWrapping="Wrap" Visibility="Collapsed"/>
       </StackPanel>
      </DockPanel>
