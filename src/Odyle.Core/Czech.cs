@@ -247,7 +247,7 @@ public static class Czech
         ["starting now"] = "právě začíná", ["in {0}"] = "za {0}", ["{0} going"] = "jde {0}", ["{0} at {1:HH:mm} was cancelled"] = "{0} v {1:HH:mm} byl zrušen",
         ["{0} moved to {1:ddd HH:mm}"] = "{0} se přesunul na {1:ddd HH:mm}", ["Party · nobody live"] = "Parta · nikdo není živě", ["you"] = "ty",
         ["Party · {0} · lowest {1}"] = "Parta · {0} · nejnižší {1}", ["{0} not live"] = "{0} není živě", ["Going ✓"] = "Jdu ✓", ["Join"] = "Přidat se",
-        ["Waitlisted"] = "Čekám na místo", ["The run is full and you are waiting for a place · click to leave the waitlist"] = "Run je plný a čekáš na místo · kliknutím čekání zrušíš",
+        ["Waitlisted"] = "Čekám", ["The run is full and you are waiting for a place · click to leave the waitlist"] = "Run je plný a čekáš na místo · kliknutím čekání zrušíš",
         ["The run is full; you are waiting for a place."] = "Run je plný, čekáš na místo.",
         ["You have a place in {0}"] = "Máš místo: {0}", ["{0} · starts {1:ddd HH:mm}"] = "{0} · začátek {1:ddd HH:mm}",
         ["You are going · click to leave this run"] = "Jdeš · kliknutím run opustíš", ["Go to this run"] = "Jít na tento run", ["seen {0}"] = "viděn {0}",

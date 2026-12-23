@@ -190,7 +190,7 @@ static partial class ReaderChecks
         Fetch(Of("reporter", ["k", "l", "u"], null));
         Check((string)button.Content == "Going ✓", "a server from before the waitlist knows only who joined");
         Localizer.Use("cs"); Fetch(Of("reporter", ["k", "l", "u"], ["u"]));
-        Check((string)button.Content == "Čekám na místo", "in Czech: " + button.Content);
+        Check((string)button.Content == "Čekám", "in Czech: " + button.Content);
         Localizer.Use("en");
     }
     // What the chip says once a run is gone (#122): cancelled only when it went before its start from a room you still
