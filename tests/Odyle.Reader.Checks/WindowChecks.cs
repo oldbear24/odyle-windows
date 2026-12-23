@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -95,6 +96,7 @@ static partial class ReaderChecks
             "compact mode replaces the card and the checklist in the same window and place, and is remembered");
         Check(Control<TextBlock>(window, "CompactName").Text == "TestHero" && Control<TextBlock>(window, "CompactValue").Text == "130" && Control<TextBlock>(window, "CompactCubes").Text == "3 cubes", "your row shows your character, its Odyle and cubes");
         Check(Control<ItemsControl>(window, "CompactMates").ItemsSource is object[] and [CompactMate { Name: "Lumina", Value: "180", Cubes: "4 cubes", Hint: "Lumina · live from the game" }] && Control<TextBlock>(window, "CompactNote").Visibility == Visibility.Collapsed, "your party's rows follow, with their Odyle and cubes");
+        Check(Control<TextBlock>(window, "CompactState") is { Text: "saved", Visibility: Visibility.Visible }, "a saved value says so under its cubes: " + Control<TextBlock>(window, "CompactState").Text);
         var compactShell = (FrameworkElement)window.Content; compactShell.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); compactShell.Arrange(new Rect(compactShell.DesiredSize)); compactShell.UpdateLayout();
         Check(Math.Abs(compactShell.ActualWidth - CompactStrip.Width) < 1 && compactShell.ActualHeight < 90, "compact mode is as wide as CompactStrip.Width and only as tall as its rows");
         Field("readerPaused").SetValue(window, true); Call(window, "RenderHero");
@@ -127,6 +129,102 @@ static partial class ReaderChecks
         Check(!PreferencesStore.Load().CompactMode && Control<Grid>(window, "Card").Visibility == Visibility.Visible && Control<Border>(window, "TasksPanel").Visibility == Visibility.Visible && window.Left == 300 && window.Top == 200 && PreferencesStore.Load().CompactHotkey == "Ctrl+Alt+O",
             "the full card and the checklist come back in the same place, and that is remembered");
         compactShell.Width = double.NaN; Call(window, "SetTasksShown", false, false);
+    }
+    // Compact mode names what its value and its connection are (#120), as the full card does: it asks for a pairing only
+    // when there is none, and a value that is not live from the game never looks live.
+    static async Task CompactStatesScenario(MainWindow window)
+    {
+        TextBlock note = Control<TextBlock>(window, "CompactNote"), word = Control<TextBlock>(window, "CompactState"), reading = Control<TextBlock>(window, "ReadingLabel");
+        const string pair = "Open settings to pair with the dashboard."; var probeNpcap = Npcap.Probe; Npcap.Probe = () => false;
+        string Now() => $"{word.Text}|{note.Text}";
+        // A fresh install.
+        Call(window, "SetCompact", true, false); Call(window, "RenderHero");
+        Check(Now() == "|" + pair && word.Visibility == Visibility.Collapsed && reading.Text == pair, "without a pairing compact mode asks for one, like the card: " + Now());
+        // A saved pairing and a server that does not answer.
+        SessionStore.Save(new SavedSession("http://127.0.0.1:1", "token", "device-key"));
+        await (Task)Call(window, "RestoreAsync")!;
+        ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop();
+        Check(Now() == "offline|Offline · retrying in 15 s." && reading.Text.StartsWith("Offline · ", StringComparison.Ordinal), "an unreachable server is said to be tried again, never to need a pairing: " + Now());
+        // What the reader reads meanwhile stays here.
+        var inert = new PacketCapture(); Field("capture").SetValue(window, inert);
+        Call(window, "OnCandidate", inert, new PacketCandidate(420, OdyleDecoder.Version, CandidateSource.Snapshot) { Base = 120, Bonus = 300 });
+        Check(Control<TextBlock>(window, "CompactValue").Text == "420" && word.Text == "offline" && note.Text.EndsWith("\nRead here, sent when the server is back.", StringComparison.Ordinal), "a value read while offline is not sent yet, and says so: " + Now());
+        Localizer.Use("cs"); Call(window, "RenderHero");
+        Check(Now().StartsWith("offline|Offline · další pokus za ", StringComparison.Ordinal) && note.Text.EndsWith("\nPřečteno tady, odešle se, až bude server zpět.", StringComparison.Ordinal), "in Czech: " + Now());
+        Localizer.Use("en"); Field("capture").SetValue(window, null); window.Attribution.Latest = null; window.Attribution.Reset(); ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop();
+        // The server answers that it is busy: the wait it asked for.
+        var answer = "busy";
+        var server = new Answering(request => (request.RequestUri!.AbsolutePath.Replace("/snapshot/r1", "/snapshot"), answer) switch
+        {
+            ("/api/odyle/desktop-sign-in", "busy") => Json(HttpStatusCode.TooManyRequests, """{"status":429,"message":"Too Many Requests."}""", "120"),
+            ("/api/odyle/desktop-sign-in", "gone") => Json(HttpStatusCode.Unauthorized, """{"status":401,"message":"The device is not paired."}"""),
+            ("/api/odyle/desktop-sign-in", _) => Json(HttpStatusCode.OK, SignedIn),
+            ("/api/odyle/session", _) => Json(HttpStatusCode.OK, """{"sessionId":"s1","sequence":0,"serverVersion":"99.0.0"}"""),
+            ("/api/collections/characters/records", _) => Json(HttpStatusCode.OK, """{"items":[{"id":"c1","user":"u","characterName":"TestHero","server":"Lumiel","region":"GLOBAL_EU","value":130,"confirmed":true,"valid":false,"lastReadingAt":"2026-12-20 12:00:00.000Z"}]}"""),
+            ("/api/odyle/rooms", _) => Json(HttpStatusCode.OK, """{"rooms":[{"id":"r1","name":"Evening","cost":40,"role":"reporter","sharing":true}],"odylePerCube":40,"announcement":null}"""),
+            ("/api/realtime", _) or ("/api/odyle/snapshot", _) => Json(HttpStatusCode.ServiceUnavailable, "{}"),
+            _ => Json(HttpStatusCode.OK, "{}"),
+        });
+        Field("newApi").SetValue(window, (Func<string, string?, string?, PartyApi>)((endpoint, token, key) => new PartyApi(endpoint, token, key, server)));
+        await (Task)Call(window, "RestoreAsync")!;
+        Check(Now() == "offline|Server busy · retrying in 2 min.", "a busy server at start counts down its own wait: " + Now());
+        // It answers: the saved value is back, and named as such.
+        answer = "ok"; await (Task)Call(window, "RestoreAsync")!; ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop();
+        Check(Now() == "saved|" && note.Visibility == Visibility.Collapsed && Control<TextBlock>(window, "CompactValue").Text == "130" && Control<TextBlock>(window, "CompactCubes").Text == "3 cubes", "reconnected, only the saved value is left to name: " + Now());
+        window.Link.NeedsReconnect = true; Call(window, "RenderHero");
+        Check(note.Text == "Server unavailable · reconnecting.", "a connection lost while running says so: " + Now());
+        window.Link.NeedsReconnect = false;
+        // Live from the game, and no longer.
+        Field("capture").SetValue(window, inert); window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304";
+        window.Attribution.Latest = new PacketCandidate(130, OdyleDecoder.Version, CandidateSource.Update) { Base = 130, Bonus = 0 }; window.Attribution.LatestAt = DateTimeOffset.UtcNow; Field("activeCharacterId").SetValue(window, "c1"); Call(window, "RenderHero");
+        Check(Now() == "|" && word.Visibility == Visibility.Collapsed && note.Visibility == Visibility.Collapsed, "a live value needs no word: " + Now());
+        Field("publishFailure").SetValue(window, "Connection problem"); Call(window, "RenderHero");
+        Check(word.Text == "not saved", "one the server did not take is not live: " + Now());
+        Field("publishFailure").SetValue(window, null); Field("activeCharacterId").SetValue(window, ""); window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddMinutes(-1); Call(window, "RenderHero");
+        Check(word.Text == "stale", "nor is one the game stopped confirming: " + Now());
+        Field("readerPaused").SetValue(window, true); Call(window, "RenderHero");
+        Check(Now() == "paused|Paused by the server", "the operators' pause: " + Now());
+        Localizer.Use("cs"); Call(window, "RenderHero");
+        Check(Now() == "pozastaveno|Pozastaveno serverem", "in Czech: " + Now());
+        Localizer.Use("en"); Field("readerPaused").SetValue(window, false); Field("capture").SetValue(window, null); window.Attribution.Latest = null; window.Attribution.Reset();
+        // The pairing ended on the dashboard: now a new one is needed.
+        Call(window, "DropApi"); answer = "gone"; await (Task)Call(window, "RestoreAsync")!;
+        Check(Now() == "|" + pair && !File.Exists(SessionStore.FilePath), "a revoked pairing asks for a new one: " + Now());
+        Npcap.Probe = probeNpcap;
+    }
+    // Compact mode in each state and the run chip's three answers, for a look before a change ships.
+    static async Task StatesScreenshots(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var language in new[] { "en", "cs" })
+        {
+            Localizer.Use(language);
+            var window = NewWindow(); var inert = new PacketCapture();
+            void Compact(string name) { Call(window, "RenderHero"); Snapshot(window, Path.Combine(directory, $"{language}-compact-{name}.png"), (int)CompactStrip.Width); }
+            try
+            {
+                Call(window, "SetCompact", true, false); Compact("1-unpaired");
+                window.Link.Endpoint = "https://party.example"; window.Link.RetryAt = DateTimeOffset.UtcNow.AddSeconds(14.5); Compact("2-offline");
+                Field("capture").SetValue(window, inert); window.Attribution.Latest = new PacketCandidate(1390, OdyleDecoder.Version) { Base = 540, Bonus = 850 }; Compact("3-offline-read-here");
+                window.Link.RetryAt = null; window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("accountId").SetValue(window, "u"); Field("accountName").SetValue(window, "Sample account");
+                Field("characters").SetValue(window, new[] { new Character("c1", "u", "TestHero", "Lumiel", "GLOBAL_EU", 1390, true, true, Stamp(DateTimeOffset.UtcNow.AddMinutes(-40)), NaturalMax: 700, AnsweredCap: 840, Parts: new OdyleParts(540, 850)) }); Field("currentCharacterId").SetValue(window, "c1");
+                Field("rooms").SetValue(window, new[] { new Room("r1", "Evening", 40, "owner", true, ["c1"]) }); Field("snapshots").SetValue(window, new[] { PartySnapshot() });
+                window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304"; window.Attribution.LatestAt = DateTimeOffset.UtcNow; Field("activeCharacterId").SetValue(window, "c1"); Compact("4-live");
+                Field("activeCharacterId").SetValue(window, ""); window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddMinutes(-2); Compact("5-stale");
+                Field("publishFailure").SetValue(window, "Connection problem"); window.Link.NeedsReconnect = true; Compact("6-not-saved"); Field("publishFailure").SetValue(window, null); window.Link.NeedsReconnect = false;
+                Field("capture").SetValue(window, null); window.Attribution.Latest = null; Compact("7-saved");
+                Field("readerPaused").SetValue(window, true); Compact("8-paused"); Field("readerPaused").SetValue(window, false);
+                Call(window, "SetCompact", false, false);
+                var room = new Room("r1", "Evening", 40, "reporter", true); var start = Stamp(DateTimeOffset.UtcNow.AddMinutes(80));
+                foreach (var (name, attendees, waiting) in new (string, string[], string[])[] { ("1-join", ["k", "l"], []), ("2-going", ["k", "l", "u"], []), ("3-waitlisted", ["k", "l", "u"], ["u"]) })
+                {
+                    Field("snapshots").SetValue(window, new[] { PartySnapshot() with { Room = room, Runs = [new PlannedRun("run9", "Fire Temple", start, "", "k", attendees, waiting)] } });
+                    Call(window, "RenderHero"); Call(window, "RenderParty"); Snapshot(window, Path.Combine(directory, $"{language}-run-{name}.png"));
+                }
+            }
+            finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; window.Link.RetryAt = null; await Retire(window); }
+        }
+        Localizer.Use("en"); Console.WriteLine("Rendered the state previews to " + directory);
     }
     static void CapMismatchScenario(MainWindow window)
     {

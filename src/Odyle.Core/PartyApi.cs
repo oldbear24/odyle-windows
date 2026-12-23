@@ -10,10 +10,13 @@ public sealed record User(string Id, string DisplayName);
 // cannot be paired with). ServerVersion: the dashboard version the server runs (ServerVersions), named by
 // dashboard 1.0.0 and newer in the pair, sign-in, session and heartbeat answers; null from older ones.
 public sealed record AuthResponse(string Token, User Record, string? DeviceKey = null, string? ServerVersion = null);
-public sealed record Room(string Id, string Name, int Cost, string Role, bool Sharing, string[]? SharedCharacters = null)
+public sealed record Room(string Id, string Name, int Cost, string Role, bool Sharing, string[]? SharedCharacters = null, RoomFeatures? Features = null)
 {
     public bool Shares(string characterId) => SharedCharacters?.Contains(characterId) == true;
 }
+// What the room's owner turned on or off (null from backends without the switches): a room whose
+// planned runs are off lists none.
+public sealed record RoomFeatures(bool Runs = true);
 // The message superusers set on the server (Server controls), shown on the card; level is "info" or "warning".
 public sealed record Announcement(string Text, string Level = "info")
 {
@@ -64,7 +67,12 @@ public sealed record RecordList<T>(T[] Items);
 // Sharing (whether the member shares any character here) and each character's Shared say what the room sees.
 public sealed record RoomMember(string Id, string User, string Role, string DisplayName, Character[] Characters, bool? Sharing = null);
 // A planned run of a room: planner and attendees are account ids, startsAt a PocketBase date. Waiting are the attendees beyond its dungeon's party size, who wait for a place: they stay in Attendees (null from backends before dashboard 0.41).
-public sealed record PlannedRun(string Id, string Dungeon, string StartsAt, string Note = "", string Planner = "", string[]? Attendees = null, string[]? Waiting = null);
+public sealed record PlannedRun(string Id, string Dungeon, string StartsAt, string Note = "", string Planner = "", string[]? Attendees = null, string[]? Waiting = null)
+{
+    // Whether the account joined and has a place, or joined and waits for one.
+    public bool Goes(string accountId) => Attendees?.Contains(accountId) == true && !Waits(accountId);
+    public bool Waits(string accountId) => Waiting?.Contains(accountId) == true;
+}
 public sealed record RoomSnapshot(Room Room, RoomMember[] Members, string ServerNow, PlannedRun[]? Runs = null);
 // ShareLocation: the account shares its characters' location with its rooms (an opt-in on the
 // dashboard); backends from before location sharing leave it out, which means no.

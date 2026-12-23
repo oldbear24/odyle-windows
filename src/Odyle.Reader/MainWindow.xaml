@@ -45,7 +45,10 @@
         <Ellipse x:Name="CompactDot" Visibility="Collapsed"/>
         <TextBlock x:Name="CompactName" Visibility="Collapsed"/>
         <TextBlock x:Name="CompactValue" Text="—" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold" FontSize="18" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="10,0,0,0"/>
-        <TextBlock x:Name="CompactCubes" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,1,0,0"/>
+        <StackPanel VerticalAlignment="Center" Margin="8,1,0,0">
+         <TextBlock x:Name="CompactCubes" FontSize="11" Foreground="{StaticResource Muted}"/>
+         <TextBlock x:Name="CompactState" FontSize="9.5" FontWeight="SemiBold" Visibility="Collapsed"/>
+        </StackPanel>
         <Border Width="1" Height="16" Background="#1FFFFFFF" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=CompactRefill}"/>
         <TextBlock x:Name="CompactRefill" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="10,0,0,0"/>
         <Button Content="&#xE740;" FontSize="10" Margin="8,0,0,0" Click="Expand_Click" ToolTip="Full card">

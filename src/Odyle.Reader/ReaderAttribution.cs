@@ -21,6 +21,8 @@ namespace Odyle.Reader;
 // character's Odyle could be saved under the other; nothing is read or named until one closes.
 // ConnectionRead: this game connection gave an Odyle reading or a full snapshot without Odyle (a character
 // under level 22); a reader that listens for long without either is what a game patch looks like.
+// ConnectionNamed: the game named its character (or a restart handed it over) since the game last came up. The
+// game closing keeps the reading on the card, but who plays next is not known until the game names them.
 //
 // The publish delay (the window's timer) runs while a reading waits for its owner; when it runs out the
 // window calls AttributePending.
@@ -35,7 +37,7 @@ internal sealed class ReaderAttribution
     internal DateTimeOffset LatestAt, PendingSince, NamedAt;
     internal string GameKey = "", GameName = "", DetectedKey = "", OwnerKey = "", OdyleMissingKey = "";
     internal ulong GameId;
-    internal bool NameDue, NamedHasReading, OdyleMissingDue, IdentityDue, TwoClients, ConnectionRead;
+    internal bool NameDue, NamedHasReading, OdyleMissingDue, IdentityDue, TwoClients, ConnectionRead, ConnectionNamed;
     // The identity the game last named and the capture that read it.
     internal (PacketCapture Capture, GameIdentity Identity)? Named;
 
@@ -44,11 +46,14 @@ internal sealed class ReaderAttribution
     internal bool OwnerSaved => OwnerKey.Length > 0 && OwnerKey == DetectedKey;
     // The owner is also the character the game names now (what a restart may hand over).
     internal bool OwnerSettled => OwnerSaved && OwnerKey == GameKey;
+    // The character playing now is known and saved to the account: what is told about it outside Odyle (the Discord
+    // status) is never the previous one's (#121).
+    internal bool Playing => ConnectionNamed && DetectedKey.Length > 0 && DetectedKey == GameKey;
     // The character the game named is the one saved to the account (what its location, party and PvP wait for).
     internal bool NamedSaved => GameId != 0 && DetectedKey == GameKey;
     internal void Reset()
     {
-        Named = null; GameKey = ""; GameName = ""; DetectedKey = ""; OwnerKey = ""; GameId = 0; NameDue = false; NamedHasReading = false; OdyleMissingDue = false; OdyleMissingKey = ""; IdentityDue = false;
+        Named = null; GameKey = ""; GameName = ""; DetectedKey = ""; OwnerKey = ""; GameId = 0; NameDue = false; NamedHasReading = false; OdyleMissingDue = false; OdyleMissingKey = ""; IdentityDue = false; ConnectionNamed = false;
         reset?.Invoke();
     }
     // Latest belongs to the character the game named: its updates follow it from now on.
@@ -148,7 +153,7 @@ internal sealed class ReaderAttribution
     // this character (unless its Odyle was read already: the reading is kept).
     internal bool NoteIdentity(PacketCapture capture, GameIdentity identity, string key, DateTimeOffset now)
     {
-        GameId = identity.Id; NameDue = false; IdentityDue = false; NamedAt = now; Named = (capture, identity);
+        GameId = identity.Id; NameDue = false; IdentityDue = false; NamedAt = now; Named = (capture, identity); ConnectionNamed = true;
         if (!OdyleMissingDue) return false;
         OdyleMissingDue = false;
         if (Latest is not null) return false;
@@ -168,7 +173,7 @@ internal sealed class ReaderAttribution
     internal bool TakeOver(Handover handed, DateTimeOffset now)
     {
         if (NameDue || IdentityDue || GameKey.Length > 0) return false;
-        GameKey = DetectedKey = handed.CharacterKey; GameName = handed.CharacterName;
+        GameKey = DetectedKey = handed.CharacterKey; GameName = handed.CharacterName; ConnectionNamed = true;
         Attribute(handed.CharacterKey);
         if (Latest is null) { Latest = new PacketCandidate(handed.Total, handed.ParserVersion, handed.Source) { Base = handed.Base, Bonus = handed.Bonus }; LatestAt = now; }
         return true;

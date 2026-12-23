@@ -52,10 +52,34 @@ static class PartyChecks
         Check(RunChip.Pick([WithRuns(other)], "u", now) is { Going: false, Run.Id: "r2" }, RunChip.Pick([WithRuns(other)], "", now) is null, "else the soonest run of your rooms");
         Check(RunChip.Line(next, now.AddMinutes(89.5)) == "Fire Temple · starting now · 2 going · Evening", RunChip.Pick([WithRuns(mine)], "u", now.AddMinutes(106)) is null, "starting now, gone 15 minutes after the start");
         Check(RunChip.Pick([WithRuns(mine with { StartsAt = "2026-10-16 13:00:00.000Z" })], "u", now) is null, "only the next 24 hours");
-        // A run you were going to that was cancelled or moved says so.
+        // Waiting for a place on a full run is neither going nor not signed up (#119): you stay in attendees, and runs with a place for you come first.
+        var reserve = mine with { Id = "r3", StartsAt = "2026-10-15 12:40:00.000Z", Attendees = ["l", "k", "u"], Waiting = ["u"] };
+        var waits = RunChip.Pick([WithRuns(other, reserve)], "u", now)!;
+        Check(waits is { Going: false, Waiting: true, Joined: true, Attendees: 2, Run.Id: "r3" }, "the first reserve waits, is not counted as going, and the run still comes before ones you have not joined");
+        Check(RunChip.Pick([WithRuns(reserve, mine)], "u", now) is { Going: true, Waiting: false, Run.Id: "r1" }, "a later run you have a place on comes before one you wait for");
+        Check(RunChip.Pick([WithRuns(reserve with { Waiting = [] })], "u", now) is { Going: true, Waiting: false, Attendees: 3 }, RunChip.Pick([WithRuns(reserve with { Attendees = ["l", "k"], Waiting = [] })], "u", now) is { Joined: false }, "with a place you go; after leaving you are off the run");
+        Check(RunChip.Pick([WithRuns(reserve with { Waiting = null })], "u", now) is { Going: true, Waiting: false }, "a server from before the waitlist only knows who joined");
+        Check(DiscordPresence.Activity("Ayla", 90, 40, null, waits, now, null).State == "2 cubes" && DiscordPresence.Activity("Ayla", 90, 40, null, waits with { Going = true, Waiting = false }, now, null).State.StartsWith("Fire Temple · in ", StringComparison.Ordinal), "Discord never says you go to a run you only wait for");
+        // A place that opens is told once, from the snapshots around a refresh.
+        RoomSnapshot full = WithRuns(reserve), open = WithRuns(reserve with { Attendees = ["l", "u"], Waiting = [] });
+        Check(Reminders.Promoted([full], [open], "u", now) is [{ Run.Id: "r3", Room.Name: "Evening" }], Reminders.Promoted([open], [open], "u", now).Length == 0, Reminders.Promoted([full], [full], "u", now).Length == 0, "a place that opens is told, and not again with the next refresh");
+        Check(Reminders.Promoted([full], [WithRuns(reserve with { Attendees = ["l", "k"], Waiting = [] })], "u", now).Length == 0, Reminders.Promoted([full], [WithRuns(reserve with { Waiting = null })], "u", now).Length == 0, Reminders.Promoted([full], [WithRuns()], "u", now).Length == 0
+            && Reminders.Promoted([full], [], "u", now).Length == 0, "leaving, a snapshot that no longer says who waits, a run gone and a room gone tell nothing");
+        Check(Reminders.Promoted([], [open], "u", now).Length == 0, Reminders.Promoted([full], [open], "", now).Length == 0, Reminders.Promoted([full], [open], "k", now).Length == 0, Reminders.Promoted([full], [open], "u", now.AddMinutes(41)).Length == 0, "nor do a first look, no account, somebody else's place and a run that started");
+        Check(Reminders.Due([full], "u", now.AddMinutes(30), new HashSet<string>()) is [{ Waiting: true }], Reminders.Due([open], "u", now.AddMinutes(30), new HashSet<string>()) is [{ Waiting: false }], "a reminder knows whether you have a place");
+        // A run you had joined that was cancelled or moved says so.
         Check(RunChip.Change(next, [WithRuns()], now)!.StartsWith("Fire Temple at ", StringComparison.Ordinal), RunChip.Change(next, [WithRuns()], now)!.EndsWith(" was cancelled", StringComparison.Ordinal), "a cancelled run");
         Check(RunChip.Change(next, [WithRuns(mine with { StartsAt = "2026-10-15 14:00:00.000Z" })], now)!.StartsWith("Fire Temple moved to ", StringComparison.Ordinal), "a moved run");
         Check(RunChip.Change(next, [WithRuns(mine)], now) is null, RunChip.Change(next with { Going = false }, [WithRuns()], now) is null, "nothing for an unchanged run or one you were not going to");
+        // The server deletes a run marked done, which it takes only after the start, like a cancelled one: missing says
+        // cancelled only before the start, and only while the room is there and plans runs (#122).
+        Check(RunChip.Change(next, [WithRuns()], now.AddMinutes(89))?.EndsWith(" was cancelled", StringComparison.Ordinal) == true, RunChip.Change(next, [WithRuns()], now.AddMinutes(95)) is null, RunChip.Change(next, [WithRuns()], now.AddMinutes(90)) is null, "a run gone from its start on may have been done: nothing");
+        Check(RunChip.Change(next, [], now) is null, RunChip.Change(next, [WithRuns() with { Room = snapshot.Room with { Id = "elsewhere" } }], now) is null, RunChip.Change(next, [snapshot with { Runs = null }], now) is null, "a room you no longer see, or whose runs did not come, cancels nothing");
+        Check(RunChip.Change(next, [WithRuns() with { Room = snapshot.Room with { Features = new(Runs: false) } }], now) is null, RunChip.Change(next, [WithRuns() with { Room = snapshot.Room with { Features = new() } }], now) is not null, "a room whose owner turned planned runs off cancels nothing either");
+        Check(RunChip.Change(waits, [WithRuns()], now)?.EndsWith(" was cancelled", StringComparison.Ordinal) == true, "a cancelled run you waited for says so too");
+        Check(RunChip.Change(next, [WithRuns(mine with { StartsAt = "2026-10-15 14:00:00.000Z" })], now.AddMinutes(95))!.StartsWith("Fire Temple moved to ", StringComparison.Ordinal), "a run moved after its start still says so");
+        Room Listed(string features) => JsonSerializer.Deserialize<Room>($$"""{"id":"r","name":"Evening","cost":40,"role":"owner","sharing":true{{features}}}""", Web)!;
+        Check(Listed(""","features":{"board":true,"runs":false,"wishlist":true,"week":true}""").Features is { Runs: false }, Listed(""","features":{"board":false}""").Features is { Runs: true }, Listed("").Features is null, "a room's features as the server sends them, and a server without them");
         try
         {
             Localizer.Use("cs");

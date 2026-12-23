@@ -20,13 +20,29 @@ static partial class ReaderChecks
         var due = Checklist.NextReset("daily", DateTimeOffset.UtcNow, new TaskResets());
         var resets = new TaskResets(WeeklyResetDay: Checklist.Days[(int)due.AddDays(3).DayOfWeek]); var now = Checklist.NextReset("daily", DateTimeOffset.UtcNow, resets).AddHours(-1);
         UserTask[] tasks = [new("t1", "u", "Daily dungeon", "daily"), new("t2", "u", "Weekly raid", "weekly")];
-        reminders.Resets(tasks, resets, now);
+        string scope = ResetReminders.Scope("https://odyle.example", "a"), other = ResetReminders.Scope("https://odyle.example", "b"), elsewhere = ResetReminders.Scope("https://other.example", "a");
+        reminders.Resets(tasks, resets, now, scope);
         Check(told is [{ Title: var title, Text: "Still open: Daily dungeon" }] && title.StartsWith("Daily reset in ", StringComparison.Ordinal) && title.EndsWith(" · 1 task open", StringComparison.Ordinal) && saved.RemindedResets is [_], "an open daily task is told an hour before the reset: " + string.Join(" | ", told));
-        reminders.Resets(tasks, resets, now.AddMinutes(10));
+        reminders.Resets(tasks, resets, now.AddMinutes(10), scope);
         Check(told.Count == 1, "and only once");
+        // Another account paired on this PC before the same reset, and the same account id on another server, are told too (#123).
+        reminders.Resets(tasks, resets, now.AddMinutes(11), other); reminders.Resets(tasks, resets, now.AddMinutes(12), elsewhere);
+        Check(told.Count == 3, "each account and server is told: " + told.Count);
+        // Back on the first one, also after a restart: its reminder is still known.
+        reminders = new TrayReminders(() => saved, next => saved = next, (title, text) => told.Add((title, text)));
+        reminders.Resets(tasks, resets, now.AddMinutes(13), scope); reminders.Resets(tasks, resets, now.AddMinutes(14), other);
+        Check(told.Count == 3 && saved.RemindedResets is [_, _, _] && !string.Join(" ", saved.RemindedResets).Contains("example"), "A, B, then A again is not told twice, and the file names no server");
+        // Written by 1.5.2, without whose it was: it stays the paired account's and never another's.
+        var legacy = saved.RemindedResets![0]; legacy = legacy[..legacy.LastIndexOf('|')];
+        saved = saved with { RemindedResets = [legacy] };
+        reminders.Resets(tasks, resets, now.AddMinutes(15), scope);
+        Check(told.Count == 3 && saved.RemindedResets is [var adopted] && adopted == legacy + "|" + scope, "the update to scoped reminders repeats none");
+        reminders.Resets(tasks, resets, now.AddMinutes(16), other);
+        Check(told.Count == 4, "and an account paired after it is still told");
+        saved = saved with { RemindedResets = [legacy + "|" + scope] }; told.RemoveRange(1, told.Count - 1);
         var tomorrow = now.AddDays(1); var hhmm = (DateTimeOffset at) => at.UtcDateTime.ToString("HH:mm");
         reminders.Settings = NotificationSettings.Default with { Quiet = new(hhmm(tomorrow.AddMinutes(-30)), hhmm(tomorrow.AddMinutes(30)), "UTC") };
-        reminders.Resets(tasks, resets, tomorrow);
+        reminders.Resets(tasks, resets, tomorrow, scope);
         Check(told.Count == 1 && saved.RemindedResets is [_, _], "in quiet hours the next reset is marked without a notification");
     }
     static void PartyListScenario(MainWindow window)
@@ -137,6 +153,79 @@ static partial class ReaderChecks
         window.Reminders.Settings = NotificationSettings.Default; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", membershipNews)!;
         Check(Notice() is { Title: "Your membership has ended" }, "a membership warning shows in the tray");
     }
+    static (string Title, string Text)? LastNotice(MainWindow window) => ((string Title, string Text)?)typeof(MainWindow).GetProperty("LastNotice", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
+    // The run chip of a full run (#119): waiting is neither Going nor Join, leaving the waitlist sends going=false, and
+    // the place that opens turns the chip to Going with one notice, which follows the account's notification settings.
+    static async Task WaitlistScenario(MainWindow window)
+    {
+        var room = new Room("r1", "Evening", 40, "reporter", true); var start = DateTimeOffset.UtcNow.AddMinutes(50);
+        RoomSnapshot Of(string role, string[] attendees, string[]? waiting) => new(room with { Role = role }, [], DateTime.UtcNow.ToString("O"), [new PlannedRun("run9", "Fire Temple", Stamp(start), "", "k", attendees, waiting)]);
+        void Fetch(RoomSnapshot snapshot) => Call(window, "ApplySnapshots", new object[] { new[] { new FetchedSnapshot("r1", snapshot, DateTimeOffset.UtcNow) } });
+        var button = Control<Button>(window, "RunGoingButton"); var label = Control<TextBlock>(window, "RunChipLabel");
+        var server = new FakeServer(); window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); Field("accountId").SetValue(window, "u"); Field("rooms").SetValue(window, new[] { room });
+        Fetch(Of("reporter", ["k", "l"], []));
+        Check((string)button.Content == "Join" && label.Text.Contains(" · 2 going · "), "not signed up: Join");
+        Fetch(Of("reporter", ["k", "l", "u"], ["u"]));
+        Check((string)button.Content == "Waitlisted" && (string)button.ToolTip == "The run is full and you are waiting for a place · click to leave the waitlist" && label.Text.Contains(" · 2 going · "), "the first reserve waits, and is not said to go: " + button.Content + " / " + button.ToolTip);
+        ClearNotice(window); window.Reminders.Settings = NotificationSettings.Default with { LeadMinutes = [60] }; Call(window, "CheckReminders");
+        Check(LastNotice(window) is { Text: var reminder } && reminder.EndsWith("\nThe run is full; you are waiting for a place.", StringComparison.Ordinal), "the reminder says you only wait for a place: " + LastNotice(window));
+        window.Reminders.Settings = NotificationSettings.Default;
+        Call(window, "RunGoing_Click", button, new RoutedEventArgs()); await Until(() => server.LastPlan.Length > 0 && button.IsEnabled, 100);
+        Check(server.LastPlan.Contains("\"id\":\"run9\"") && server.LastPlan.Contains("\"going\":false"), "Waitlisted leaves the waitlist: " + server.LastPlan);
+        Field("rooms").SetValue(window, new[] { room }); Fetch(Of("reporter", ["k", "l", "u"], ["u"]));
+        // A place opens.
+        ClearNotice(window); Fetch(Of("reporter", ["k", "u"], []));
+        Check((string)button.Content == "Going ✓" && LastNotice(window) is { Title: "You have a place in Fire Temple", Text: var place } && place.StartsWith("Evening · starts ", StringComparison.Ordinal), "a place that opens shows on the card and is told: " + LastNotice(window));
+        ClearNotice(window); Fetch(Of("reporter", ["k", "u"], []));
+        Check(LastNotice(window) is null, "once");
+        foreach (var (settings, why) in new[] { (NotificationSettings.Default with { Channels = new(Tray: false) }, "with the tray off"), (NotificationSettings.Default with { Kinds = new(Runs: false) }, "with run notifications off"),
+            (NotificationSettings.Default with { Quiet = new(DateTime.UtcNow.AddMinutes(-30).ToString("HH:mm"), DateTime.UtcNow.AddMinutes(30).ToString("HH:mm"), "UTC") }, "in quiet hours") })
+        {
+            Fetch(Of("reporter", ["k", "l", "u"], ["u"])); ClearNotice(window); window.Reminders.Settings = settings; Fetch(Of("reporter", ["k", "u"], []));
+            Check(LastNotice(window) is null && (string)button.Content == "Going ✓", "no notice of a place " + why + ", and the card still shows it");
+        }
+        window.Reminders.Settings = NotificationSettings.Default;
+        Fetch(Of("viewer", ["k", "l", "u"], ["u"]));
+        Check(button.Visibility == Visibility.Collapsed && label.Visibility == Visibility.Visible, "a viewer sees the run without a button");
+        Fetch(Of("reporter", ["k", "l", "u"], null));
+        Check((string)button.Content == "Going ✓", "a server from before the waitlist knows only who joined");
+        Localizer.Use("cs"); Fetch(Of("reporter", ["k", "l", "u"], ["u"]));
+        Check((string)button.Content == "Čekám", "in Czech: " + button.Content);
+        Localizer.Use("en");
+    }
+    // What the chip says once a run is gone (#122): cancelled only when it went before its start from a room you still
+    // see. Done, lost access, a disconnect and another account say nothing.
+    static async Task RunEndsScenario(MainWindow window)
+    {
+        var room = new Room("r1", "Evening", 40, "reporter", true); var box = Control<Border>(window, "RunChipBox"); var notice = Control<TextBlock>(window, "RunChipNotice");
+        RoomSnapshot Of(params PlannedRun[] runs) => new(room, [], DateTime.UtcNow.ToString("O"), runs);
+        PlannedRun Run(double minutes) => new("run9", "Fire Temple", Stamp(DateTimeOffset.UtcNow.AddMinutes(minutes)), "", "u", ["u", "k"], []);
+        void Fetch(RoomSnapshot? snapshot) => Call(window, "ApplySnapshots", new object[] { new[] { new FetchedSnapshot("r1", snapshot, DateTimeOffset.UtcNow, Gone: snapshot is null) } });
+        void Join(double minutes) { window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, new FakeServer()); Field("accountId").SetValue(window, "u"); Field("rooms").SetValue(window, new[] { room }); Call(window, "ForgetRun"); Fetch(Of(Run(minutes))); Check(box.Visibility == Visibility.Visible && notice.Visibility == Visibility.Collapsed, "a joined run shows"); }
+        bool Silent() => box.Visibility == Visibility.Collapsed && notice.Visibility == Visibility.Collapsed;
+        Join(-5); Fetch(Of());
+        Check(Silent(), "a run marked done five minutes after its start is not cancelled: " + notice.Text);
+        Join(50); Fetch(null);
+        Check(Silent(), "losing the room cancels nothing: " + notice.Text);
+        Join(50); Fetch(Of() with { Room = room with { Features = new(Runs: false) } });
+        Check(Silent(), "a room that stops planning runs cancels nothing: " + notice.Text);
+        Join(50); Fetch(Of(Run(80)));
+        Check(notice.Visibility == Visibility.Visible && notice.Text.StartsWith("Fire Temple moved to ", StringComparison.Ordinal), "a moved run still says so: " + notice.Text);
+        Join(50); Fetch(Of());
+        Check(notice.Visibility == Visibility.Visible && notice.Text.EndsWith(" was cancelled", StringComparison.Ordinal), "a run gone before its start was cancelled: " + notice.Text);
+        // Disconnecting clears that notice, and makes none for the run on the card.
+        await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!;
+        Check(Silent(), "a disconnect takes the notice away: " + notice.Text);
+        Join(50); await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!; Call(window, "RenderRunChip");
+        Check(Silent(), "a disconnect cancels nothing: " + notice.Text);
+        // Pairing again as somebody else without disconnecting first: the first account's notice and party go with it.
+        var server = new PairingServer(); Join(50); Fetch(Of());
+        Field("tasks").SetValue(window, new[] { new UserTask("t1", "u", "Daily dungeon", "daily") }); Field("tasksLoaded").SetValue(window, true);
+        Call(window, "UseApi", new PartyApi("https://party.example", "token", "key", server));
+        await (Task)Call(window, "ConnectAsync", new AuthResponse("token", new User("other", "Somebody")))!;
+        Check(Silent() && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && ((UserTask[])Field("tasks").GetValue(window)!).Length == 0, "another account never sees the previous one's notice, party or checklist: " + notice.Text);
+        await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!;
+    }
     static async Task RunChipAndPlacesScenario(MainWindow window)
     {
         string RunAt(DateTimeOffset at) => at.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
@@ -152,6 +241,9 @@ static partial class ReaderChecks
         Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Visible && System.Text.RegularExpressions.Regex.IsMatch(Control<TextBlock>(window, "RunChipLabel").Text, @"^Fire Temple · in (49|50)m · 2 going · Evening$") && (string)Control<Button>(window, "RunGoingButton").Content == "Going ✓", "the next run you go to, with its countdown: " + Control<TextBlock>(window, "RunChipLabel").Text);
         Call(window, "RunGoing_Click", Control<Button>(window, "RunGoingButton"), new RoutedEventArgs()); await Task.Delay(300);
         Check(planServer.LastPlan.Contains("\"roomId\":\"r1\"") && planServer.LastPlan.Contains("\"id\":\"run9\"") && planServer.LastPlan.Contains("\"going\":false"), "Going ✓ leaves the run: " + planServer.LastPlan);
+        // The refresh after the click found no rooms on this server, which cancels nothing; the run is shown again first.
+        Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Collapsed, "a room that is gone takes its run along without a word");
+        Field("snapshots").SetValue(window, new[] { Room(planned) }); Call(window, "RenderRunChip");
         Field("snapshots").SetValue(window, new[] { Room() }); Call(window, "RenderRunChip");
         Check(Control<TextBlock>(window, "RunChipNotice") is { Visibility: Visibility.Visible, Text: var cancelled } && cancelled.StartsWith("Fire Temple at ", StringComparison.Ordinal) && cancelled.EndsWith(" was cancelled", StringComparison.Ordinal) && Control<TextBlock>(window, "RunChipLabel").Visibility == Visibility.Collapsed, "a cancelled run of yours says so");
         Field("chipNoticeUntil").SetValue(window, DateTimeOffset.MinValue); Call(window, "RenderRunChip");
