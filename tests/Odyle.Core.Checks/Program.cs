@@ -23,6 +23,7 @@ run.Add("RealtimeClient", RealtimeClientChecks.Run);
 run.Add("Answer", AnswerChecks.Run);
 run.Add("Clock", ClockChecks.Run);
 run.Add("Party", PartyChecks.Run);
+run.Add("RunCost", RunCostChecks.Run);
 run.Add("Changelog", ChangelogChecks.Run);
 run.Add("Contract", ContractChecks.Run);
 run.Add("Release", ReleaseChecks.Run);

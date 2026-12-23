@@ -31,6 +31,28 @@ public static class RunChip
         return $"{run.Run.Dungeon} · {when} · {Localizer.T("{0} going", run.Attendees)} · {run.Room.Name}";
     }
 
+    // Your cubes for the run at its own cost: "2 cubes at 80 Odyle each", "≈" when the Odyle clock brings another by the
+    // start, and the character when you bring another one than the card shows. The cost alone without a character to count.
+    public static string CubesLine(RunCubes cubes, string? shownCharacter)
+    {
+        if (cubes.Character is not { } character) return Localizer.T("{0} Odyle per cube", cubes.Cost);
+        var line = (cubes.AtStart != cubes.Now ? "≈" : "") + Localizer.Tn(cubes.AtStart, "{0} cube at {1} Odyle", "{0} cubes at {1} Odyle each", cubes.Cost);
+        return character.Id == shownCharacter ? line : $"{line} · {character.CharacterName}";
+    }
+
+    // What that line rests on, for its tooltip.
+    public static string CubesHint(NextRun run, RunCubes cubes)
+    {
+        var lines = new List<string> { cubes.Unconfirmed ? Localizer.T("{0} · {1} Odyle per cube (unconfirmed)", run.Run.Dungeon, cubes.Cost) : Localizer.T("{0} · {1} Odyle per cube", run.Run.Dungeon, cubes.Cost) };
+        if (cubes.Character is not { } character) lines.Add(Localizer.T("None of your characters with a reading is shared in {0}, so your cubes are not counted.", run.Room.Name));
+        else
+        {
+            lines.Add($"{character.CharacterName} · {Localizer.T("{0} now", Localizer.Tn(cubes.Now, "{0} cube", "{0} cubes"))}{(cubes.Picked ? " · " + Localizer.T("picked for this run") : "")}");
+            if (cubes.AtStart != cubes.Now) lines.Add(Localizer.T("≈{0} at the start by the Odyle clock, if nothing is spent", Localizer.Tn(cubes.AtStart, "{0} cube", "{0} cubes")));
+        }
+        return string.Join("\n", lines);
+    }
+
     // What became of a run the account had joined and the card showed: cancelled, or moved. The server
     // deletes a cancelled run and one marked done alike, and takes Done only after the start, so a run
     // missing before its start was cancelled, as long as the account still sees the room and the room

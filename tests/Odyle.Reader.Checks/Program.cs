@@ -25,6 +25,7 @@ using Odyle.Reader;
 //   --server-screenshots <dir>  previews of the old-server notice and of a pairing from before device keys (ServerScreenshots)
 //   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with both, in English and Czech (KeysScreenshots)
 //   --states-screenshots <dir>  compact mode in each state of its value and connection, and the run chip going, waiting and to join, in English and Czech (StatesScreenshots)
+//   --run-screenshots <dir>     the next run at its dungeon's own cost on the card and in compact mode, in English and Czech (RunScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -52,6 +53,7 @@ static partial class ReaderChecks
                 if (args is ["--server-screenshots", var previews]) { await ServerScreenshots(previews); return; }
                 if (args is ["--keys-screenshots", var keyShots]) { await KeysScreenshots(keyShots); return; }
                 if (args is ["--states-screenshots", var stateShots]) { await StatesScreenshots(stateShots); return; }
+                if (args is ["--run-screenshots", var runShots]) { await RunScreenshots(runShots); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
                 if (args is ["--compact-probe"]) { probe = NewWindow(); CompactProbe(probe); return; }
                 if (args is ["--acrylic-probe", var shots]) { probe = NewWindow(); await AcrylicProbe(probe, shots); return; }
@@ -120,6 +122,7 @@ static partial class ReaderChecks
         Add("run-chip-and-places", RunChipAndPlacesScenario);
         Add("waitlist", WaitlistScenario);
         Add("run-ends", RunEndsScenario);
+        Add("run-cost", RunCostScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);

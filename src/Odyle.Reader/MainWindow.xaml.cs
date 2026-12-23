@@ -56,7 +56,8 @@ public partial class MainWindow : Window
     // The game's maps as the server's superusers named them, for the places of location sharing.
     private GameMap[] maps = [];
     private Room[] rooms = [];
-    // Server-wide Odyle per cube: the cost shown while the account has no room yet.
+    // Server-wide Odyle per cube, which the card counts cubes with: every room's cost is this one (dashboard 1.0.0 and
+    // later), so neither the room nor its place in the list changes the count. Only a run can cost something else (runCubes).
     private int odylePerCube = 40;
     // Room snapshots for the party list; serverOffset corrects this PC's clock for presence.
     private RoomSnapshot[] snapshots = [];
@@ -88,12 +89,11 @@ public partial class MainWindow : Window
     private bool compactMode;
     private NativeWindows.Shortcut? shortcut;
     private string hotkeyProblem = "";
-    // The value and cube cost the card shows, for the strip.
+    // The value the card shows, for the strip.
     private int? heroValue;
     // What's new (WhatsNewWindow), open or not.
     private WhatsNewWindow? whatsNew;
     private static string VersionText => $"{Updater.Current.Major}.{Updater.Current.Minor}.{Updater.Current.Build}";
-    private int heroCost = 40;
     private long lastGameBytes;
     private DateTimeOffset publishBlockedUntil = DateTimeOffset.MinValue;
     private int publishedTotal = -1;
@@ -457,9 +457,8 @@ public partial class MainWindow : Window
         .OrderByDescending(c => c.Value).ThenBy(c => Readiness.Parse(c.LastReadingAt) ?? DateTimeOffset.MinValue).Take(20).ToArray();
     private string CharacterDetail(Character c)
     {
-        var cost = HeroCost(c);
         var read = Readiness.Parse(c.LastReadingAt) is { } at ? " · " + Age(at) : "";
-        return $"{c.Value.ToString("N0", Culture)} Odyle · {Tn(cost > 0 ? c.Value / cost : 0, "{0} cube", "{0} cubes")}{read}";
+        return $"{c.Value.ToString("N0", Culture)} Odyle · {Tn(c.Value / odylePerCube, "{0} cube", "{0} cubes")}{read}";
     }
     // The card's "Your characters" (W#17): with two or more characters, a toggle under the reading
     // that lists them. It opens on demand, and by itself while the game switches characters, until
@@ -523,7 +522,7 @@ public partial class MainWindow : Window
         // the reader reads locally and what it read is sent once the server answers.
         var connected = api is not null; var offline = Offline;
         var character = CurrentCharacter;
-        var cost = HeroCost(character);
+        var cost = odylePerCube;
         var reading = capture is not null ? attribution.Latest : null;
         // A reading whose owner is not yet the shown character is displayed, but never under its name.
         var owned = reading is not null && attribution.OwnerSaved;
@@ -542,10 +541,9 @@ public partial class MainWindow : Window
         // Variant C: the cubes large with their word beside the ring, and how far to the next one under them.
         var cubesLine = value is { } total ? Tn(total / cost, "{0} cube", "{0} cubes") + $" · {total % cost}/{cost}" : connected ? T("{0} per cube", cost) : "";
         CubeLabel.Text = value is { } whole ? (whole / cost).ToString("N0", Culture) : connected || offline ? "—" : "";
-        CubeWord.Text = value is { } count ? Tn(count / cost, "cube", "cubes") : connected || offline ? T("cubes") : "";
+        heroValue = value; RenderRunCubes();
         RefillCaption.Text = value is { } part ? T("{0}/{1} to the next cube", part % cost, cost) : cubesLine;
-        // With several rooms the count is at the cost of the first one the character is shared in; the tooltip names it.
-        CubeLabel.ToolTip = RefillCaption.ToolTip = cubesLine.Length == 0 ? null : rooms.Length > 1 && HeroRoom(character) is { } costRoom ? T("{0} · at the cost of {1}", cubesLine, costRoom.Name) : cubesLine;
+        CubeLabel.ToolTip = CubeWord.ToolTip = RefillCaption.ToolTip = cubesLine.Length == 0 ? null : value is null ? cubesLine : T("{0} · the usual {1} Odyle per cube", cubesLine, cost);
         // The game's two numbers: the natural pool and what items added, and the last change it made.
         var (natural, items) = reading is not null ? (reading.Base, reading.Bonus) : (character?.Parts?.Base, character?.Parts?.Bonus);
         // The blue ring: what items added, of the most they can hold (the server's rules), for the value the card shows.
@@ -577,7 +575,7 @@ public partial class MainWindow : Window
         var name = character?.CharacterName ?? accountName;
         var tip = offline ? T("Odyle · Offline") : !connected ? T("Odyle · Not connected") : value is { } shown ? $"Odyle · {name} · {shown.ToString("N0", Culture)}" : $"Odyle · {name}";
         tray.ShowTip(tip);
-        heroValue = value; heroCost = cost; RenderCompact();
+        RenderCompact();
     }
     // Whether the value on the card is live from the game; compact mode names every other state (RenderCompact).
     private bool valueLive;
@@ -600,10 +598,6 @@ public partial class MainWindow : Window
     // Paired, but the server has not confirmed the pairing yet: it is tried again by itself (retryAt).
     private bool Offline => link.Offline;
     private string OutdatedHint => updates.Staged is not null ? T("Odyle needs an update to keep reading · Restart to update installs it.") : T("Odyle needs an update to keep reading · it looks for one every hour.");
-    // Cube cost of the first room the character is shared in, else the first room.
-    private int HeroCost(Character? character) => HeroRoom(character)?.Cost is > 0 and var cost ? cost : odylePerCube;
-    // The room whose cost the card counts cubes with: the first one the character is shared in.
-    private Room? HeroRoom(Character? character) => (character is null ? null : Array.Find(rooms, r => r.Shares(character.Id))) ?? (rooms.Length > 0 ? rooms[0] : null);
     // Sharing is configured on the dashboard; settings only summarizes it.
     private void RenderRooms()
     {
@@ -656,7 +650,7 @@ public partial class MainWindow : Window
         var now = DateTimeOffset.UtcNow + serverOffset;
         if (RunChip.Change(chipRun, snapshots, now) is { } change) { chipNotice = change; chipNoticeUntil = now.AddMinutes(30); }
         var next = api is null ? null : RunChip.Pick(snapshots, accountId, now);
-        chipRun = next;
+        chipRun = next; RenderRunCubes();
         // Variant C: the RUN tile counts down to it to the second.
         RunCountdown.Text = next is null ? "—" : next.StartsAt > now ? Countdown(next.StartsAt - now) : T("now");
         var notice = now < chipNoticeUntil ? chipNotice : "";
@@ -670,6 +664,21 @@ public partial class MainWindow : Window
         if (next is { Joined: true }) RunGoingButton.Style = (Style)FindResource("Secondary"); else RunGoingButton.ClearValue(StyleProperty);
         RunGoingButton.ToolTip = next is { Going: true } ? T("You are going · click to leave this run")
             : next is { Waiting: true } ? T("The run is full and you are waiting for a place · click to leave the waitlist") : T("Go to this run");
+    }
+    // Your cubes for that run while its dungeon costs something else than the card counts with (#124), else null: the run's
+    // line then says its own count and cost, and the card's cubes and compact mode's name theirs, so the two never look
+    // like one. A viewer brings no character.
+    private RunCubes? runCubes;
+    private void RenderRunCubes()
+    {
+        var run = chipRun; var snapshot = run is null || run.Room.Role == "viewer" ? null : Array.Find(snapshots, s => s.Room.Id == run.Room.Id);
+        var cubes = snapshot is null ? null : RunReadiness.Of(snapshot, run!.Run, accountId, characters, DateTimeOffset.UtcNow + serverOffset, clockRules, odylePerCube);
+        runCubes = cubes is { } own && own.Cost != odylePerCube ? own : null;
+        RunCubesLabel.Text = runCubes is { } shown ? RunChip.CubesLine(shown, CurrentCharacter?.Id) : "";
+        RunCubesLabel.ToolTip = runCubes is { } explained ? RunChip.CubesHint(run!, explained) : null;
+        RunCubesLabel.Visibility = runCubes is null ? Visibility.Collapsed : Visibility.Visible;
+        CubeWord.Text = heroValue is not { } value ? (api is not null || Offline ? T("cubes") : "")
+            : runCubes is null ? Tn(value / odylePerCube, "cube", "cubes") : Tn(value / odylePerCube, "cube at {1}", "cubes at {1} each", odylePerCube);
     }
     private async void RunGoing_Click(object sender, RoutedEventArgs e) => await Guarded("Going to a planned run", async () =>
     {
@@ -1348,7 +1357,7 @@ public partial class MainWindow : Window
         if (!preferences.DiscordStatus || api is null || capture is null || !gamePresent || !attribution.Playing || CurrentCharacter is not { } character) return null;
         var reading = attribution.Latest;
         if (reading is not null ? !attribution.OwnerSettled : !character.Confirmed) return null;
-        return DiscordPresence.Dress(DiscordPresence.Activity(character.CharacterName, reading?.Total ?? character.Value, HeroCost(character), CardClock(), chipRun, DateTimeOffset.UtcNow + serverOffset, gameSince), api.Endpoint, character, UsesPaths());
+        return DiscordPresence.Dress(DiscordPresence.Activity(character.CharacterName, reading?.Total ?? character.Value, odylePerCube, CardClock(), chipRun, DateTimeOffset.UtcNow + serverOffset, gameSince), api.Endpoint, character, UsesPaths());
     }
     private void RenderDiscordNote()
     {
@@ -1486,7 +1495,8 @@ public partial class MainWindow : Window
         var now = DateTimeOffset.UtcNow + serverOffset; var connected = api is not null;
         CompactName.Text = connected && CurrentCharacter is { } character ? character.CharacterName : heroTitle;
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill;
-        CompactCubes.Text = connected && heroValue is { } value ? Tn(value / heroCost, "{0} cube", "{0} cubes") : "";
+        // With a run on screen that costs something else, each count names its cost, as on the card.
+        CompactCubes.Text = !connected || heroValue is not { } value ? "" : runCubes is null ? Tn(value / odylePerCube, "{0} cube", "{0} cubes") : Tn(value / odylePerCube, "{0} cube at {1}", "{0} cubes at {1}", odylePerCube);
         CompactCubes.Visibility = CompactCubes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // A value that is not live says so in a word under the cubes, the card's own (saved, stale, offline, not
         // saved…), so it never looks live. Without a pairing there is no value to name.
@@ -1508,7 +1518,8 @@ public partial class MainWindow : Window
             line.Inlines.Add(new System.Windows.Documents.Run(lead) { Foreground = accent, FontWeight = FontWeights.Bold }); line.Inlines.Add(new System.Windows.Documents.Run(" " + rest));
         }
         Line(CompactRefill, clock is { Full: false, Next: not null } ? $"+{clock.Tick}" : "", CapBrush(OdyleClock.Level(clock, DateTimeOffset.UtcNow), "Mint"), clock?.Next is { } tick ? Hours(tick - DateTimeOffset.UtcNow) : "");
-        Line(CompactRun, chipRun is { } planned && planned.StartsAt > now ? T("RUN") : "", Brush("Amber"), chipRun is { } soon ? Countdown(soon.StartsAt - now) : "");
+        Line(CompactRun, chipRun is { } planned && planned.StartsAt > now ? T("RUN") : "", Brush("Amber"), chipRun is { } soon ? Countdown(soon.StartsAt - now) + (runCubes is { } cubes ? " · " + RunChip.CubesLine(cubes, CurrentCharacter?.Id) : "") : "");
+        CompactRun.ToolTip = RunCubesLabel.ToolTip;
         CompactRefill.Visibility = CompactRefill.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactClock.Visibility = CompactRun.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Your force and party come first (GameBands.Arrange): your row goes into their frames, which
