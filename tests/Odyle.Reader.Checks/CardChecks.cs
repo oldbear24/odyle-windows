@@ -61,6 +61,78 @@ static partial class ReaderChecks
         Check(state.TakeOver(handed, now) && state.OwnerKey == "Hero|2304" && state.DetectedKey == "Hero|2304" && state.Latest is { Total: 390 }, "otherwise the handed-over character and its value are taken over");
         delay.Stop();
     }
+    // The Discord status around a character switch (#121): the character before never stays while the game has not named
+    // the next one, whatever arrives in which order, and it comes back by itself.
+    static async Task DiscordSwitchScenario(MainWindow window)
+    {
+        string Saved(string id, string name, int value) => $$"""{"id":"{{id}}","user":"u","characterName":"{{name}}","server":"Lumiel","region":"GLOBAL_EU","value":{{value}},"confirmed":true,"valid":false,"lastReadingAt":"2026-12-20 12:00:00.000Z"}""";
+        TaskCompletionSource? gate = null;
+        var server = new Gated(async request =>
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(); var bram = body.Contains("Bram");
+            if (request.RequestUri!.AbsolutePath == "/api/odyle/rooms" && gate is { } wait) await wait.Task;
+            return Json(System.Net.HttpStatusCode.OK, request.RequestUri.AbsolutePath switch
+            {
+                "/api/collections/characters/records" => $$"""{"items":[{{Saved("a", "Ayla", 300)}},{{Saved("b", "Bram", 500)}}]}""",
+                "/api/odyle/character" => $$"""{"character":{{(bram ? Saved("b", "Bram", 500) : Saved("a", "Ayla", 300))}}}""",
+                "/api/odyle/report" => $$"""{"character":{{(bram ? Saved("b", "Bram", 520) : Saved("a", "Ayla", 310))}}}""",
+                "/api/odyle/rooms" => """{"rooms":[],"odylePerCube":40,"announcement":null}""",
+                _ => "{}",
+            });
+        });
+        GameIdentity ayla = new(1, "Ayla", 2304, "Lumiel", "GLOBAL_EU"), bram = new(2, "Bram", 2304, "Lumiel", "GLOBAL_EU");
+        window.Link.Api = new PartyApi("https://party.example", "token", null, server); Field("accountId").SetValue(window, "u"); await (Task)Call(window, "ReloadAsync")!;
+        Call(window, "SetDiscordStatus", true, false);
+        string? Shown() { Call(window, "RenderHero"); return (Call(window, "PresenceNow") as DiscordActivity)?.Details; }
+        // The reader as it starts, with its capture's events, but no Npcap.
+        var probeNpcap = Npcap.Probe; Npcap.Probe = () => true; Field("startCapture").SetValue(window, (Action<PacketCapture>)(_ => { }));
+        await (Task)Call(window, "StartReaderAsync")!; var capture = (PacketCapture)Field("capture").GetValue(window)!; Npcap.Probe = probeNpcap;
+        async Task Game(CaptureStatus status)
+        {
+            ((Action<CaptureStatus, string>)typeof(PacketCapture).GetField("Status", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(capture)!)(status, status.ToString());
+            await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+        PacketCandidate Snapshot(int total) => new(total, OdyleDecoder.Version, CandidateSource.Snapshot) { Base = 0, Bonus = total };
+        async Task Name(GameIdentity identity) => await (Task)Call(window, "SaveDetectedCharacterAsync", capture, identity)!;
+        // A cold start: the card shows the character read last, but nobody knows yet who plays.
+        await Game(CaptureStatus.Midstream);
+        Check(Control<TextBlock>(window, "ValueLabel").Text is "300" or "500" && Shown() is null, "a saved character is not published before the game names who plays: " + Shown());
+        await Name(ayla);
+        Check(Shown() == "Ayla · 300 Odyle", "named, its saved value shows until the first reading: " + Shown());
+        Call(window, "OnCandidate", capture, Snapshot(310));
+        Check(Shown() is null, "a reading the game has not named yet is nobody's: " + Shown());
+        await Name(ayla);
+        Check(Shown() == "Ayla · 310 Odyle", "then it shows: " + Shown());
+        // Ayla → unknown → Bram.
+        await (Task)Call(window, "CharacterChangedAsync", capture, 2UL)!;
+        Check(Shown() is null, "after a switch the character left is not shown: " + Shown());
+        Call(window, "OnCandidate", capture, Snapshot(520));
+        Check(Shown() is null, "nor is the next one's reading before its name: " + Shown());
+        // While the server is asked for the character's rooms the card still holds what it rendered before.
+        gate = new(); var naming = Name(bram); await Task.Delay(50);
+        var during = (Call(window, "PresenceNow") as DiscordActivity)?.Details; gate.SetResult(); gate = null; await naming;
+        Check(during is null or "Bram · 500 Odyle", "in between, never one character's name with another's value: " + during);
+        Check(Shown() == "Bram · 520 Odyle", "once named, the status comes back by itself: " + Shown());
+        // The game closes and comes back: who logs in is not known until it is named.
+        await Game(CaptureStatus.Waiting);
+        Check(Shown() is null, "without the game nothing shows: " + Shown());
+        await Game(CaptureStatus.Listening);
+        Check(Shown() is null, "a new game connection does not bring the last character back: " + Shown());
+        await Game(CaptureStatus.Waiting); await Name(ayla);
+        Check(Shown() is null, "the game closing while a character is detected: " + Shown());
+        await Game(CaptureStatus.Listening); await Name(ayla);
+        Check(Shown() == "Ayla · 300 Odyle", "the next login shows once it is named: " + Shown());
+        Call(window, "SetDiscordStatus", false, false);
+        Check(Shown() is null, "switched off, it stays off");
+        // A restart hands the live character over: it plays on, so the status does too.
+        Call(window, "SetDiscordStatus", true, false); window.Attribution.Latest = null; window.Attribution.Reset(); await Game(CaptureStatus.Midstream);
+        Check(Shown() is null && window.Attribution.TakeOver(new Handover("https://party.example", "u", "a", "Ayla|2304", "Ayla", 310, OdyleDecoder.Version, CandidateSource.Update, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow) && Shown() == "Ayla · 310 Odyle", "a character handed over by a restart shows at once: " + Shown());
+        Call(window, "SetDiscordStatus", false, false); ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null;
+    }
+    sealed class Gated(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => answer(request);
+    }
     static void AttributionScenario(MainWindow window)
     {
         // A decoded reading is displayed immediately, before its owner is known or saved.

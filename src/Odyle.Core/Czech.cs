@@ -50,6 +50,8 @@ public static class Czech
         ["Hide until the next update"] = "Skrýt do další aktualizace", ["What changed in this version"] = "Co se v této verzi změnilo", ["What changed in each version"] = "Co se změnilo v každé verzi",
         // Compact mode
         ["Compact mode"] = "Kompaktní režim", ["Full card"] = "Celá karta", ["Double-click for the full card"] = "Dvojklikem otevřeš celou kartu", ["Off"] = "Vypnuto", ["Paused by the server"] = "Pozastaveno serverem",
+        ["Offline · retrying in {0}."] = "Offline · další pokus za {0}.", ["Read here, sent when the server is back."] = "Přečteno tady, odešle se, až bude server zpět.",
+        ["Server unavailable · reconnecting."] = "Server je nedostupný · připojuji se znovu.",
         ["Compact mode · your Odyle and your party's, nothing else"] = "Kompaktní režim · tvoje Odyle a Odyle tvé party, nic víc", ["Compact mode · your Odyle and your party's, nothing else ({0})"] = "Kompaktní režim · tvoje Odyle a Odyle tvé party, nic víc ({0})",
         ["{0} · {1} · double-click for the full card"] = "{0} · {1} · dvojklikem otevřeš celou kartu", ["+{0} more online"] = "+{0} dalších online",
         ["{0} is taken by another app · choose another shortcut."] = "{0} už používá jiná aplikace · vyber jinou zkratku.",
@@ -245,6 +247,9 @@ public static class Czech
         ["starting now"] = "právě začíná", ["in {0}"] = "za {0}", ["{0} going"] = "jde {0}", ["{0} at {1:HH:mm} was cancelled"] = "{0} v {1:HH:mm} byl zrušen",
         ["{0} moved to {1:ddd HH:mm}"] = "{0} se přesunul na {1:ddd HH:mm}", ["Party · nobody live"] = "Parta · nikdo není živě", ["you"] = "ty",
         ["Party · {0} · lowest {1}"] = "Parta · {0} · nejnižší {1}", ["{0} not live"] = "{0} není živě", ["Going ✓"] = "Jdu ✓", ["Join"] = "Přidat se",
+        ["Waitlisted"] = "Čekám na místo", ["The run is full and you are waiting for a place · click to leave the waitlist"] = "Run je plný a čekáš na místo · kliknutím čekání zrušíš",
+        ["The run is full; you are waiting for a place."] = "Run je plný, čekáš na místo.",
+        ["You have a place in {0}"] = "Máš místo: {0}", ["{0} · starts {1:ddd HH:mm}"] = "{0} · začátek {1:ddd HH:mm}",
         ["You are going · click to leave this run"] = "Jdeš · kliknutím run opustíš", ["Go to this run"] = "Jít na tento run", ["seen {0}"] = "viděn {0}",
         ["Not shared in any room · Share ↗"] = "Není sdílená v žádné místnosti · Sdílet ↗", ["Your rooms cannot see this character. Choose the rooms on the dashboard."] = "Tvé místnosti tuto postavu nevidí. Vyber místnosti na dashboardu.",
         ["NOTIFICATIONS"] = "OZNÁMENÍ", ["Notification settings"] = "Nastavení oznámení", ["Open Account & data on the dashboard"] = "Otevřít Účet a data na dashboardu",

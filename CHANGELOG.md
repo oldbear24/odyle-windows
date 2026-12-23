@@ -2,6 +2,19 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.6.0 · 2026-12-23
+
+### New
+- When a place opens on a full run you were waiting for, Odyle tells you in the tray, once. It follows the same switches and quiet hours as the run reminders.
+- Compact mode says in a word when your Odyle is not live from the game: *saved*, *stale*, *offline*, *not saved* or *paused*.
+
+### Fixed
+- On a full run you wait for a place on, the card says **Waitlisted** instead of **Going ✓**, and its reminder says you are still waiting. Runs you have a place on come first.
+- A run marked done no longer shows as cancelled on the card, and neither does one in a room you left or after a disconnect. The card says *cancelled* only when a run disappears before its start.
+- Compact mode no longer asks you to pair again while the server cannot be reached: it says it is offline and counts down to the next try.
+- Your Discord status no longer shows the character you just left while the game loads another one, or your last character when you start the game again. It comes back once the game names who you play.
+- With several accounts on one PC, each gets its own reminder of tasks still open before a reset.
+
 ## 1.5.2 · 2026-12-17
 
 ### Changed

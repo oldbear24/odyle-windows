@@ -44,16 +44,21 @@ static class ChecklistChecks
         Check(Checklist.Shown(scoped.Tasks, "alt").Select(t => t.Id).SequenceEqual(["a", "b"]), Checklist.Shown(scoped.Tasks, null).Select(t => t.Id).SequenceEqual(["a"]), Checklist.Shown(listed.Tasks, "alt").Length == 2, "the account's list and the card's character's, never the other characters'");
         // Two hours before a reset, the tasks of that cadence still open (odyle-dashboard#48): once per reset, never ticked ones.
         var open = new[] { new UserTask("d1", "u", "Sanctuary", "daily"), new UserTask("d2", "u", "sanctuary ", "daily", Character: "alt"), new UserTask("d3", "u", "Arena", "daily", DoneAt: "2026-10-13T08:00:00Z"), new UserTask("w1", "u", "Field boss", "weekly") };
-        var none = new HashSet<string>();
-        Check(ResetReminders.Due(open, null, At("2026-10-13T04:59:00Z"), none).Length == 0, !ResetReminders.Near(At("2026-10-13T04:00:00Z"), null), "more than two hours before the reset: nothing, and the checklist is not fetched");
-        var daily = ResetReminders.Due(open, null, At("2026-10-13T05:00:00Z"), none);
+        var none = new HashSet<string>(); var scope = ResetReminders.Scope("https://odyle.example", "u");
+        Check(ResetReminders.Due(open, null, At("2026-10-13T04:59:00Z"), none, scope).Length == 0, !ResetReminders.Near(At("2026-10-13T04:00:00Z"), null), "more than two hours before the reset: nothing, and the checklist is not fetched");
+        var daily = ResetReminders.Due(open, null, At("2026-10-13T05:00:00Z"), none, scope);
         Check(daily is [{ Cadence: "daily", Open.Length: 2 }], daily[0].ResetAt == At("2026-10-13T07:00:00Z"), ResetReminders.Near(At("2026-10-13T04:51:00Z"), null), "two hours before the daily reset: the two daily tasks still open");
         Check(ResetReminders.Summary(daily[0].Open) == "Sanctuary ×2", ResetReminders.Summary(open[2..]) == "Arena, Field boss", "the same title once with a count");
-        Check(ResetReminders.Due(open, null, At("2026-10-13T06:30:00Z"), new HashSet<string>([daily[0].Key])).Length == 0, "one notice per reset");
+        Check(ResetReminders.Due(open, null, At("2026-10-13T06:30:00Z"), new HashSet<string>([daily[0].Key]), scope).Length == 0, "one notice per reset");
+        // Another account, or the same account id on another server, has its own reminder (#123); the key names neither.
+        Check(ResetReminders.Due(open, null, At("2026-10-13T06:30:00Z"), new HashSet<string>([daily[0].Key]), ResetReminders.Scope("https://odyle.example", "v")).Length == 1, ResetReminders.Due(open, null, At("2026-10-13T06:30:00Z"), new HashSet<string>([daily[0].Key]), ResetReminders.Scope("https://other.example", "u")).Length == 1, "a reminder belongs to its account and server");
+        Check(ResetReminders.Scope("https://odyle.example/", "u") == scope, scope.Length == 16 && scope.All(char.IsAsciiHexDigitLower), daily[0].Key == "reset|2026-10-13T07:00:00Z|daily|" + scope, "a scope is a short hash, the same with and without the address's last slash");
+        Check(ResetReminders.Adopt(["reset|2026-10-13T07:00:00Z|daily", daily[0].Key, "reset|2026-10-13T07:00:00Z|weekly|other"], scope).SequenceEqual([daily[0].Key, daily[0].Key, "reset|2026-10-13T07:00:00Z|weekly|other"]), "a key from before scopes goes to the account that reads it, and scoped ones stay whose they are");
         Check(Reminders.Prune([daily[0].Key], At("2026-10-13T06:30:00Z")).Length == 1, Reminders.Prune([daily[0].Key], At("2026-10-15T06:30:00Z")).Length == 0, "reminded resets are forgotten a day later");
-        var both = ResetReminders.Due(open, null, At("2026-10-14T05:30:00Z"), none);
+        var both = ResetReminders.Due(open, null, At("2026-10-14T05:30:00Z"), none, scope);
         Check(both.Select(n => n.Cadence).SequenceEqual(["daily", "weekly"]), both[1].Open is [{ Id: "w1" }], "on the weekly reset day both resets come, each with its own tasks");
-        Check(ResetReminders.Due(open.Where(t => t.Cadence == "weekly"), null, At("2026-10-13T05:00:00Z"), none).Length == 0, "nothing open: no notice");
+        Check(ResetReminders.Due(open, null, At("2026-10-14T05:30:00Z"), new HashSet<string>([both[0].Key]), scope) is [{ Cadence: "weekly" }], "a daily reminder does not use up the weekly one of the same moment");
+        Check(ResetReminders.Due(open.Where(t => t.Cadence == "weekly"), null, At("2026-10-13T05:00:00Z"), none, scope).Length == 0, "nothing open: no notice");
         Check(NotificationSettings.Default.TasksInTray, !new NotificationSettings(Kinds: new(Tasks: false)).TasksInTray, !new NotificationSettings(Channels: new(Tray: false)).TasksInTray, "on until turned off, and only with the tray on");
         Console.WriteLine("Daily and weekly checklist periods, reset settings, done state and wire contract passed.");
     }

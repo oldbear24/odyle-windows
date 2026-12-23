@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Odyle.Core;
@@ -42,18 +43,33 @@ internal sealed class TrayReminders(Func<Preferences> preferences, Action<Prefer
             foreach (var key in run.Marks ?? [run.Key]) reminded.Add(key);
             if (quiet) { Log.Info($"Skipped the reminder of the planned run {run.Run.Id} in the account's quiet hours."); continue; }
             var minutes = Math.Max(1, (long)Math.Ceiling((run.StartsAt - now).TotalMinutes));
-            var details = T("{0} · starts at {1:t}", run.Room.Name, run.StartsAt.ToLocalTime().DateTime) + (run.Run.Note.Length > 0 ? "\n" + run.Run.Note : "");
+            var details = T("{0} · starts at {1:t}", run.Room.Name, run.StartsAt.ToLocalTime().DateTime) + (run.Waiting ? "\n" + T("The run is full; you are waiting for a place.") : "") + (run.Run.Note.Length > 0 ? "\n" + run.Run.Note : "");
             notify(Tn(minutes, "{1} starts in {0} minute", "{1} starts in {0} minutes", run.Run.Dungeon), details);
             Log.Info($"Reminded of the planned run {run.Run.Id} ({run.Run.Dungeon}) at {run.StartsAt:u}, {run.Lead} minutes ahead.");
         }
         save(preferences() with { RemindedRuns = Reminders.Prune(reminded, now) });
     }
-    // Two hours before each daily and weekly reset, the tasks of that cadence still open, unless it is quiet hours.
-    // now: the server's time.
-    internal void Resets(UserTask[] tasks, TaskResets resets, DateTimeOffset now)
+    // A place opened on a full run the account waited for (#119): told once, with the same switches as the run
+    // reminders. before and after: the rooms' snapshots around a refresh; now: the server's time.
+    internal void Seats(RoomSnapshot[] before, RoomSnapshot[] after, string accountId, DateTimeOffset now)
     {
-        var reminded = new HashSet<string>(preferences().RemindedResets ?? []);
-        var due = ResetReminders.Due(tasks, resets, now, reminded);
+        if (!Settings.RunsInTray) return;
+        foreach (var seat in Reminders.Promoted(before, after, accountId, now))
+        {
+            if (Settings.QuietAt(now)) { Log.Info($"Skipped the notice of a place on the planned run {seat.Run.Id} in the account's quiet hours."); continue; }
+            notify(T("You have a place in {0}", seat.Run.Dungeon), T("{0} · starts {1:ddd HH:mm}", seat.Room.Name, seat.StartsAt.ToLocalTime().DateTime));
+            Log.Info($"Told of a place on the planned run {seat.Run.Id} ({seat.Run.Dungeon}).");
+        }
+    }
+    // Two hours before each daily and weekly reset, the tasks of that cadence still open, unless it is quiet hours.
+    // now: the server's time; scope: the server and account they are for (ResetReminders.Scope).
+    internal void Resets(UserTask[] tasks, TaskResets resets, DateTimeOffset now, string scope)
+    {
+        var kept = preferences().RemindedResets ?? []; var mine = ResetReminders.Adopt(kept, scope);
+        // Saved at once, so another account pairing later does not take them over.
+        if (!mine.SequenceEqual(kept)) save(preferences() with { RemindedResets = mine });
+        var reminded = new HashSet<string>(mine);
+        var due = ResetReminders.Due(tasks, resets, now, reminded, scope);
         if (due.Length == 0) return;
         var quiet = Settings.QuietAt(now);
         foreach (var notice in due)
