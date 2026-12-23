@@ -1,4 +1,28 @@
 namespace Odyle.Core;
+// The game's connections as the operating system's tables list them, one table per address family (IPv4,
+// IPv6). A table that could not be read says nothing about its connections (#134): they stay as the last look
+// that worked had them, for at most `trust`. A connection keeps its owner until a new handshake, and that is
+// looked up on its own, so what is read meanwhile is still the game's; a connection nobody listed yet waits
+// for a look that works. Clients: how many game processes own them; more than one is two clients on this PC,
+// also when one of the tables fails.
+public sealed class KnownConnections(TimeSpan trust)
+{
+    private sealed class Family { public (TcpFlow Flow, int Owner)[] Rows = []; public DateTimeOffset At = DateTimeOffset.MinValue; }
+    private readonly Family[] families = [new(), new()];
+    public TcpFlow[] Flows { get; private set; } = [];
+    public int Clients { get; private set; }
+    // One look: the rows of each family's table, null for one that could not be read.
+    public void Look(DateTimeOffset now, (TcpFlow Flow, int Owner)[]? ipv4, (TcpFlow Flow, int Owner)[]? ipv6)
+    {
+        foreach (var (family, rows) in new[] { (families[0], ipv4), (families[1], ipv6) })
+        {
+            if (rows is not null) { family.Rows = rows; family.At = now; }
+            else if (now - family.At > trust) family.Rows = [];
+        }
+        var all = families.SelectMany(f => f.Rows).ToArray();
+        Flows = all.Select(r => r.Flow).Distinct().ToArray(); Clients = all.Select(r => r.Owner).Distinct().Count();
+    }
+}
 // Which capture interface decodes each game connection (#5). A connection can reach this PC on
 // more than one Npcap interface (a virtual switch, a bridge), and each interface used to decode it
 // on its own. The first interface to deliver a segment of a connection now owns it; the others skip

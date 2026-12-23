@@ -91,6 +91,9 @@ static partial class ReaderChecks
         Add("pairing", PairingChecks);
         Add("early-reading", EarlyReadingChecks);
         AddStatic("capture-looks", CaptureLooks);
+        AddStatic("connection-table", ConnectionTableScenario);
+        Add("two-clients", TwoClientsScenario);
+        Add("last-packets", LastPacketsScenario);
         AddStatic("attribution-state", AttributionStateScenario);
         Add("attribution", AttributionScenario);
         Add("publishing", PublishingScenario);

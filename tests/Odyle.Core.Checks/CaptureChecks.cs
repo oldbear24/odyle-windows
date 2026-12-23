@@ -23,7 +23,9 @@ static class CaptureChecks
     // Taken from the decoder of 0.36.1 (91ed207), before any of #85's changes (85C2852D…), then again in 1.0.0
     // once GameIdentity lost its RenamedServer property (#93): the identity lines no longer print it, and the
     // trace with that property put back in hashes to 85C2852D… as before, so the decoder's output is the same.
-    const string PinnedTrace = "FEF769FC7F70FA8B0A8018206D15D96E7E2B1063BB3A2C89ECE7F94B2376320C";
+    // And again in 1.6.1 (#134): a FIN behind a gap waits for the missing segment, so 13 of the runs end with
+    // "connections 1" instead of 0. The other 125,218 lines, every event and byte count among them, are the same.
+    const string PinnedTrace = "0208F5C51054E163D24201E1F3F47AE5BD59BCED47865F788BD93B350E7BD6E9";
     const int PinnedLines = 125231;
     public static void Run()
     {

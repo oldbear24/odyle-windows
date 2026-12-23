@@ -91,7 +91,6 @@ public sealed class PacketCapture : IAsyncDisposable
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern int pcap_compile(IntPtr handle, out Filter filter, string expression, int optimize, uint netmask);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern int pcap_setfilter(IntPtr handle, ref Filter filter);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern void pcap_freecode(ref Filter filter);
-    [DllImport("iphlpapi")] private static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sorted, int family, int tableClass, uint reserved);
 #pragma warning restore CA2101, CA1838
 
     // Fails at once without Npcap or without any interface, so the window can say so;
@@ -243,10 +242,18 @@ public sealed class PacketCapture : IAsyncDisposable
     // seconds, or at once when a packet arrives on an unknown flow (at most ten
     // times a second, a SYN-ACK always), instead of each worker enumerating processes on its own.
     private readonly object flowsLock = new();
+    private readonly KnownConnections known = new(TimeSpan.FromSeconds(10));
     private TcpFlow[] knownFlows = Array.Empty<TcpFlow>();
     // How many game processes own those connections: more than one is two clients on this PC.
     private int knownClients;
-    private bool reportedTwoClients;
+    // How the tables are read and a process is named; the checks answer like Windows.
+    internal ConnectionTable.Source ReadTable = ConnectionTable.Windows;
+    internal Func<int, string> NameOf = ProcessName;
+    // The last failure of each table, logged once until it can be read again.
+    private readonly uint[] tableErrors = new uint[2];
+    private volatile bool reportedTwoClients;
+    // Two game clients run on this PC (the last report): nothing may be read until one closes.
+    internal bool TwoClients { get => reportedTwoClients; set => reportedTwoClients = value; }
     private DateTimeOffset knownFlowsAt = DateTimeOffset.MinValue;
     // A connection's SYN-ACK always gets its own look: the table read just before it may predate
     // the connection, and without the SYN-ACK the connection would be joined midstream and its
@@ -268,38 +275,33 @@ public sealed class PacketCapture : IAsyncDisposable
                 if (openingLooks >= OpeningLooks) return knownFlows;
                 openingLooks++;
             }
-            knownFlows = GameFlows(out knownClients); knownFlowsAt = now; return knownFlows;
+            var names = new Dictionary<int, string>();
+            known.Look(now, GameRowsIPv4(names), GameRowsIPv6(names));
+            knownFlows = known.Flows; knownClients = known.Clients; knownFlowsAt = now; return knownFlows;
         }
     }
-    private static string ProcessName(int pid, Dictionary<int, string> cache)
+    private static string ProcessName(int pid)
     {
-        if (cache.TryGetValue(pid, out var known)) return known;
-        var name = "process " + pid;
-        try { using var process = Process.GetProcessById(pid); name = process.ProcessName; } catch { }
-        return cache[pid] = name;
+        try { using var process = Process.GetProcessById(pid); return process.ProcessName; } catch { return "process " + pid; }
     }
-    // The operating system's TCP connection table (connection metadata, never packets), one
-    // address family at a time: IPv4 (2) with 24-byte rows or IPv6 (23) with 56-byte rows.
-    private static void ReadTcpTable(int family, int rowSize, Action<IntPtr> each)
-    {
-        var size = 0; _ = GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 4, 0);
-        if (size < 4 || size > 4194304) return;
-        var table = Marshal.AllocHGlobal(size);
-        try
-        {
-            if (GetExtendedTcpTable(table, ref size, false, family, 4, 0) != 0) return;
-            var count = Marshal.ReadInt32(table);
-            if (count < 0 || count > (size - 4) / rowSize) return;
-            for (var i = 0; i < count; i++) each(IntPtr.Add(table, 4 + i * rowSize));
-        }
-        finally { Marshal.FreeHGlobal(table); }
-    }
+    private static string Named(int pid, Dictionary<int, string> cache, Func<int, string> nameOf) => cache.TryGetValue(pid, out var name) ? name : cache[pid] = nameOf(pid);
     private static byte[] Address(IntPtr row, int offset, int length = 16) { var bytes = new byte[length]; Marshal.Copy(IntPtr.Add(row, offset), bytes, 0, length); return bytes; }
     private static ushort PortAt(IntPtr row, int offset) => (ushort)((Marshal.ReadByte(row, offset) << 8) | Marshal.ReadByte(row, offset + 1));
-    private static TcpFlow[] GameFlows(out int clients)
+    // The rows of a table that was read, or null: a failed look is no answer (KnownConnections).
+    private (TcpFlow Flow, int Owner)[]? Rows(int index, uint error, List<(TcpFlow Flow, int Owner)> rows)
     {
-        var result = new List<TcpFlow>(); var processes = new Dictionary<int, string>(); var owners = new HashSet<int>();
-        ReadTcpTable(2, 24, row =>
+        if (error != tableErrors[index])
+        {
+            var table = index == 0 ? "IPv4" : "IPv6"; tableErrors[index] = error;
+            if (error == 0) Log.Info($"The {table} connection table can be read again.");
+            else Log.Warn($"The {table} connection table could not be read (error {error}); the connections it listed last are kept for a moment.");
+        }
+        return error == 0 ? rows.ToArray() : null;
+    }
+    private (TcpFlow Flow, int Owner)[]? GameRowsIPv4(Dictionary<int, string> processes)
+    {
+        var result = new List<(TcpFlow Flow, int Owner)>();
+        return Rows(0, ConnectionTable.Read(ReadTable, 2, 24, row =>
         {
             // Only live connections to the game port are checked against their owning
             // process; the game's HTTPS/login connections and every other program need
@@ -307,21 +309,23 @@ public sealed class PacketCapture : IAsyncDisposable
             // SYN-ACK arrives), SYN_RCVD (4) or ESTABLISHED (5).
             if (result.Count >= 32 || PortAt(row, 16) != GameConnection.Port || Marshal.ReadInt32(row) is not (3 or 4 or 5)) return;
             var owner = Marshal.ReadInt32(row, 20);
-            if (!GameConnection.IsGameProcess(ProcessName(owner, processes))) return;
-            result.Add(new(FlowAddress.FromIPv4(Address(row, 4, 4)), PortAt(row, 8), FlowAddress.FromIPv4(Address(row, 12, 4)), PortAt(row, 16))); owners.Add(owner);
-        });
-        // The IPv6 table: connections over IPv6, and dual-mode sockets to an IPv4 server, listed
-        // with IPv4-mapped addresses (::ffff:a.b.c.d). FlowAddress keeps IPv4 in that mapped form,
-        // so such a row matches the connection's IPv4 packets.
-        ReadTcpTable(23, 56, row =>
+            if (!GameConnection.IsGameProcess(Named(owner, processes, NameOf))) return;
+            result.Add((new(FlowAddress.FromIPv4(Address(row, 4, 4)), PortAt(row, 8), FlowAddress.FromIPv4(Address(row, 12, 4)), PortAt(row, 16)), owner));
+        }), result);
+    }
+    // The IPv6 table: connections over IPv6, and dual-mode sockets to an IPv4 server, listed
+    // with IPv4-mapped addresses (::ffff:a.b.c.d). FlowAddress keeps IPv4 in that mapped form,
+    // so such a row matches the connection's IPv4 packets.
+    private (TcpFlow Flow, int Owner)[]? GameRowsIPv6(Dictionary<int, string> processes)
+    {
+        var result = new List<(TcpFlow Flow, int Owner)>();
+        return Rows(1, ConnectionTable.Read(ReadTable, 23, 56, row =>
         {
             if (result.Count >= 32 || PortAt(row, 44) != GameConnection.Port || Marshal.ReadInt32(row, 48) is not (3 or 4 or 5)) return;
             var owner = Marshal.ReadInt32(row, 52);
-            if (!GameConnection.IsGameProcess(ProcessName(owner, processes))) return;
-            result.Add(new(FlowAddress.FromIPv6(Address(row, 0)), PortAt(row, 20), FlowAddress.FromIPv6(Address(row, 24)), PortAt(row, 44))); owners.Add(owner);
-        });
-        clients = owners.Count;
-        return result.ToArray();
+            if (!GameConnection.IsGameProcess(Named(owner, processes, NameOf))) return;
+            result.Add((new(FlowAddress.FromIPv6(Address(row, 0)), PortAt(row, 20), FlowAddress.FromIPv6(Address(row, 24)), PortAt(row, 44)), owner));
+        }), result);
     }
     // What GameConnection.Explain needs: the live connections of the game's processes and every
     // live connection to the game port, over IPv4 and IPv6, with their owning process.
@@ -334,10 +338,10 @@ public sealed class PacketCapture : IAsyncDisposable
             if (ipv6 && GameConnection.MappedIPv4(Address(row, 24)) is not null) ipv6 = false;
             if (result.Count >= 64 || Marshal.ReadInt32(row, state) is not (3 or 4 or 5)) return;
             var owner = Marshal.ReadInt32(row, pid); var remote = PortAt(row, port); var game = games.Contains(owner);
-            if (game || remote == GameConnection.Port) result.Add(new(game, ProcessName(owner, processes), remote, ipv6));
+            if (game || remote == GameConnection.Port) result.Add(new(game, Named(owner, processes, ProcessName), remote, ipv6));
         }
-        ReadTcpTable(2, 24, row => Add(row, 0, 20, 16, false));
-        ReadTcpTable(23, 56, row => Add(row, 48, 52, 44, true));
+        _ = ConnectionTable.Read(ConnectionTable.Windows, 2, 24, row => Add(row, 0, 20, 16, false));
+        _ = ConnectionTable.Read(ConnectionTable.Windows, 23, 56, row => Add(row, 48, 52, 44, true));
         return result;
     }
     private void Attach(OdyleDecoder decoder)
@@ -407,7 +411,8 @@ public sealed class PacketCapture : IAsyncDisposable
                     var flow = segment.Flow;
                     // The filter cannot see the port of an IPv6 packet with extension headers.
                     if (flow.RemotePort != GameConnection.Port) continue;
-                    if (!flows.Contains(flow)) { flows = CurrentFlows(immediate: true, opening: (segment.Flags & 2) != 0); if (!flows.Contains(flow)) continue; }
+                    // A connection that is being read and just left the table is closing: its last packets still count.
+                    if (!flows.Contains(flow) && ((segment.Flags & 2) != 0 || !streams.Holds(flow))) { flows = CurrentFlows(immediate: true, opening: (segment.Flags & 2) != 0); if (!flows.Contains(flow)) continue; }
                     if (!owners.Claim(flow, name, DateTimeOffset.UtcNow)) continue;
                     var decoded = streams.Feed(flow, segment.Sequence, segment.Flags, packet.AsSpan(segment.PayloadOffset, segment.PayloadLength));
                     if (decoded > 0) Interlocked.Add(ref gameBytes, decoded);

@@ -2,6 +2,14 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.6.1 · 2026-12-23
+
+### Fixed
+- The last change before the game closes a connection is read. Odyle used to miss it when it came in the connection's last packets.
+- A copy of a packet that Odyle already holds no longer makes it lose its place in the game's traffic and wait for the next sync.
+- A moment in which Windows cannot list its connections no longer makes the reader start over in the middle of a session.
+- When you close one of two running game clients, Odyle reads the other one again by itself.
+
 ## 1.6.0 · 2026-12-23
 
 ### New
