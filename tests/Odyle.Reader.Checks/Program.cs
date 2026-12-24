@@ -23,7 +23,7 @@ using Odyle.Reader;
 //   --list                 the scenarios' names
 //   --screenshots <dir>    previews of the window (writes PNGs; see Screenshots)
 //   --server-screenshots <dir>  previews of the old-server notice and of a pairing from before device keys (ServerScreenshots)
-//   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with both, in English and Czech (KeysScreenshots)
+//   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with all six, in English and Czech (KeysScreenshots)
 //   --states-screenshots <dir>  compact mode in each state of its value and connection, and the run chip going, waiting and to join, in English and Czech (StatesScreenshots)
 //   --run-screenshots <dir>     the next run at its dungeon's own cost on the card and in compact mode, in English and Czech (RunScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop

@@ -9,7 +9,7 @@ using Odyle.Core;
 using Odyle.Reader;
 
 // The key counts on the card and to the server: hidden until one is known, shown as the game shows them beside
-// the cubes without making the card taller, sent once the game named and saved the character, again on a change
+// the cubes, sent once the game named and saved the character, again on a change
 // (a burst goes as one) and under a new session, never while readers are paused; a failure waits, a 404 stops them.
 static partial class ReaderChecks
 {
@@ -26,16 +26,30 @@ static partial class ReaderChecks
             Field("accountName").SetValue(window, "Sample account"); Field("currentCharacterId").SetValue(window, "c1"); Field("capture").SetValue(window, inert);
             window.Attribution.GameId = 7UL; window.Attribution.DetectedKey = "Hero|2304"; window.Attribution.GameKey = "Hero|2304"; window.Attribution.GameName = "Hero";
             Call(window, "RenderHero");
-            var line = Control<DockPanel>(window, "KeysLine"); var label = Control<TextBlock>(window, "KeysLabel");
+            var line = Control<Grid>(window, "KeysLine");
+            // The numbers beside their signs, and what a screen reader says of each.
+            string Numbers() => string.Join(" | ", line.Children.Cast<StackPanel>().Select(cell => Shown((TextBlock)cell.Children[1])));
+            string Names() => string.Join(" | ", line.Children.Cast<StackPanel>().Select(cell => System.Windows.Automation.AutomationProperties.GetName(cell)));
             double CardHeight() { var card = (FrameworkElement)window.Content; card.Measure(new Size(MainWindow.CardWidth, double.PositiveInfinity)); return card.DesiredSize.Height; }
             Check(line.Visibility == Visibility.Collapsed, "no keys line before a key count is known");
             var without = CardHeight();
             Task Send() { delay.Stop(); return (Task)Call(window, "SendKeysAsync")!; }
             // A login's snapshot: shown at once, sent once the game names its character.
-            Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(3, 3), new KeyCount(6, 0), CandidateSource.Snapshot));
-            Check(line.Visibility == Visibility.Visible && Shown(label) == "SHUGO 3+3  ·  INVASION 6", "the card shows the keys as the game shows them: " + Shown(label));
-            Check(line.ToolTip is "Shugo Festival keys · 3 + 3 as the game shows them\nDimensional Invasion keys · 6 as the game shows them", "the tooltip says what the numbers are: " + line.ToolTip);
-            Check(Math.Abs(CardHeight() - without) < 0.5, $"the keys line fits beside the ring: the card stays {without} px tall, not {CardHeight()}");
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(3, 3), new KeyCount(6, 0)), CandidateSource.Snapshot));
+            Check(line.Visibility == Visibility.Visible && Numbers() == "3+3 | 6" && Names() == "Shugo Festival keys 3+3 | Dimensional Invasion keys 6", "the card shows the keys as the game shows them: " + Names());
+            Check(line.ToolTip is "As the game shows them:\nShugo Festival keys: 3 + 3 from items · shared by the server's characters\nDimensional Invasion keys: 6 · shared by the server's characters", "the tooltip says what the numbers are: " + line.ToolTip);
+            Check(Math.Abs(CardHeight() - without) < 0.5, $"one row fits beside the ring: the card stays {without} px tall, not {CardHeight()}");
+            // All six, as the game's character selection shows them: two rows of three, nothing cut off.
+            var two = window.Keys.Counts;
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new(0, 4), new(1, 0), new(8, 19), new(0, 1), new(14, 15), new(13, 25)), CandidateSource.Update));
+            Check(Numbers() == "8+19 | 0+1 | 0+4 | 1 | 14+15 | 13+25" && Grid.GetRow(line.Children[3]) == 1 && Grid.GetColumn(line.Children[3]) == 0, "all six counts in the game's order: " + Numbers());
+            Check(line.ToolTip is string all && all.Contains("Nightmare entries: 8 + 19 from items\n") && all.Contains("Daily Dungeon entries: 14 + 15 from items · shared"), "the tooltip tells the server's counts from the character's: " + line.ToolTip);
+            Check(CardHeight() - without < 16, $"six counts make the card at most a row taller: {without} px, now {CardHeight()}");
+            var card = (FrameworkElement)window.Content; card.Arrange(new Rect(0, 0, MainWindow.CardWidth, CardHeight())); card.UpdateLayout();
+            // The widest counts seen in game keep a gap between them.
+            var wide = Enumerable.Range(0, 3).Sum(column => line.Children.Cast<StackPanel>().Where(cell => Grid.GetColumn(cell) == column * 2).Max(cell => cell.ActualWidth));
+            Check(line.ActualWidth > 0 && wide + 8 <= line.ActualWidth, $"the three columns take {wide} of {line.ActualWidth} px");
+            window.Keys.Clear(); Call(window, "OnKeys", inert, new KeysObservation(two, CandidateSource.Snapshot));
             await Send();
             Check(server.Requests.Count == 0, "a snapshot's keys wait for the game to name their character");
             await (Task)Call(window, "SaveDetectedCharacterAsync", inert, new GameIdentity(7, "Hero", 2304, "Lumiel", "GLOBAL_EU"))!;
@@ -46,9 +60,9 @@ static partial class ReaderChecks
             await Send();
             Check(server.Requests.Count == 1, "the same counts go once");
             // A burst of changes within two seconds goes as one request.
-            Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(3, 4), null, CandidateSource.Update));
-            Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(2, 4), null, CandidateSource.Update));
-            Check(Shown(label) == "SHUGO 2+4  ·  INVASION 6" && delay.IsEnabled && server.Requests.Count == 1, "a change shows at once and is timed: " + Shown(label));
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(3, 4), null), CandidateSource.Update));
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(2, 4), null), CandidateSource.Update));
+            Check(Numbers() == "2+4 | 6" && delay.IsEnabled && server.Requests.Count == 1, "a change shows at once and is timed: " + Numbers());
             await Until(() => server.Requests.Count == 2, 200);
             await Task.Delay(300);
             Check(server.Requests.Count == 2 && server.Requests[1].Contains("\"shugo\":{\"base\":2,\"bonus\":4}"), "the burst went once, with the newest counts: " + string.Join(" | ", server.Requests));
@@ -61,7 +75,7 @@ static partial class ReaderChecks
             Check(server.Requests.Count == 3 && server.Requests[2].Contains("\"sessionId\":\"s2\""), "a new reader session sends the counts again");
             // A failure waits as Retry.Backoff says instead of trying again at once.
             server.Status = HttpStatusCode.BadGateway;
-            Call(window, "OnKeys", inert, new KeysObservation(null, new KeyCount(5, 0), CandidateSource.Update));
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(null, new KeyCount(5, 0)), CandidateSource.Update));
             await Send();
             Check(server.Requests.Count == 4 && Conn(window).Keys.Failures == 1 && delay.IsEnabled && delay.Interval == TimeSpan.FromSeconds(15), "a failed send is tried again after 15 seconds");
             Call(window, "ScheduleKeys"); await Send();
@@ -71,16 +85,16 @@ static partial class ReaderChecks
             await Send();
             Check(server.Requests.Count == 5 && Conn(window).Keys.Missing, "a 404 is noted");
             server.Status = HttpStatusCode.OK;
-            Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(1, 4), null, CandidateSource.Update));
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(1, 4), null), CandidateSource.Update));
             await Send();
             Check(server.Requests.Count == 5, "and nothing more is sent to that server");
             // A switch drops the keys of the character left; the card hides the line.
             await (Task)Call(window, "CharacterChangedAsync", inert, 99UL)!;
             Check(!window.Keys.Any && line.Visibility == Visibility.Collapsed, "a character switch drops the keys of the character left");
             // A snapshot of the new character that came before the switch is kept for it.
-            Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(2, 0), null, CandidateSource.Snapshot));
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(2, 0), null), CandidateSource.Snapshot));
             await (Task)Call(window, "CharacterChangedAsync", inert, 100UL)!;
-            Check(window.Keys.Shugo == new KeyCount(2, 0) && Shown(label) == "SHUGO 2", "a switch keeps the snapshot that waits for the new character's name: " + Shown(label));
+            Check(window.Keys.Counts.Shugo == new KeyCount(2, 0) && Numbers() == "2", "a switch keeps the snapshot that waits for the new character's name: " + Numbers());
             // Stopping the reader forgets them.
             Field("capture").SetValue(window, null); window.Attribution.Reset(); Call(window, "RenderHero");
             Check(!window.Keys.Any && line.Visibility == Visibility.Collapsed, "without a reader no keys line");
@@ -91,7 +105,7 @@ static partial class ReaderChecks
             Field("currentCharacterId").SetValue(window, ""); Field("characters").SetValue(window, Array.Empty<Character>());
         }
     }
-    // The live card of a character without key counts, with the Shugo keys only and with both, in English and Czech.
+    // The live card of a character without key counts, with the Shugo keys only and with all six, in English and Czech.
     static async Task KeysScreenshots(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -116,10 +130,10 @@ static partial class ReaderChecks
                 Call(window, "SetReaderState", Enum.Parse(state, "Live"), "Live");
                 Call(window, "RenderHero"); Call(window, "RenderParty");
                 Snapshot(window, Path.Combine(directory, $"after-{language}-none.png"));
-                Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(3, 3), null, CandidateSource.Snapshot));
+                Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(3, 3), null), CandidateSource.Snapshot));
                 Snapshot(window, Path.Combine(directory, $"after-{language}-shugo.png"));
-                Call(window, "OnKeys", inert, new KeysObservation(new KeyCount(3, 3), new KeyCount(6, 0), CandidateSource.Snapshot));
-                Snapshot(window, Path.Combine(directory, $"after-{language}-both.png"));
+                Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new(0, 4), new(1, 0), new(8, 19), new(0, 1), new(14, 15), new(3, 25)), CandidateSource.Snapshot));
+                Snapshot(window, Path.Combine(directory, $"after-{language}-all.png"));
             }
             finally
             {
