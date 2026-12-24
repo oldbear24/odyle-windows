@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -1930,16 +1931,16 @@ public partial class MainWindow : Window
             Log.Info($"Decoder: {(odyle ? "Odyle update" : "stat update, not Odyle (once per run)")}, resource {u.Resource}, tag {u.Tag:X2}, direction {u.Direction}, values {u.Base} + {u.Bonus}, {u.TrailerBytes} trailer bytes.");
         };
         next.SnapshotObserved += s => Log.Info($"Decoder: stat snapshot, {s.PayloadBytes} bytes, {(s.Records is { } count ? $"{count} records" : "layout not walked")}, {(s.Fields.Length == 0 ? "no Odyle record" : string.Join("; ", s.Fields.Select(f => $"Odyle {f.Base} + {f.Bonus} (tag {f.Tag:X2} at {f.Offset})")))}, {(s.Read ? "read" : "not read")}.");
-        // Every change of a key count, numbers only.
-        var keysLogged = new KeyCount?[2];
+        // Every change of an entry count, numbers only.
+        var keysLogged = new KeyCount?[GameKeys.Kinds.Count];
         next.KeysObserved += k =>
         {
             lock (keysLogged)
-                foreach (var (index, name, count) in new[] { (0, "Shugo Festival keys", k.Shugo), (1, "Dimensional Invasion keys", k.Invasion) })
+                for (var index = 0; index < keysLogged.Length; index++)
                 {
-                    if (count is not { } now || keysLogged[index] == now) continue;
+                    if (k.Counts[index] is not { } now || keysLogged[index] == now) continue;
                     var before = keysLogged[index]; keysLogged[index] = now;
-                    Log.Info($"Decoder: {name} {now.Base} + {now.Bonus} ({(k.Source == CandidateSource.Snapshot ? "snapshot" : "update")}{(before is { } was ? $", was {was.Base} + {was.Bonus}" : "")}).");
+                    Log.Info($"Decoder: {GameKeys.Kinds[index].LogName} {now.Base} + {now.Bonus} ({(k.Source == CandidateSource.Snapshot ? "snapshot" : "update")}{(before is { } was ? $", was {was.Base} + {was.Bonus}" : "")}).");
                 }
         };
         next.LayoutObserved += l => { lock (layouts) if (layouts.Count >= limit || !layouts.Add(l)) return; Log.Info($"Decoder: stat frame {l.Opcode:X4} {l.Header0:X2} {l.Header1:X2} {l.Header2:X2}, {l.PayloadBytes} bytes."); };
@@ -2381,8 +2382,8 @@ public partial class MainWindow : Window
     }
 
     // ----- Key counts -----
-    // The own character's Shugo Festival and Dimensional Invasion keys (GameKeys), read from the same stat
-    // frames as Odyle. KeyTracker decides which character they belong to; they show on the card beside the
+    // The own character's entry counts (GameKeys: Nightmare, Ludra, the Shugo Festival and invasion keys, the
+    // Daily Dungeon and the Ascension Trial), read from the same stat frames as Odyle. KeyTracker decides which character they belong to; they show on the card beside the
     // cubes and go to POST /api/odyle/keys (KeysReporter): once the game named the character and it is
     // saved, again when a count changes (changes within KeysCoalesce go as one), and again under a new
     // reader session. Never while the readers are paused; a server from before key counts (404) gets none
@@ -2411,13 +2412,13 @@ public partial class MainWindow : Window
         var state = connection; var now = DateTimeOffset.UtcNow;
         if (NamedAndSaved) keys.Settle(currentCharacterId, now);
         if (keysSending || readerPaused || capture is null || !NamedAndSaved || api is not { } current || !keys.Any || keys.Owner != currentCharacterId) return;
-        var (owner, shugo, invasion, session) = (keys.Owner, keys.Shugo, keys.Invasion, link.SessionId);
-        var signature = KeysReporter.Signature(session, owner, shugo, invasion);
+        var (owner, counts, session) = (keys.Owner, keys.Counts, link.SessionId);
+        var signature = KeysReporter.Signature(session, owner, counts);
         if (!state.Keys.Due(signature, now)) return;
         keysSending = true;
         try
         {
-            await current.KeysAsync(session, owner, shugo, invasion);
+            await current.KeysAsync(session, owner, counts);
             if (state.Keys.Failures > 0) Log.Info("The key counts are sent again.");
             state.Keys.Sent(signature);
         }
@@ -2439,30 +2440,63 @@ public partial class MainWindow : Window
         }
         finally { keysSending = false; }
         // A change while that request was on its way goes now.
-        if (state == connection && api is not null && keys.Any && state.Keys.Due(KeysReporter.Signature(link.SessionId, keys.Owner, keys.Shugo, keys.Invasion), DateTimeOffset.UtcNow)) ScheduleKeys();
+        if (state == connection && api is not null && keys.Any && state.Keys.Due(KeysReporter.Signature(link.SessionId, keys.Owner, keys.Counts), DateTimeOffset.UtcNow)) ScheduleKeys();
         void Retime(TimeSpan wait)
         {
             if (state != connection) return;
             keysDelay.Stop(); keysDelay.Interval = wait < KeysCoalesce ? KeysCoalesce : wait; keysDelay.Start();
         }
     }
-    // The card's keys line beside the cubes: SHUGO 3+3 · INVASION 6, hidden until a key count is known.
+    // The card's entry counts beside the ring, three to a row, each its sign and numbers (what items added in
+    // the ring's blue) as on the game's character selection; hidden until one is known. The tooltip names them.
     private void RenderKeys()
     {
         var shown = capture is not null && keys.Any && !attribution.TwoClients;
         KeysLine.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-        if (!shown) { KeysLabel.Inlines.Clear(); KeysLine.ToolTip = null; return; }
-        KeysLabel.Inlines.Clear();
+        KeysLine.Children.Clear();
+        if (!shown) { KeysLine.ToolTip = null; return; }
         var hints = new List<string>();
-        void Add(string caption, KeyCount count)
+        for (var i = 0; i < GameKeys.Kinds.Count; i++)
         {
-            if (KeysLabel.Inlines.Count > 0) KeysLabel.Inlines.Add(new System.Windows.Documents.Run("  ·  ") { Foreground = Brush("Faint") });
-            KeysLabel.Inlines.Add(new System.Windows.Documents.Run(caption) { FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("Muted") });
-            KeysLabel.Inlines.Add(new System.Windows.Documents.Run(" " + count) { FontWeight = FontWeights.SemiBold });
+            if (keys.Counts[i] is not { } count) continue;
+            var kind = GameKeys.Kinds[i]; var (name, sign) = EntryLook(kind.Name);
+            var numbers = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new(3, 0, 0, 0) };
+            System.Windows.Documents.Typography.SetNumeralAlignment(numbers, FontNumeralAlignment.Tabular);
+            numbers.Inlines.Add(new System.Windows.Documents.Run(count.Base.ToString(CultureInfo.InvariantCulture)));
+            if (count.Bonus > 0) numbers.Inlines.Add(new System.Windows.Documents.Run("+" + count.Bonus.ToString(CultureInfo.InvariantCulture)) { Foreground = Brush("Bonus") });
+            var cell = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Opacity = count.Total == 0 ? 0.55 : 1 };
+            cell.Children.Add(new Viewbox
+            {
+                Width = 11, Height = 11, VerticalAlignment = VerticalAlignment.Center,
+                Child = new Canvas { Width = 24, Height = 24, Children = { new System.Windows.Shapes.Path { Data = sign, Stroke = Brush("Muted"), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round } } },
+            });
+            cell.Children.Add(numbers);
+            System.Windows.Automation.AutomationProperties.SetName(cell, name + " " + count);
+            var place = KeysLine.Children.Add(cell); Grid.SetRow(cell, place / 3); Grid.SetColumn(cell, place % 3 * 2);
+            hints.Add(name + ": " + (count.Bonus == 0 ? count.ToString() : T("{0} + {1} from items", count.Base, count.Bonus)) + (kind.Server ? " · " + T("shared by the server's characters") : ""));
         }
-        if (keys.Shugo is { } shugo) { Add(T("SHUGO"), shugo); hints.Add(T("Shugo Festival keys · {0} + {1} as the game shows them", shugo.Base, shugo.Bonus)); }
-        if (keys.Invasion is { } invasion) { Add(T("INVASION"), invasion); hints.Add(invasion.Bonus == 0 ? T("Dimensional Invasion keys · {0} as the game shows them", invasion.Base) : T("Dimensional Invasion keys · {0} + {1} as the game shows them", invasion.Base, invasion.Bonus)); }
-        KeysLine.ToolTip = string.Join("\n", hints);
+        KeysLine.ToolTip = T("As the game shows them:") + "\n" + string.Join("\n", hints);
+    }
+    // A count's full name and sign, drawn on a 24 px grid as on the dashboard (its src/icons.js).
+    private static (string Name, Geometry Sign) EntryLook(string kind) => kind switch
+    {
+        "nightmare" => (T("Nightmare entries"), Signs.Gate),
+        "ludra" => (T("Abyssal Forge: Ludra rewards"), Signs.Horns),
+        "shugo" => (T("Shugo Festival keys"), Signs.Shugo),
+        "invasion" => (T("Dimensional Invasion keys"), Signs.Claw),
+        "daily" => (T("Daily Dungeon entries"), Signs.Swirl),
+        "ascension" => (T("Ascension Trial entries"), Signs.Eye),
+        _ => (kind, Geometry.Empty),
+    };
+    private static class Signs
+    {
+        private static Geometry Of(string data) { var sign = Geometry.Parse(data); sign.Freeze(); return sign; }
+        public static readonly Geometry Gate = Of("M4 21 V10 a8 8 0 0 1 16 0 v11 M2.5 21 h19 M8.5 21 v-9 a3.5 3.5 0 0 1 7 0 v9 M12 13 v8");
+        public static readonly Geometry Horns = Of("M8 9 C4.5 9.5 2.5 7 3 3 c1 2 3 3 6 3 h6 c3 0 5 -1 6 -3 c0.5 4 -1.5 6.5 -5 6 M7.5 8.5 L9 16 l3 5 l3 -5 l1.5 -7.5");
+        public static readonly Geometry Shugo = Of("M5 9 L4 4 l4.5 2.5 a9 9 0 0 1 7 0 L20 4 l-1 5 a7.5 7.5 0 1 1 -14 0 Z M9 12 v0.5 M15 12 v0.5 M10 16 c1.2 1 2.8 1 4 0");
+        public static readonly Geometry Claw = Of("M12 21 V3 l-2 3 M12 3 l2 3 M5 5 c-1.5 7 1 11 7 12 c6 -1 8.5 -5 7 -12 M8.5 21 h7");
+        public static readonly Geometry Swirl = Of("M12 12 a2.2 2.2 0 1 1 2.2 2.2 c-3 0 -5.2 -2 -5.2 -5 c0 -3.5 3 -6.2 7 -5.7 M12 12 a2.2 2.2 0 1 1 -2.2 -2.2 c3 0 5.2 2 5.2 5 c0 3.5 -3 6.2 -7 5.7 M20.5 9 c0.8 4 -0.5 7 -3 9 M3.5 15 c-0.8 -4 0.5 -7 3 -9");
+        public static readonly Geometry Eye = Of("M2 12 c3 -4.7 6.3 -7 10 -7 c3.7 0 7 2.3 10 7 c-3 4.7 -6.3 7 -10 7 c-3.7 0 -7 -2.3 -10 -7 Z M9 12 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 Z");
     }
 
     // ----- Restart hand-over -----

@@ -174,7 +174,7 @@ public sealed class OdyleDecoder
 {
     /// <summary>Adapter name sent with every reading. The backend registry lists the names it stores.</summary>
     public const string Version = "global-reference-v2";
-    /// <summary>Stat resource id of Odyle, bytes 01 87 93 03 on the wire. Resources 1 and 8 are the Shugo Festival and Dimensional Invasion keys (GameKeys).</summary>
+    /// <summary>Stat resource id of Odyle, bytes 01 87 93 03 on the wire. GameKeys.Kinds lists the resources of the entry counts.</summary>
     public const uint OdyleResource = 60000001;
     private const int FrameLimit = 1048576, BundleLimit = 8 * 1048576, ValueLimit = 1000000;
     // Until a second heartbeat confirms a boundary found by scanning, a frame may claim at most
@@ -415,7 +415,7 @@ public sealed class OdyleDecoder
         }
     }
     // The own character's stats: a varint record count, then the records. Odyle is the record
-    // of resource 60000001 and the Shugo Festival keys that of resource 1 (GameKeys); another
+    // of resource 60000001 and the entry counts those of GameKeys.Kinds; another
     // resource is never read, whatever its shape.
     private void ReadSnapshot(ReadOnlySpan<byte> payload)
     {
@@ -446,12 +446,12 @@ public sealed class OdyleDecoder
         // Only a full snapshot understood whole shows that the record is missing, not just unfound;
         // a short one may be a partial refresh.
         else if (records >= FullSnapshotRecords && fields.Count == 0) SnapshotWithoutOdyle?.Invoke();
-        // The key counts only from a snapshot walked whole with the live record format (GameKeys.Walk): the
-        // keys' ids (1 and 8) are too short to be searched for in a layout that is not understood.
+        // The entry counts only from a snapshot walked whole with the live record format (GameKeys.Walk): some
+        // ids (1, 4, 8 and 101) are too short to be searched for in a layout that is not understood.
         if (KeysObserved is not null && GameKeys.Walk(payload) is { } all)
         {
-            var (shugo, invasion) = (GameKeys.Read(all, GameKeys.ShugoResource), GameKeys.Read(all, GameKeys.InvasionResource));
-            if (shugo is not null || invasion is not null) KeysObserved.Invoke(new(shugo, invasion, CandidateSource.Snapshot));
+            var counts = GameKeys.ReadAll(all);
+            if (counts.Any) KeysObserved.Invoke(new(counts, CandidateSource.Snapshot));
         }
     }
     // A stat update: direction byte, one record, trailer. An increase (direction 1) ends with a
@@ -466,12 +466,11 @@ public sealed class OdyleDecoder
         var trailer = payload.Length - p;
         UpdateObserved?.Invoke(new(record.Resource, record.Tag, record.Base, record.Bonus, trailer, payload[0]));
         if (trailer != (payload[0] == 1 ? 5 : 1)) return;
-        // A key count's update: the same record and trailer as Odyle's, with the key's new base and bonus.
-        if (GameKeys.IsKey(record.Resource))
+        // An entry count's update: the same record and trailer as Odyle's, with the count's new base and bonus.
+        if (GameKeys.IndexOf(record.Resource) is >= 0 and var kind)
         {
             if (record.Total > GameKeys.Limit) return;
-            var count = new KeyCount((int)record.Base, (int)record.Bonus);
-            KeysObserved?.Invoke(record.Resource == GameKeys.ShugoResource ? new(count, null, CandidateSource.Update) : new(null, count, CandidateSource.Update));
+            KeysObserved?.Invoke(new(EntryCounts.None.With(kind, new((int)record.Base, (int)record.Bonus)), CandidateSource.Update));
             return;
         }
         if (record.Resource != OdyleResource || record.Total > ValueLimit) return;

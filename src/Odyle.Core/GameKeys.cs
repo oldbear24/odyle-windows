@@ -1,24 +1,55 @@
 namespace Odyle.Core;
 
 /// <summary>
-/// The own character's key counts, from the same stat records as Odyle (resource ids, base and
-/// bonus as the game shows them, docs/packet-reader.md Wire format): the Shugo Festival keys and
-/// the Dimensional Invasion reward keys, both shared by the characters of a server. The backend
-/// stores them under the decoder's adapter name.
+/// One of the counts the game shows on its character selection: the name the backend knows it by, its stat
+/// resource and whether it belongs to the server, being the same on every character there. LogName is for the log.
+/// </summary>
+public sealed record EntryKind(string Name, uint Resource, bool Server, string LogName);
+
+/// <summary>
+/// The own character's entry counts, from the same stat records as Odyle (resource ids, base and bonus as
+/// the game shows them, docs/packet-reader.md Wire format): the six the game itself lists on its character
+/// selection. The backend stores them under the decoder's adapter name.
 /// </summary>
 public static class GameKeys
 {
     /// <summary>Shugo Festival keys: resource 1, the snapshot's first record, base and bonus as the game's festival
     /// window shows them ("2(+3)/21"), the same on every character of the server. A spent key took the base from 3
-    /// to 2 on 2026-12-03. (80000001, read as these keys in 1.3.0, is another, per-character counter.)</summary>
+    /// to 2 on 2026-12-03.</summary>
     public const uint ShugoResource = 1;
     /// <summary>Dimensional Invasion reward keys: resource 8, base only, the same on every character of the server. A
     /// key spent at an invasion took it from 4 to 3 on 2026-12-03, when the game had shown 4. (90000004, read as these
     /// keys in 1.3.0, differs per character; 102 and 103, the candidates of 1.3.1, did not move.)</summary>
     public const uint InvasionResource = 8;
-    /// <summary>A total above this is no key count: the record is not read.</summary>
+    /// <summary>The counts read, in the order of the game's character selection. On 2026-12-24 all six equalled what
+    /// that screen showed for two characters of a server: 8 + 19 and 14 + 8 (Nightmare), 0 + 1 and 1 (Ludra), and the
+    /// same on both 0 + 4 (Shugo), 1 (invasion), 14 + 15 (Daily Dungeon) and 3 + 25 (Ascension Trial, 80000001, which
+    /// 1.3.0 read as the Shugo keys). Whether the Ascension Trial's base is the server's is not known.</summary>
+    public static readonly IReadOnlyList<EntryKind> Kinds =
+    [
+        new("nightmare", 4, false, "Nightmare entries"),
+        new("ludra", 90000002, false, "Ludra rewards"),
+        new("shugo", ShugoResource, true, "Shugo Festival keys"),
+        new("invasion", InvasionResource, true, "Dimensional Invasion keys"),
+        new("daily", 101, true, "Daily Dungeon entries"),
+        new("ascension", 80000001, false, "Ascension Trial entries"),
+    ];
+    /// <summary>A total above this is no count: the record is not read.</summary>
     public const int Limit = 1000;
-    public static bool IsKey(uint resource) => resource is ShugoResource or InvasionResource;
+    /// <summary>The place of a resource's count in Kinds, -1 for any other resource.</summary>
+    public static int IndexOf(uint resource)
+    {
+        for (var i = 0; i < Kinds.Count; i++) if (Kinds[i].Resource == resource) return i;
+        return -1;
+    }
+    public static bool IsKey(uint resource) => IndexOf(resource) >= 0;
+    /// <summary>Every count of a walked snapshot (Read), those without a readable record left out.</summary>
+    public static EntryCounts ReadAll(IReadOnlyList<StatRecord> records)
+    {
+        var counts = EntryCounts.None;
+        for (var i = 0; i < Kinds.Count; i++) if (Read(records, Kinds[i].Resource) is { } count) counts = counts.With(i, count);
+        return counts;
+    }
 
     /// <summary>
     /// The stat snapshot (0B61) walked whole with the live client's record format: a tag, the resource id (u32 LE),
@@ -46,7 +77,7 @@ public static class GameKeys
         return p == payload.Length ? records : null;
     }
 
-    /// <summary>One key count of a walked snapshot (ShugoResource or InvasionResource): null without its record, with
+    /// <summary>One count of a walked snapshot (a resource of Kinds): null without its record, with
     /// records that disagree, with timer bits (never seen on them: where their bytes sit beside the values is not
     /// known) or above Limit.</summary>
     public static KeyCount? Read(IReadOnlyList<StatRecord> records, uint resource)
@@ -73,10 +104,47 @@ public readonly record struct KeyCount(int Base, int Bonus)
 }
 
 /// <summary>
-/// The key counts of one stat frame. A snapshot (0B61) carries every key it holds; a key it holds
-/// no readable record of is null. An update (0C61) carries the one key it changed; the other is null.
+/// The counts known, one place for each of GameKeys.Kinds; an unknown one is null. Immutable, and equal
+/// when every count is.
 /// </summary>
-public sealed record KeysObservation(KeyCount? Shugo, KeyCount? Invasion, CandidateSource Source);
+public sealed class EntryCounts : IEquatable<EntryCounts>
+{
+    private readonly KeyCount?[] counts;
+    private EntryCounts(KeyCount?[] counts) => this.counts = counts;
+    public static readonly EntryCounts None = new(new KeyCount?[GameKeys.Kinds.Count]);
+    public static EntryCounts Of(KeyCount? shugo = null, KeyCount? invasion = null, KeyCount? nightmare = null, KeyCount? ludra = null, KeyCount? daily = null, KeyCount? ascension = null) =>
+        new([nightmare, ludra, shugo, invasion, daily, ascension]);
+    /// <summary>The count at a place of GameKeys.Kinds.</summary>
+    public KeyCount? this[int kind] => counts[kind];
+    public KeyCount? Shugo => counts[GameKeys.IndexOf(GameKeys.ShugoResource)];
+    public KeyCount? Invasion => counts[GameKeys.IndexOf(GameKeys.InvasionResource)];
+    public bool Any => counts.Any(c => c is not null);
+    public EntryCounts With(int kind, KeyCount count)
+    {
+        var next = (KeyCount?[])counts.Clone(); next[kind] = count;
+        return new(next);
+    }
+    /// <summary>These counts with the ones an update knows in their place.</summary>
+    public EntryCounts With(EntryCounts update) => new(counts.Select((count, i) => update.counts[i] ?? count).ToArray());
+    /// <summary>The known counts by the names the backend stores them under.</summary>
+    public Dictionary<string, KeyCount> ByName()
+    {
+        var known = new Dictionary<string, KeyCount>();
+        for (var i = 0; i < counts.Length; i++) if (counts[i] is { } count) known[GameKeys.Kinds[i].Name] = count;
+        return known;
+    }
+    public bool Equals(EntryCounts? other) => other is not null && counts.AsSpan().SequenceEqual(other.counts);
+    public override bool Equals(object? obj) => Equals(obj as EntryCounts);
+    public override int GetHashCode() { var hash = new HashCode(); foreach (var count in counts) hash.Add(count); return hash.ToHashCode(); }
+    /// <summary>"nightmare 8+19, shugo 0+4": the known counts, for the log and the signature of what was sent.</summary>
+    public override string ToString() => string.Join(", ", ByName().Select(c => c.Key + " " + c.Value));
+}
+
+/// <summary>
+/// The counts of one stat frame. A snapshot (0B61) carries every count it holds; one it holds no
+/// readable record of is null. An update (0C61) carries the one count it changed; the others are null.
+/// </summary>
+public sealed record KeysObservation(EntryCounts Counts, CandidateSource Source);
 
 /// <summary>
 /// The own character's current key counts on the card, and which character they belong to. Like an
@@ -89,33 +157,28 @@ public sealed record KeysObservation(KeyCount? Shugo, KeyCount? Invasion, Candid
 public sealed class KeyTracker
 {
     public static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30);
-    public KeyCount? Shugo { get; private set; }
-    public KeyCount? Invasion { get; private set; }
+    public EntryCounts Counts { get; private set; } = EntryCounts.None;
     /// <summary>The character the keys belong to; "" while undecided.</summary>
     public string Owner { get; private set; } = "";
     /// <summary>A snapshot's keys wait for the game to name their character.</summary>
     public bool SnapshotDue { get; private set; }
     public DateTimeOffset PendingSince { get; private set; }
-    public bool Any => Shugo is not null || Invasion is not null;
+    public bool Any => Counts.Any;
     private DateTimeOffset? snapshotAt;
     /// <summary>True when the counts shown changed.</summary>
     public bool Observe(KeysObservation observation, DateTimeOffset now)
     {
-        var before = (Shugo, Invasion);
+        var before = Counts;
         if (observation.Source == CandidateSource.Snapshot)
         {
             // The same snapshot seen on a second capture interface moments later changes nothing.
-            if (snapshotAt is { } last && now - last < TimeSpan.FromSeconds(2) && before == (observation.Shugo, observation.Invasion)) return false;
+            if (snapshotAt is { } last && now - last < TimeSpan.FromSeconds(2) && before.Equals(observation.Counts)) return false;
             snapshotAt = now;
-            Shugo = observation.Shugo; Invasion = observation.Invasion;
+            Counts = observation.Counts;
             Owner = ""; SnapshotDue = true; PendingSince = now;
         }
-        else
-        {
-            if (observation.Shugo is { } shugo) Shugo = shugo;
-            if (observation.Invasion is { } invasion) Invasion = invasion;
-        }
-        return before != (Shugo, Invasion);
+        else Counts = Counts.With(observation.Counts);
+        return !before.Equals(Counts);
     }
     /// <summary>The game named its character, saved as owner: keys without an owner are its own; keys of another
     /// character that no snapshot replaced are dropped. True when the counts shown changed.</summary>
@@ -138,7 +201,7 @@ public sealed class KeyTracker
         if (SnapshotDue || !Any) return false;
         Clear(); return true;
     }
-    public void Clear() { Shugo = Invasion = null; Owner = ""; SnapshotDue = false; snapshotAt = null; }
+    public void Clear() { Counts = EntryCounts.None; Owner = ""; SnapshotDue = false; snapshotAt = null; }
 }
 
 /// <summary>
@@ -154,8 +217,7 @@ public sealed class KeysReporter
     public bool Missing { get; private set; }
     public DateTimeOffset RetryAt { get; private set; } = DateTimeOffset.MinValue;
     public int Failures => failures;
-    public static string Signature(string sessionId, string characterId, KeyCount? shugo, KeyCount? invasion) =>
-        $"{sessionId}|{characterId}|{shugo?.Base}+{shugo?.Bonus}|{invasion?.Base}+{invasion?.Bonus}";
+    public static string Signature(string sessionId, string characterId, EntryCounts counts) => $"{sessionId}|{characterId}|{counts}";
     /// <summary>Whether that set may go now.</summary>
     public bool Due(string signature, DateTimeOffset now) => !Missing && signature != sent && now >= RetryAt;
     /// <summary>Whether that set waits to go (now or after a failure's wait).</summary>

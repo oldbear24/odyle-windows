@@ -2,6 +2,12 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.8.0 · 2026-12-24
+
+### New
+- **All the entries of the game's character selection.** Beside the ring, the card now shows your **Nightmare**, **Ludra**, **Daily Dungeon** and **Ascension Trial** entries next to the Shugo Festival and Invasion keys, each with its own sign and the tickets in blue after the plus. Point at them for their names and which ones all your characters of the server share.
+- The dashboard shows them too, from version 3.14.0 on.
+
 ## 1.7.0 · 2026-12-23
 
 ### New
