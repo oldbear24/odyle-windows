@@ -23,7 +23,7 @@ static class KeysChecks
     {
         Check(!EntryCounts.None.Any, EntryCounts.None.ToString().Length == 0, Main.Any, "nothing known, and something");
         Check(Main.ToString() == "nightmare 8+19, ludra 0+1, shugo 0+4, invasion 1, daily 14+15, ascension 3+25", "in the game's order: " + Main);
-        Check(GameKeys.Kinds.Where(k => k.Server).Select(k => k.Name).SequenceEqual(["shugo", "invasion", "daily"]), GameKeys.Kinds.Select(k => k.Resource).Distinct().Count() == 6, "what belongs to the server");
+        Check(GameKeys.Kinds.Where(k => k.Server).Select(k => k.Name).SequenceEqual(["shugo", "invasion", "daily", "ascension"]), GameKeys.Kinds.Select(k => k.Resource).Distinct().Count() == 6, "what belongs to the server");
         // Equal by their counts, whichever object holds them; a known zero is not an unknown count.
         Check(EntryCounts.Of(new(1, 2)).Equals(EntryCounts.Of(new(1, 2))), EntryCounts.Of(new(1, 2)).GetHashCode() == EntryCounts.Of(new(1, 2)).GetHashCode(), !EntryCounts.Of(new(0, 0)).Equals(EntryCounts.None), EntryCounts.Of(new(0, 0)).Any, "equality");
         var spent = Main.With(EntryCounts.None.With(0, new(7, 19)));
