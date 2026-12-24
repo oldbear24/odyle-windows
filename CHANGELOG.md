@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.8.1 · 2026-12-24
+
+### Fixed
+- Pointing at your entries now says that the **Ascension Trial** is shared by all your characters of the server, like the Daily Dungeon and the keys.
+
 ## 1.8.0 · 2026-12-24
 
 ### New

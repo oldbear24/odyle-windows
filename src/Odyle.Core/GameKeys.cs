@@ -24,7 +24,7 @@ public static class GameKeys
     /// <summary>The counts read, in the order of the game's character selection. On 2026-12-24 all six equalled what
     /// that screen showed for two characters of a server: 8 + 19 and 14 + 8 (Nightmare), 0 + 1 and 1 (Ludra), and the
     /// same on both 0 + 4 (Shugo), 1 (invasion), 14 + 15 (Daily Dungeon) and 3 + 25 (Ascension Trial, 80000001, which
-    /// 1.3.0 read as the Shugo keys). Whether the Ascension Trial's base is the server's is not known.</summary>
+    /// 1.3.0 read as the Shugo keys). Those four belong to the server: a trial done on one character is spent on all.</summary>
     public static readonly IReadOnlyList<EntryKind> Kinds =
     [
         new("nightmare", 4, false, "Nightmare entries"),
@@ -32,7 +32,7 @@ public static class GameKeys
         new("shugo", ShugoResource, true, "Shugo Festival keys"),
         new("invasion", InvasionResource, true, "Dimensional Invasion keys"),
         new("daily", 101, true, "Daily Dungeon entries"),
-        new("ascension", 80000001, false, "Ascension Trial entries"),
+        new("ascension", 80000001, true, "Ascension Trial entries"),
     ];
     /// <summary>A total above this is no count: the record is not read.</summary>
     public const int Limit = 1000;
