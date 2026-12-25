@@ -57,7 +57,7 @@ internal sealed class TrayReminders(Func<Preferences> preferences, Action<Prefer
         foreach (var seat in Reminders.Promoted(before, after, accountId, now))
         {
             if (Settings.QuietAt(now)) { Log.Info($"Skipped the notice of a place on the planned run {seat.Run.Id} in the account's quiet hours."); continue; }
-            notify(T("You have a place in {0}", seat.Run.Dungeon), T("{0} · starts {1:ddd HH:mm}", seat.Room.Name, seat.StartsAt.ToLocalTime().DateTime));
+            notify(T("You have a place in {0}", seat.Run.Dungeon), T("{0} · starts {1}", seat.Room.Name, Times.When(seat.StartsAt, now)));
             Log.Info($"Told of a place on the planned run {seat.Run.Id} ({seat.Run.Dungeon}).");
         }
     }

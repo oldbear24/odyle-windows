@@ -600,21 +600,23 @@ public partial class MainWindow : Window
     private ShownRun shownRun = ShownRun.None;
     private RoomSnapshot[]? runSnapshots;
     private DateTimeOffset runCountedAt;
+    private bool runStarted;
     // The run opened on the card (its id, else null), and the character chosen there while the server does not have it yet.
     private string? openRun;
     private RunPick? runPick;
     private void ForgetRun() { shownRun = ShownRun.None; runSnapshots = null; openRun = null; runPick = null; }
     private void RenderRunChip()
     {
-        var card = Facts(); var before = shownRun.Next; var news = runSnapshots != snapshots;
-        // Compact mode shows no opened run, so there the next one takes its place as usual.
-        shownRun = RunCard.Follow(shownRun, card, compactMode ? null : openRun, news); runSnapshots = snapshots;
-        if (openRun is not null && shownRun.Next?.Run.Id != openRun) openRun = null;
-        if (news || shownRun.Next != before || card.Now - runCountedAt >= TimeSpan.FromSeconds(30) || card.Now < runCountedAt) RenderRun(card);
+        var card = Facts(); var (beforeNext, before) = (shownRun.Next, shownRun.OnCard); var news = runSnapshots != snapshots;
+        shownRun = RunCard.Follow(shownRun, card, openRun, news); runSnapshots = snapshots;
+        if (openRun is not null && shownRun.OnCard?.Run.Id != openRun) openRun = null;
+        var started = shownRun.OnCard is { } shown && shown.StartsAt <= card.ServerNow;
+        if (news || shownRun.OnCard != before || shownRun.Next != beforeNext || started != runStarted || card.Now - runCountedAt >= TimeSpan.FromSeconds(30) || card.Now < runCountedAt) RenderRun(card);
         // Variant C: the RUN tile counts down to it to the second.
         var run = RunCard.Show(shownRun, card.ServerNow, openRun is not null); RunCountdown.Text = run.Countdown;
         RunChipBox.Visibility = run.Any ? Visibility.Visible : Visibility.Collapsed;
         RunHead.Visibility = RunChipLabel.Visibility = run.Line.Length > 0 ? Visibility.Visible : Visibility.Collapsed; RunChipLabel.Text = run.Line; RunChipLabel.ToolTip = run.Line.Length > 0 ? run.Line : null;
+        System.Windows.Automation.AutomationProperties.SetName(RunToggle, run.Line.Length == 0 ? "" : RunPanel.Spoken(run.Line, RunCountsLabel.Text, RunCubesLabel.Text, openRun is not null));
         RunChipNotice.Text = run.Notice; RunChipNotice.Visibility = run.Notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RunGoingButton.Visibility = run.CanAnswer ? Visibility.Visible : Visibility.Collapsed; RunGoingButton.Content = run.Answer; RunGoingButton.ToolTip = run.AnswerHint;
         // Join stands out in mint; once you joined, the button quietens.
@@ -623,22 +625,20 @@ public partial class MainWindow : Window
     // Who goes to it and how many are ready (RunPanel), your cubes for it, and the opened run.
     private void RenderRun(CardFacts card)
     {
-        runCountedAt = card.Now; runPick = RunPanel.Keep(runPick, shownRun.Next, asked: Answering);
-        var next = shownRun.Next is { } picked ? RunPanel.With(picked, runPick, accountId) : null; var snapshot = RunSnapshot(); RenderRunCubes(next, card);
+        runCountedAt = card.Now; runStarted = shownRun.OnCard is { } counted && counted.StartsAt <= card.ServerNow; runPick = RunPanel.Keep(runPick, shownRun.OnCard, asked: Answering);
+        var next = shownRun.OnCard is { } picked ? RunPanel.With(picked, runPick, accountId) : null; var snapshot = RunSnapshot(); RenderRunCubes(next, card);
         var party = next is not null && snapshot is not null ? RunReadiness.Party(snapshot, next.Run, characters, card.ServerNow, clockRules, odylePerCube) : null;
-        RunCountsLabel.Text = party is null ? "" : RunPanel.Counts(party); RunCountsLabel.ToolTip = party is { Rows.Length: > 0 } ? RunPanel.CountsHint(party) : null;
+        RunCountsLabel.Text = party is null ? "" : RunPanel.Counts(party); RunCountsLabel.ToolTip = party is not null && RunPanel.CountsHint(party) is { Length: > 0 } hint ? hint : null;
         RunCountsLabel.Visibility = RunCountsLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Mint once everyone with a place can open a cube, as a room's party line.
-        RunCountsLabel.Foreground = Brush(party is { AllReady: true } ? "Mint" : "Muted");
+        RunCountsLabel.Foreground = Brush(party is not null && RunPanel.AllReady(party) ? "Mint" : "Muted");
         var opened = openRun is not null && next is not null && party is not null;
-        System.Windows.Automation.AutomationProperties.SetName(RunToggle, next is null ? "" : opened ? T("{0} · hide the details", next.Run.Dungeon) : T("{0} · show the details", next.Run.Dungeon));
-        System.Windows.Automation.AutomationProperties.SetHelpText(RunToggle, RunCountsLabel.Text);
         RunDetails.Visibility = opened ? Visibility.Visible : Visibility.Collapsed;
         if (opened) RenderOpenRun(RunPanel.Open(next!, snapshot!, party!, card, named: runCubes is not null));
         else ShowRows(RunPlayers, null);
         RenderRunBusy();
     }
-    private RoomSnapshot? RunSnapshot() => shownRun.Next is { } run ? Array.Find(snapshots, s => s.Room.Id == run.Room.Id) : null;
+    private RoomSnapshot? RunSnapshot() => shownRun.OnCard is { } run ? Array.Find(snapshots, s => s.Room.Id == run.Room.Id) : null;
     private void RenderOpenRun(RunOpened run)
     {
         static void Line(TextBlock line, string text) { line.Text = text; line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
@@ -650,6 +650,7 @@ public partial class MainWindow : Window
         // An open list keeps its characters until it closes: a refresh never moves the choice under the pointer.
         if (run.Choice is { } choice && !RunBringInput.IsDropDownOpen)
         {
+            RunBringInput.ToolTip = choice.Hint;
             renderingRunChoice = true;
             try
             {
@@ -663,17 +664,17 @@ public partial class MainWindow : Window
     }
     private void RunToggle_Click(object sender, RoutedEventArgs e)
     {
-        openRun = openRun is null ? shownRun.Next?.Run.Id : null; runCountedAt = default; RenderRunChip();
+        openRun = openRun is null ? shownRun.OnCard?.Run.Id : null; runCountedAt = default; RenderRunChip();
     }
-    private void RunRoom_Click(object sender, RoutedEventArgs e) { if (shownRun.Next is { } run) OpenDashboard("/room/" + Uri.EscapeDataString(run.Room.Id)); }
+    private void RunRoom_Click(object sender, RoutedEventArgs e) { if (shownRun.OnCard is { } run) OpenDashboard("/room/" + Uri.EscapeDataString(run.Room.Id)); }
     // The character you bring. For a run you joined the server is told at once; else the choice waits for Join.
     private bool renderingRunChoice;
     private async void RunBring_SelectionChanged(object sender, SelectionChangedEventArgs e) => await Guarded("Choosing the character for a planned run", async () =>
     {
-        if (renderingRunChoice || shownRun.Next is not { } run || RunBringInput.SelectedValue is not string character) return;
+        if (renderingRunChoice || shownRun.OnCard is not { } run || RunBringInput.SelectedValue is not string character) return;
         runPick = new(run.Run.Id, character);
         if (!run.Joined) { runCountedAt = default; RenderRunChip(); }
-        else await AnswerRunAsync(current => current.GoingAsync(run.Room.Id, run.Run.Id, true, character), $"Brings {(character.Length > 0 ? character : "the best character")} to the planned run {run.Run.Id}.");
+        else await AnswerRunAsync(RunBringInput, current => current.GoingAsync(run.Room.Id, run.Run.Id, true, character), $"Brings {(character.Length > 0 ? character : "the best character")} to the planned run {run.Run.Id}.");
     });
     // What came while the list was open shows once it closes, after the choice made in it.
     private void RunBring_DropDownClosed(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => GuardedTick("The run's characters", () => { runCountedAt = default; RenderRunChip(); }));
@@ -684,37 +685,38 @@ public partial class MainWindow : Window
         RunBringInput.IsDropDownOpen = true; e.Handled = true;
     }
     private void RunBring_PreviewMouseWheel(object sender, MouseWheelEventArgs e) { if (!RunBringInput.IsDropDownOpen) e.Handled = true; }
-    // Your cubes for that run while its dungeon has a cost of its own, else null (RunCard.Cubes), for its line and compact mode.
-    private RunCubes? runCubes;
+    // Your cubes for that run while its dungeon has a cost of its own, else null (RunCard.Cubes), for its line; and for the
+    // next run, which is another one while an opened run holds its place, for compact mode.
+    private RunCubes? runCubes, nextRunCubes;
     private void RenderRunCubes(NextRun? next, CardFacts card)
     {
-        runCubes = RunCard.Cubes(next, card);
+        runCubes = RunCard.Cubes(next, card); nextRunCubes = shownRun.Next?.Run.Id == next?.Run.Id ? runCubes : RunCard.Cubes(shownRun.Next, card);
         RunCubesLabel.Text = runCubes is { } shown ? RunChip.CubesLine(shown, card.Character?.Id) : "";
-        RunCubesLabel.ToolTip = runCubes is { } explained ? RunChip.CubesHint(shownRun.Next!, explained) : null;
+        RunCubesLabel.ToolTip = runCubes is { } explained ? RunChip.CubesHint(shownRun.OnCard!, explained) : null;
         RunCubesLabel.Visibility = runCubes is null ? Visibility.Collapsed : Visibility.Visible;
         CubeWord.Text = RunCard.CubeWord(heroValue, named: runCubes is not null, card);
     }
     // Joining names the character chosen for the run, if any.
     private async void RunGoing_Click(object sender, RoutedEventArgs e) => await Guarded("Going to a planned run", async () =>
     {
-        if (shownRun.Next is not { } run) return;
+        if (shownRun.OnCard is not { } run) return;
         var character = !run.Joined && RunSnapshot() is { } snapshot ? RunPanel.Brings(RunPanel.With(run, runPick, accountId), snapshot, Facts()) : "";
-        await AnswerRunAsync(current => current.GoingAsync(run.Room.Id, run.Run.Id, !run.Joined, character), $"{(run.Joined ? "Left" : "Joined")} the planned run {run.Run.Id}.");
+        await AnswerRunAsync(RunGoingButton, current => current.GoingAsync(run.Room.Id, run.Run.Id, !run.Joined, character), $"{(run.Joined ? "Left" : "Joined")} the planned run {run.Run.Id}.");
     });
     private async void RunCant_Click(object sender, RoutedEventArgs e) => await Guarded("Not coming to a planned run", async () =>
     {
-        if (shownRun.Next is not { } run) return;
-        await AnswerRunAsync(current => current.CantAsync(run.Room.Id, run.Run.Id, !run.Cant), $"{(run.Cant ? "Took back that the account cannot come to" : "Cannot come to")} the planned run {run.Run.Id}.");
+        if (shownRun.OnCard is not { } run) return;
+        await AnswerRunAsync(RunCantButton, current => current.CantAsync(run.Room.Id, run.Run.Id, !run.Cant), $"{(run.Cant ? "Took back that the account cannot come to" : "Cannot come to")} the planned run {run.Run.Id}.");
     });
     // One answer at a time, on the connection it was given on. One that ends, well or not, after a disconnect or another
     // account took over is no longer this card's: it shows nothing and changes nothing.
     private PartyApi? answering;
     private bool Answering => answering is not null && answering == api;
-    private async Task AnswerRunAsync(Func<PartyApi, Task> answer, string done)
+    private async Task AnswerRunAsync(UIElement from, Func<PartyApi, Task> answer, string done)
     {
         if (api is not { } current || answering == current) return;
-        // The keyboard is where the answer was given again once it ended: a disabled control gives it away.
-        var focused = Keyboard.FocusedElement as UIElement; answering = current; RenderRunBusy();
+        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away.
+        var focused = from.IsKeyboardFocusWithin; answering = current; RenderRunBusy();
         try
         {
             await answer(current); Log.Info(done);
@@ -729,7 +731,7 @@ public partial class MainWindow : Window
         {
             if (answering == current) answering = null;
             runCountedAt = default; RenderRunChip();
-            if (focused is { IsVisible: true, IsEnabled: true } && Keyboard.FocusedElement is null or Window) focused?.Focus();
+            if (focused && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not Window)) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
         }
     }
     private void RenderRunBusy() => RunGoingButton.IsEnabled = RunBringInput.IsEnabled = RunCantButton.IsEnabled = !Answering;
@@ -1146,7 +1148,7 @@ public partial class MainWindow : Window
         // Notification settings saved on the dashboard apply at once.
         if (news.Notifications is { } saved) { reminders.Settings = saved; CheckReminders(); }
         // Cap alerts of the account's characters (the server checked the quiet hours).
-        if (reminders.Settings.RunsInTray) foreach (var invite in news.Invites) { var (title, text) = invite.Notice(); Notify(title, text); Log.Info(invite.Now ? $"Called to run {invite.RunId}." : $"Invited to run {invite.RunId}."); }
+        if (reminders.Settings.RunsInTray) foreach (var invite in news.Invites) { var (title, text) = invite.Notice(DateTimeOffset.UtcNow + serverOffset); Notify(title, text); Log.Info(invite.Now ? $"Called to run {invite.RunId}." : $"Invited to run {invite.RunId}."); }
         if (reminders.Settings.ReadyInTray) foreach (var party in news.PartyReady) { var (title, text) = party.Notice(); Notify(title, text); Log.Info($"Told that the party of run {party.RunId} is ready."); }
         if (reminders.Settings.MembershipInTray) foreach (var alert in news.MembershipAlerts) { var (title, text) = alert.Notice(DateTimeOffset.Now); Notify(title, text); Log.Info($"Told that the membership ends {alert.Until}: {alert.State}."); }
         if (reminders.Settings.CapInTray) foreach (var alert in news.CapAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told of the natural pool of {alert.CharacterId}: {alert.State}."); }
@@ -1504,7 +1506,7 @@ public partial class MainWindow : Window
     private void RenderCompact()
     {
         if (!compactMode) return;
-        var shown = CompactCard.Show(Facts(), new(heroTitle, heroValue, StateText.Text, valueLive, CardClock(), shownRun.Next, runCubes),
+        var shown = CompactCard.Show(Facts(), new(heroTitle, heroValue, StateText.Text, valueLive, CardClock(), shownRun.Next, nextRunCubes),
             new(link.RetryAt, link.RetryProblem == "busy", ReadHere: capture is not null && attribution.Latest is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect));
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
@@ -1521,7 +1523,7 @@ public partial class MainWindow : Window
         }
         Count(CompactRefill, shown.Tick, CapBrush(shown.Level, "Mint")); CompactRefill.Visibility = shown.Tick is null ? Visibility.Collapsed : Visibility.Visible;
         Count(CompactRun, shown.Run, Brush("Amber")); CompactClock.Visibility = shown.Run is null ? Visibility.Collapsed : Visibility.Visible;
-        CompactRun.ToolTip = RunCubesLabel.ToolTip;
+        CompactRun.ToolTip = nextRunCubes is { } cubes && shownRun.Next is { } next ? RunChip.CubesHint(next, cubes) : null;
         // The chips of your party and force follow your row; what each is stays in its tooltip.
         var (party, force) = (shown.OwnParty, shown.OwnForce);
         CompactOwnForce.ToolTip = force is null ? null : GameBands.Label(force); CompactOwnParty.ToolTip = party is null ? null : GameBands.Label(party);
@@ -1566,12 +1568,27 @@ public partial class MainWindow : Window
     // Growing (the checklist opened, a longer party list) must not push the window off its screen.
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!IsVisible || PresentationSource.FromVisual(this) is not { CompositionTarget: { } target }) return;
+        if (IsVisible) KeepOnScreen();
+    }
+    // Pushed from the player's place, it goes back there once it fits again (RestingPlace).
+    private readonly RestingPlace resting = new();
+    private bool placing;
+    private void KeepOnScreen()
+    {
+        if (PresentationSource.FromVisual(this) is not { CompositionTarget: { } target }) return;
         var area = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
         var corner = target.TransformFromDevice.Transform(new Point(area.Left, area.Top)); var far = target.TransformFromDevice.Transform(new Point(area.Right, area.Bottom));
-        var (left, top) = Placement.Clamp(Left, Top, ActualWidth, ActualHeight, new ScreenArea(corner.X, corner.Y, far.X, far.Y));
-        if (left != Left) Left = left;
-        if (top != Top) Top = top;
+        Place(ActualWidth, ActualHeight, new ScreenArea(corner.X, corner.Y, far.X, far.Y));
+    }
+    private void Place(double width, double height, ScreenArea area)
+    {
+        var (left, top) = resting.Fit(Left, Top, width, height, area); placing = true;
+        try
+        {
+            if (left != Left) Left = left;
+            if (top != Top) Top = top;
+        }
+        finally { placing = false; }
     }
     // The window sizes itself to its content. Now and then it came up with a dark strip on the right
     // and its bottom cut off: a frame drawn before its size settled, or a size that missed a change of
@@ -1595,6 +1612,8 @@ public partial class MainWindow : Window
             Log.Warn($"The window showed {shown.X:0}×{shown.Y:0} for content of {wanted.Width:0}×{wanted.Height:0}; fitting it again.");
             SizeToContent = SizeToContent.Manual; SizeToContent = SizeToContent.WidthAndHeight;
         }
+        // What pushed it may have gone while it was hidden.
+        if (resting.Pushed) KeepOnScreen();
         NativeWindows.Repaint(source.Handle);
     }
     // The window opens where it was last, while that is still on a connected screen;
@@ -1608,11 +1627,19 @@ public partial class MainWindow : Window
         if (!Placement.OnScreen(left, top, areas)) return;
         WindowStartupLocation = WindowStartupLocation.Manual; Left = left; Top = top;
     }
-    private void Window_LocationChanged(object? sender, EventArgs e) { if (IsVisible) { positionTimer.Stop(); positionTimer.Start(); } }
-    private void SavePosition()
+    // Only the player's moves count: where the card was pushed to stay on its screen is never remembered.
+    private void Window_LocationChanged(object? sender, EventArgs e)
     {
-        if (!IsVisible || WindowState != WindowState.Normal || double.IsNaN(Left) || double.IsNaN(Top) || preferences is { Left: var l, Top: var t } && l == Left && t == Top) return;
-        PreferencesStore.Save(preferences = preferences with { Left = Left, Top = Top });
+        if (placing) return;
+        resting.Moved();
+        if (IsVisible) { positionTimer.Stop(); positionTimer.Start(); }
+    }
+    private void SavePosition() { if (IsVisible && WindowState == WindowState.Normal) RememberPosition(); }
+    private void RememberPosition()
+    {
+        var (left, top) = resting.Kept(Left, Top);
+        if (double.IsNaN(left) || double.IsNaN(top) || preferences is { Left: var l, Top: var t } && l == left && t == top) return;
+        PreferencesStore.Save(preferences = preferences with { Left = left, Top = top });
     }
     // Settings → Start with Windows writes or removes the Run entry ("<Odyle.exe>" --tray). Either
     // choice also answers the one-time offer below.

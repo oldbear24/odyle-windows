@@ -126,6 +126,7 @@ static partial class ReaderChecks
         Add("run-open", RunOpenScenario);
         Add("run-answers", RunAnswersScenario);
         Add("run-answer-gone", RunAnswerGoneScenario);
+        Add("run-focus", RunFocusScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);

@@ -64,6 +64,8 @@ static partial class ReaderChecks
                 Show("run-8-open-cannot-come", RunRoom(soon, ["l", "k", "b"], [], cant: ["u"], dungeon: "Draupnir Cave"), open: true);
                 Show("run-9-open-long-names", RunRoom(soon, ["u", "l", "k", "n", "t", "b", "e", "x"], [], picks: new() { ["u"] = "c3" }, dungeon: "The Forgotten Library of the Abyss (Hard)"), open: true);
                 Show("run-10-closed-nobody", RunRoom(soon, [], []));
+                Show("run-12-started-closed", RunRoom(DateTimeOffset.UtcNow.AddMinutes(-5.5), ["u", "l", "k", "n", "t", "b"], ["b"]));
+                Show("run-13-started-open", RunRoom(DateTimeOffset.UtcNow.AddMinutes(-5.5), ["u", "l", "k", "n", "t", "b"], ["b"], picks: new() { ["u"] = "c2" }), open: true);
                 Show("run-3-closed-short", RunRoom(soon, ["u", "l", "k", "n", "t", "b"], ["b"])); Call(window, "SetCompact", true, false); Call(window, "RenderHero"); Snapshot(window, Path.Combine(directory, $"{language}-run-11-compact.png"), (int)CompactStrip.Width);
             }
             finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; await Retire(window); }

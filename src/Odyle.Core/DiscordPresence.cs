@@ -55,8 +55,7 @@ public static partial class DiscordPresence
         string state;
         if (run is { Going: true } && run.StartsAt - now <= RunAhead)
         {
-            var left = run.StartsAt - now;
-            state = $"{run.Run.Dungeon} · {(left <= TimeSpan.FromMinutes(1) ? Localizer.T("starting now") : Localizer.T("in {0}", Checklist.Remaining(left)))}";
+            state = $"{run.Run.Dungeon} · {RunChip.StartsIn(run.StartsAt - now)}";
         }
         else
         {
