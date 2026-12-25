@@ -158,6 +158,7 @@ static partial class ReaderChecks
         Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
         Add("strip-options", StripOptionsScenario);
+        Add("position-lock", PositionLockScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
         Add("server-version", ServerVersionScenario);

@@ -14,11 +14,11 @@ namespace Odyle.Reader;
 // runs on the window's thread.
 internal sealed class Tray : IDisposable
 {
-    // What the menu's items do (the window's); Tasks, Pin and Compact get the item's new check state.
-    internal sealed record Actions(Action Open, Action Reader, Action<bool> Tasks, Action Opening, Action<bool> Pin, Action<bool> Compact, Action Settings, Func<Task> Quit);
+    // What the menu's items do (the window's); Tasks, Pin, Lock and Compact get the item's new check state.
+    internal sealed record Actions(Action Open, Action Reader, Action<bool> Tasks, Action Opening, Action<bool> Pin, Action<bool> Lock, Action<bool> Compact, Action Settings, Func<Task> Quit);
     private readonly Forms.NotifyIcon icon;
     internal readonly Forms.ToolStripMenuItem Status = new("") { Enabled = false }, Reader = new(""), Tasks = new(T("Show tasks")) { CheckOnClick = true }, Characters = new(T("Characters"));
-    internal readonly Forms.ToolStripMenuItem Pin = new(T("Stay on top")) { CheckOnClick = true }, Compact = new(T("Compact mode")) { CheckOnClick = true };
+    internal readonly Forms.ToolStripMenuItem Pin = new(T("Stay on top")) { CheckOnClick = true }, Lock = new(T("Lock the position")) { CheckOnClick = true }, Compact = new(T("Compact mode")) { CheckOnClick = true };
     // The last notification, kept for the checks (the tray icon is off there).
     internal (string Title, string Text)? LastNotice;
     internal bool LastSound;
@@ -37,6 +37,7 @@ internal sealed class Tray : IDisposable
         Tasks.Click += (_, _) => dispatcher.Invoke(() => on.Tasks(Tasks.Checked)); menu.Items.Add(Tasks);
         menu.Items.Add(Characters); menu.Opening += (_, _) => dispatcher.Invoke(on.Opening);
         Pin.Click += (_, _) => dispatcher.Invoke(() => on.Pin(Pin.Checked)); menu.Items.Add(Pin);
+        Lock.Click += (_, _) => dispatcher.Invoke(() => on.Lock(Lock.Checked)); menu.Items.Add(Lock);
         Compact.Click += (_, _) => dispatcher.Invoke(() => on.Compact(Compact.Checked)); menu.Items.Add(Compact);
         menu.Items.Add(T("Settings"), null, (_, _) => dispatcher.Invoke(on.Settings));
         menu.Items.Add(T("Quit"), null, async (_, _) => await dispatcher.InvokeAsync(on.Quit).Task.Unwrap()); icon.ContextMenuStrip = menu;

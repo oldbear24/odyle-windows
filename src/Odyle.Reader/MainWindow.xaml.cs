@@ -135,7 +135,7 @@ public partial class MainWindow : Window
         updates = new(() => api, () => quitting, () => busy, card => { RenderUpdate(); if (card) RenderHero(); }, NotifyReady, Status, () => QuitAsync(restart: true));
         InitializeComponent(); Translation.Apply(this); gameInFront = GameWindowInFront; cardInFront = () => NativeWindows.InFront(new WindowInteropHelper(this).Handle);
         tray = new(enableTray, Dispatcher, Brush, new(Open: ShowWindow, Reader: () => Reader_Click(this, new RoutedEventArgs()), Tasks: shown => { SetTasksShown(shown, persist: true); if (shown) ShowWindow(); },
-            Opening: TrayMenuOpening, Pin: on => SetStayOnTop(on, persist: true), Compact: on => { SetCompact(on, persist: true); ShowWindow(); }, Settings: () => { ShowWindow(); OpenSettings(); },
+            Opening: TrayMenuOpening, Pin: on => SetStayOnTop(on, persist: true), Lock: on => SetLocked(on, persist: true), Compact: on => { SetCompact(on, persist: true); ShowWindow(); }, Settings: () => { ShowWindow(); OpenSettings(); },
             Quit: () => Guarded("Quit from the tray", QuitAskedAsync)));
         settings.PasteButton.Click += PasteConnect_Click; settings.JoinButton.Click += Pair_Click; settings.RetryButton.Click += Retry_Click;
         settings.DashboardButton.Click += (_, _) => OpenDashboard(""); settings.ManageButton.Click += (_, _) => OpenDashboard("/"); settings.LogoutButton.Click += Logout_Click;
@@ -150,6 +150,7 @@ public partial class MainWindow : Window
         settings.ConfirmQuitToggle.Click += (_, _) => PreferencesStore.Save(preferences = preferences with { ConfirmQuit = settings.ConfirmQuitToggle.IsChecked == true });
         settings.FadeInGameToggle.Click += (_, _) => SetFadeInGame(settings.FadeInGameToggle.IsChecked == true, persist: true);
         settings.FollowGameToggle.Click += (_, _) => PreferencesStore.Save(preferences = preferences with { FollowGame = settings.FollowGameToggle.IsChecked == true });
+        settings.LockToggle.Click += (_, _) => SetLocked(settings.LockToggle.IsChecked == true, persist: true);
         settings.DiscordToggle.Click += (_, _) => SetDiscordStatus(settings.DiscordToggle.IsChecked == true, persist: true); discord.Changed += () => Dispatcher.BeginInvoke(RenderDiscordNote);
         gameFocusTimer.Tick += (_, _) => RenderFade(); MouseEnter += (_, _) => RenderFade(); MouseLeave += (_, _) => RenderFade();
         settings.NotificationsButton.Click += (_, _) => OpenDashboard("/account");
@@ -199,6 +200,7 @@ public partial class MainWindow : Window
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
         preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
         settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); RestorePosition();
+        SetLocked(preferences.LockPosition, persist: false);
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
         // Odyle before (it is paired) hears of this one.
@@ -234,11 +236,12 @@ public partial class MainWindow : Window
     private readonly NativeWindows.Layering layering = new();
     private readonly NativeWindows.Backdrop backdrop = new();
     private readonly DispatcherTimer acrylicSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    // The frameless card is moved by its header, and in compact mode by any of it.
+    // The frameless card is moved by its header, and in compact mode by any of it, unless its position is locked.
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => Drag(e);
+    internal bool Drags(MouseButton button, MouseButtonState state) => !preferences.LockPosition && button == MouseButton.Left && state == MouseButtonState.Pressed;
     private void Drag(MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed) return;
+        if (!Drags(e.ChangedButton, e.ButtonState)) return;
         try { DragMove(); } catch (InvalidOperationException) { }
     }
     // ✕ closes to the tray like the old title bar's close button (Window_Closing hides the window).
@@ -1455,6 +1458,14 @@ public partial class MainWindow : Window
         if (persist) PreferencesStore.Save(preferences = preferences with { StayOnTop = on });
     }
     private void Pin_Click(object sender, RoutedEventArgs e) => SetStayOnTop(!Topmost, persist: true);
+    // Locked, the card and the strip stay where they are when something drags them (Drag); what makes the window larger still
+    // moves it so that it stays on its screen. The tray menu and Settings unlock it, and pointing at what one would drag says so.
+    private void SetLocked(bool on, bool persist)
+    {
+        preferences = preferences with { LockPosition = on }; if (persist) { PreferencesStore.Save(preferences); Log.Info(on ? "The position is locked." : "The position is unlocked."); }
+        tray.Lock.Checked = on; settings.LockToggle.IsChecked = on; Header.ToolTip = on ? LockedHint : null; RenderCompact();
+    }
+    private static string LockedHint => T("Locked in its place · unlock it in the tray menu or in Settings");
     // What compact mode shows (StripOptions), as Settings chooses it.
     private StripOptions Strip => preferences.Strip ?? StripOptions.Default;
     private bool renderingStrip;
@@ -1579,7 +1590,7 @@ public partial class MainWindow : Window
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
-        CompactName.Text = shown.Name; CompactPanel.ToolTip = shown.Hint;
+        CompactName.Text = shown.Name; CompactPanel.ToolTip = preferences.LockPosition ? shown.Hint + "\n" + LockedHint : shown.Hint;
         CompactCubes.Text = shown.Cubes; CompactCubes.Visibility = shown.Cubes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactState.Text = shown.State; CompactState.Visibility = shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactWords.Visibility = Strip.Cubes || shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

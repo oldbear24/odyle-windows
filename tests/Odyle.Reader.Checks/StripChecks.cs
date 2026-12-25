@@ -6,7 +6,7 @@ using System.Windows.Threading;
 using Odyle.Core;
 using Odyle.Reader;
 
-// Compact mode's options in the window (#127). What is listed and what a note says are the Core
+// Compact mode's options and the locked position in the window (#127). What is listed and what a note says are the Core
 // checks' (StripChecks).
 static partial class ReaderChecks
 {
@@ -69,4 +69,15 @@ static partial class ReaderChecks
         }
         finally { ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; window.Link.Api = null; }
     }
+    static void PositionLockScenario(MainWindow window)
+    {
+        var settings = Settings(window); var toggle = (CheckBox)settings.FindName("LockToggle"); var tray = TrayItem(window, "Lock"); bool Ticked() => (bool)tray.GetType().GetProperty("Checked")!.GetValue(tray)!;
+        Check(toggle.IsChecked == false && !Ticked() && window.Drags(MouseButton.Left, MouseButtonState.Pressed) && Control<DockPanel>(window, "Header").ToolTip is null, "nothing is locked at first");
+        Click(toggle); Check(Ticked() && !window.Drags(MouseButton.Left, MouseButtonState.Pressed) && PreferencesStore.Load().LockPosition && Control<DockPanel>(window, "Header").ToolTip as string == "Locked in its place · unlock it in the tray menu or in Settings", "locked in Settings, and the header says where to unlock it");
+        Call(window, "SetCompact", true, false); Check(((string)Control<Border>(window, "CompactPanel").ToolTip).EndsWith("\nLocked in its place · unlock it in the tray menu or in Settings", StringComparison.Ordinal), "so does the strip"); Call(window, "SetCompact", false, false);
+        // What makes the card larger still keeps it on its screen.
+        new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle(); window.Left = 100; window.Top = 700; Call(window, "Place", 300.0, 400.0, new ScreenArea(0, 0, 1900, 1000)); Check(window.Top == 600, "a locked card still stays on its screen: " + window.Top);
+        tray.GetType().GetMethod("PerformClick")!.Invoke(tray, null); Check(window.Drags(MouseButton.Left, MouseButtonState.Pressed) && toggle.IsChecked == false && !PreferencesStore.Load().LockPosition && Control<DockPanel>(window, "Header").ToolTip is null, "the tray menu unlocks it");
+    }
+
 }

@@ -79,6 +79,7 @@
     <Border Style="{StaticResource SettingsTile}">
      <StackPanel>
       <CheckBox x:Name="StayOnTopToggle" Content="Stay on top of other windows" ToolTip="Keeps the card above the game in windowed or borderless mode"/>
+      <CheckBox x:Name="LockToggle" Content="Lock the position" Margin="0,10,0,0" ToolTip="The card and compact mode cannot be dragged by accident; the tray menu unlocks them too"/>
       <CheckBox x:Name="TasksToggle" Content="Show daily &amp; weekly tasks beside the card" Margin="0,10,0,0" ToolTip="Your checklist from the dashboard; tick tasks off here"/>
       <CheckBox x:Name="AutostartToggle" Content="Start with Windows" Margin="0,10,0,0" ToolTip="Starts Odyle in the tray when you sign in to Windows"/>
       <CheckBox x:Name="ConfirmQuitToggle" Content="Ask before quitting while a character is read" Margin="0,10,0,0" ToolTip="Quitting stops the reader, and your party sees the character offline"/>

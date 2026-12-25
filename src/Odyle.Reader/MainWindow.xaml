@@ -81,7 +81,7 @@
 
    <!-- The controls, faint until the pointer is on the card: pin above other windows, the checklist, compact mode,
         settings and close to the tray. Drag the window here. -->
-   <DockPanel Margin="14,10,10,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+   <DockPanel x:Name="Header" Margin="14,10,10,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
     <DockPanel.Style><Style TargetType="DockPanel"><Setter Property="Opacity" Value="0.35"/><Style.Triggers>
      <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
