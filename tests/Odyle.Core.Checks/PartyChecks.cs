@@ -46,11 +46,11 @@ static class PartyChecks
         var mine = new PlannedRun("r1", "Fire Temple", "2026-10-15 13:30:00.000Z", "", "u", ["u", "l"]);
         var other = new PlannedRun("r2", "Ice Cave", "2026-10-15 12:30:00.000Z", "", "l", ["l"]);
         var next = RunChip.Pick([WithRuns(other, mine)], "u", now)!;
-        Check(next is { Going: true, Attendees: 2, Run.Id: "r1" }, RunChip.Line(next, now) == "Fire Temple · in 1h 30m · 2 going · Evening", "a run you go to comes first, with a countdown");
+        Check(next is { Going: true, Attendees: 2, Run.Id: "r1" }, RunChip.Line(next, now) == "Fire Temple · in 1h 30m · Evening", "a run you go to comes first, with a countdown");
         var crowded = mine with { Attendees = ["u", "l", "k"], Waiting = ["k"] };
         Check(RunChip.Pick([WithRuns(crowded)], "u", now) is { Going: true, Attendees: 2 }, RunChip.Pick([WithRuns(crowded with { Waiting = null })], "u", now) is { Attendees: 3 }, "players waiting for a place are not counted as going");
         Check(RunChip.Pick([WithRuns(other)], "u", now) is { Going: false, Run.Id: "r2" }, RunChip.Pick([WithRuns(other)], "", now) is null, "else the soonest run of your rooms");
-        Check(RunChip.Line(next, now.AddMinutes(89.5)) == "Fire Temple · starting now · 2 going · Evening", RunChip.Pick([WithRuns(mine)], "u", now.AddMinutes(106)) is null, "starting now, gone 15 minutes after the start");
+        Check(RunChip.Line(next, now.AddMinutes(89.5)) == "Fire Temple · starting now · Evening", RunChip.Pick([WithRuns(mine)], "u", now.AddMinutes(106)) is null, "starting now, gone 15 minutes after the start");
         Check(RunChip.Pick([WithRuns(mine with { StartsAt = "2026-10-16 13:00:00.000Z" })], "u", now) is null, "only the next 24 hours");
         // Waiting for a place on a full run is neither going nor not signed up (#119): you stay in attendees, and runs with a place for you come first.
         var reserve = mine with { Id = "r3", StartsAt = "2026-10-15 12:40:00.000Z", Attendees = ["l", "k", "u"], Waiting = ["u"] };
@@ -83,7 +83,9 @@ static class PartyChecks
         try
         {
             Localizer.Use("cs");
-            Check(RunChip.Line(next, now) == "Fire Temple · za 1 h 30 min · jde 2 · Evening", RunChip.PartyLine(mates, "u") == "Parta · 1 kostka · nejnižší Kaelen · 1 není živě", "the run and party lines in Czech");
+            Check(RunChip.Line(next, now) == "Fire Temple · za 1 h 30 min · Evening", RunChip.PartyLine(mates, "u") == "Parta · 1 kostka · nejnižší Kaelen · 1 není živě", "the run and party lines in Czech");
+            string Away(int n) => RunChip.PartyLine(mates with { Uncounted = Enumerable.Range(0, n).Select(i => "p" + i).ToArray() }, "u").Split(" · ")[^1];
+            Check(new[] { 1, 2, 4, 5, 12, 22 }.Select(Away).SequenceEqual(["1 není živě", "2 nejsou živě", "4 nejsou živě", "5 není živě", "12 není živě", "22 není živě"]), "how many are not live in Czech: " + Away(4));
         }
         finally { Localizer.Use("en"); }
         // Class and level as the dashboard keeps them from PLAYNC (#25); older backends send neither.

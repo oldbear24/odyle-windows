@@ -161,12 +161,12 @@ static partial class ReaderChecks
         var room = new Room("r1", "Evening", 40, "reporter", true); var start = DateTimeOffset.UtcNow.AddMinutes(50);
         RoomSnapshot Of(string role, string[] attendees, string[]? waiting) => new(room with { Role = role }, [], DateTime.UtcNow.ToString("O"), [new PlannedRun("run9", "Fire Temple", Stamp(start), "", "k", attendees, waiting)]);
         void Fetch(RoomSnapshot snapshot) => Call(window, "ApplySnapshots", new object[] { new[] { new FetchedSnapshot("r1", snapshot, DateTimeOffset.UtcNow) } });
-        var button = Control<Button>(window, "RunGoingButton"); var label = Control<TextBlock>(window, "RunChipLabel");
+        var button = Control<Button>(window, "RunGoingButton"); var label = Control<TextBlock>(window, "RunChipLabel"); var counts = Control<TextBlock>(window, "RunCountsLabel");
         var server = new FakeServer(); window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); Field("accountId").SetValue(window, "u"); Field("rooms").SetValue(window, new[] { room });
         Fetch(Of("reporter", ["k", "l"], []));
-        Check((string)button.Content == "Join" && label.Text.Contains(" · 2 going · "), "not signed up: Join");
+        Check((string)button.Content == "Join" && counts.Text.StartsWith("2 going", StringComparison.Ordinal), "not signed up: Join");
         Fetch(Of("reporter", ["k", "l", "u"], ["u"]));
-        Check((string)button.Content == "Waitlisted" && (string)button.ToolTip == "The run is full and you are waiting for a place · click to leave the waitlist" && label.Text.Contains(" · 2 going · "), "the first reserve waits, and is not said to go: " + button.Content + " / " + button.ToolTip);
+        Check((string)button.Content == "Waitlisted" && (string)button.ToolTip == "The run is full and you are waiting for a place · click to leave the waitlist" && counts.Text.StartsWith("2 going", StringComparison.Ordinal), "the first reserve waits, and is not said to go: " + button.Content + " / " + button.ToolTip);
         ClearNotice(window); window.Reminders.Settings = NotificationSettings.Default with { LeadMinutes = [60] }; Call(window, "CheckReminders");
         Check(LastNotice(window) is { Text: var reminder } && reminder.EndsWith("\nThe run is full; you are waiting for a place.", StringComparison.Ordinal), "the reminder says you only wait for a place: " + LastNotice(window));
         window.Reminders.Settings = NotificationSettings.Default;
@@ -274,7 +274,7 @@ static partial class ReaderChecks
         Field("snapshots").SetValue(window, new[] { Room(planned) }); Call(window, "RenderParty");
         var partyRooms = (PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource;
         Check(partyRooms is [{ Summary: "Party · 2 cubes · lowest Kaelen · 1 not live", Mates.Length: 1 }], "a room's party line counts your character with your mates': " + partyRooms.FirstOrDefault()?.Summary);
-        Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Visible && System.Text.RegularExpressions.Regex.IsMatch(Control<TextBlock>(window, "RunChipLabel").Text, @"^Fire Temple · in (49|50)m · 2 going · Evening$") && (string)Control<Button>(window, "RunGoingButton").Content == "Going ✓", "the next run you go to, with its countdown: " + Control<TextBlock>(window, "RunChipLabel").Text);
+        Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Visible && System.Text.RegularExpressions.Regex.IsMatch(Control<TextBlock>(window, "RunChipLabel").Text, @"^Fire Temple · in (49|50)m · Evening$") && Control<TextBlock>(window, "RunCountsLabel").Text == "2 going · 2 ready" && (string)Control<Button>(window, "RunGoingButton").Content == "Going ✓", "the next run you go to, with its countdown: " + Control<TextBlock>(window, "RunChipLabel").Text);
         Call(window, "RunGoing_Click", Control<Button>(window, "RunGoingButton"), new RoutedEventArgs()); await Task.Delay(300);
         Check(planServer.LastPlan.Contains("\"roomId\":\"r1\"") && planServer.LastPlan.Contains("\"id\":\"run9\"") && planServer.LastPlan.Contains("\"going\":false"), "Going ✓ leaves the run: " + planServer.LastPlan);
         // The refresh after the click found no rooms on this server, which cancels nothing; the run is shown again first.

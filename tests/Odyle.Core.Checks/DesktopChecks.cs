@@ -26,6 +26,26 @@ static class DesktopChecks
         Check(Placement.OnScreen(100, 100, screens), Placement.OnScreen(2000, 700, screens), Placement.OnScreen(-30, 0, screens), "a position whose caption is on a screen is restored");
         Check(!Placement.OnScreen(2000, 900, screens), !Placement.OnScreen(5000, 100, screens), !Placement.OnScreen(-2000, 100, screens), !Placement.OnScreen(100, -100, screens), "a position on a disconnected screen is not");
         Check(Placement.Clamp(1800, 900, 280, 300, screens[0]) == (1640, 740), Placement.Clamp(100, 100, 280, 300, screens[0]) == (100, 100), Placement.Clamp(-30, -5, 280, 300, screens[0]) == (0, 0), Placement.Clamp(10, 10, 2500, 1200, screens[0]) == (0, 0), "a window is kept on its screen");
+        // A press after the window moved by itself: within a double-click it is ignored, also one from before the move handled
+        // late, and later ones are not, however long nobody pressed: message times come round every 49 days.
+        const long day = 86_400_000; const int twice = 500;
+        foreach (var tick in new[] { 1000L, int.MaxValue - 100L, uint.MaxValue - 100L, 30 * day, 60 * day })
+        {
+            bool Ignored(long pressed, long handled) { var moved = new MovedUnder(); moved.Moved(tick); return moved.Ignores(unchecked((int)pressed), handled, twice); }
+            Check(Ignored(tick, tick), Ignored(tick + 499, tick + 499), Ignored(tick - 300, tick + 900), Ignored(tick + 100, tick + 5000), $"moved at {tick}: a press within a double-click, or from before");
+            Check(!Ignored(tick + 500, tick + 500), !Ignored(tick + 500, tick + 5000), "one after it");
+            foreach (var days in new[] { 1, 24, 25, 26, 40, 49, 50, 75, 100 }) Check(!Ignored(tick + days * day, tick + days * day + 20), $"the first press after {days} days");
+        }
+        var once = new MovedUnder(); Check(!once.Ignores(5, 5, twice), "nothing moved, nothing is ignored");
+        // Pushed by its own growth, a window goes back once it fits again; the player's own move ends that, and only the
+        // player's place is kept.
+        var rest = new RestingPlace(); var low = (100.0, 700.0);
+        Check(rest.Fit(100, 700, 310, 300, screens[0]) == low && !rest.Pushed, rest.Fit(100, 700, 310, 500, screens[0]) == (100, 540), rest.Pushed && rest.Kept(100, 540) == low, "growing pushes it up, and its place is remembered");
+        Check(rest.Fit(100, 540, 310, 600, screens[0]) == (100, 440), rest.Fit(100, 440, 310, 400, screens[0]) == (100, 640), rest.Fit(100, 640, 310, 300, screens[0]) == low && !rest.Pushed && rest.Kept(100, 700) == low, "it follows its size up and back down to where it was");
+        rest.Fit(100, 700, 310, 500, screens[0]);
+        Check(!rest.Moved(100, 540), !rest.Moved(100.4, 539.6) && rest.Pushed && rest.Kept(100, 540) == low, "coming back to where it was put is no move");
+        Check(rest.Moved(100, 200) && !rest.Pushed, "the player's is");
+        Check(rest.Kept(100, 200) == (100, 200), rest.Fit(100, 200, 310, 300, screens[0]) == (100, 200), "moved meanwhile, it stays where the player put it");
         // Compact mode: the other members' characters online in your rooms, each once, live first; and its shortcuts.
         var moment = DateTimeOffset.Parse("2026-10-16T12:00:00Z"); string Ago(int seconds) => moment.AddSeconds(-seconds).ToString("yyyy-MM-dd HH:mm:ss.fffZ");
         Character Seen(string id, string user, string name, int value, int seconds, bool? shared = null) => new(id, user, name, "Lumiel", "GLOBAL_EU", value, true, true, Ago(600), Ago(seconds), "packet", Shared: shared);

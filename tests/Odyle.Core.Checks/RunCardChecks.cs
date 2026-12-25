@@ -18,7 +18,7 @@ static class RunCardChecks
     {
         Check(RunCard.Show(ShownRun.None, now) is { Any: false, Countdown: "—", Line: "", Notice: "", CanAnswer: false, Joined: false }, "no run: nothing but a dash");
         RunView Of(RoomSnapshot room, double later = 0) { var card = Facts(room) with { Now = now.AddMinutes(later) }; return RunCard.Show(RunCard.Follow(ShownRun.None, card), card.ServerNow); }
-        Check(Of(Room([Run("a", 50, ["k"])])) is { Any: true, Countdown: "50:00", Line: "Fire Temple · in 50m · 1 going · Evening", CanAnswer: true, Joined: false, Answer: "Join", AnswerHint: "Go to this run" }, "one you have not joined");
+        Check(Of(Room([Run("a", 50, ["k"])])) is { Any: true, Countdown: "50:00", Line: "Fire Temple · in 50m · Evening", CanAnswer: true, Joined: false, Answer: "Join", AnswerHint: "Go to this run" }, "one you have not joined");
         Check(Of(Room([Run("a", 50, ["k", "u"])])) is { CanAnswer: true, Joined: true, Answer: "Going ✓", AnswerHint: "You are going · click to leave this run" }, "one you go to");
         Check(Of(Room([Run("a", 50, ["k", "u"], "u")])) is { CanAnswer: true, Joined: true, Answer: "Waitlisted", AnswerHint: "The run is full and you are waiting for a place · click to leave the waitlist" }, "one you wait for a place on");
         Check(Of(Room([Run("a", 50, ["k", "u"])], "viewer")) is { Any: true, CanAnswer: false }, "a viewer sees the run and answers nothing");
@@ -30,23 +30,24 @@ static class RunCardChecks
         try
         {
             Localizer.Use("cs");
-            Check(Of(Room([Run("a", 50, ["k", "u"], "u")])) is { Answer: "Čekám", Line: "Fire Temple · za 50 min · jde 1 · Evening" }, "in Czech");
+            Check(Of(Room([Run("a", 50, ["k", "u"], "u")])) is { Answer: "Čekám", Line: "Fire Temple · za 50 min · Evening" }, "in Czech");
         }
         finally { Localizer.Use("en"); }
     }
     static void Notices()
     {
         var held = RunCard.Follow(ShownRun.None, Facts(Room([Run("a", 50, ["k", "u"])])));
-        Check(held is { Next.Run.Id: "a", Notice: "" }, RunCard.Follow(held, Facts(Room([Run("a", 50, ["k", "u"])]))) is { Next.Run.Id: "a", Notice: "" }, "the run held, and again");
+        static string Notice(ShownRun run, DateTimeOffset? at = null) => RunCard.Show(run, at ?? now).Notice;
+        Check(held is { Next.Run.Id: "a", Notices: [] }, RunCard.Follow(held, Facts(Room([Run("a", 50, ["k", "u"])]))) is { Next.Run.Id: "a", Notices: [] }, "the run held, and again");
         var cancelled = RunCard.Follow(held, Facts(Room([])));
-        Check(cancelled is { Next: null } && cancelled.Notice.EndsWith(" was cancelled", StringComparison.Ordinal) && cancelled.NoticeUntil == now.AddMinutes(30), "a cancelled one says so");
-        Check(RunCard.Show(cancelled, now) is { Any: true, Line: "", CanAnswer: false } shown && shown.Notice == cancelled.Notice, "the notice shows without a run");
+        Check(cancelled is { Next: null, Notices: [{ RunId: "a" } told] } && told.Text.EndsWith(" was cancelled", StringComparison.Ordinal) && told.Until == now.AddMinutes(30), "a cancelled one says so");
+        Check(RunCard.Show(cancelled, now) is { Any: true, Line: "", CanAnswer: false } shown && shown.Notice == cancelled.Notices[0].Text, "the notice shows without a run");
         // It is said for 30 minutes, whatever is rendered meanwhile, and beside the next run.
         var beside = RunCard.Follow(cancelled, Facts(Room([Run("b", 70, ["k"])])) with { Now = now.AddMinutes(20) });
-        Check(beside.Next?.Run.Id == "b" && beside.Notice == cancelled.Notice && beside.NoticeUntil == cancelled.NoticeUntil, "the next run takes the place, and the notice stays as long as before");
+        Check(beside.Next?.Run.Id == "b" && beside.Notices.SequenceEqual(cancelled.Notices), "the next run takes the place, and the notice stays as long as before");
         Check(RunCard.Show(beside, now.AddMinutes(30).AddSeconds(-1)).Notice.Length > 0, RunCard.Show(beside, now.AddMinutes(30)) is { Notice: "", Any: true }, !RunCard.Show(cancelled, now.AddMinutes(30)).Any, "half an hour, then only the run is left, or nothing");
         var moved = RunCard.Follow(held, Facts(Room([Run("a", 80, ["k", "u"])])));
-        Check(moved.Next?.StartsAt == now.AddMinutes(80) && moved.Notice.StartsWith("Fire Temple moved to ", StringComparison.Ordinal), "a moved one shows its new time and says so");
+        Check(moved.Next?.StartsAt == now.AddMinutes(80) && Notice(moved).StartsWith("Fire Temple moved to ", StringComparison.Ordinal), "a moved one shows its new time and says so");
         Check(RunCard.Follow(RunCard.Follow(ShownRun.None, Facts(Room([Run("a", 50, ["k"])]))), Facts(Room([]))) == ShownRun.None, "one you had not joined goes without a word");
     }
     static void Accounts()
@@ -56,7 +57,7 @@ static class RunCardChecks
         Check(RunCard.Follow(held, Facts(evening) with { Connected = false }) == ShownRun.None, RunCard.Follow(held, new CardFacts(now)) == ShownRun.None, "a disconnect shows no run and cancels nothing");
         // Another account starts from nothing (the window forgets the run with the account): the first one's cancelled run is not its news.
         var cancelled = Room([]); var other = Facts(cancelled) with { AccountId = "v" };
-        Check(RunCard.Follow(held, other).Notice.Length > 0 && RunCard.Follow(ShownRun.None, other) == ShownRun.None, "a forgotten run says nothing to the next account");
+        Check(RunCard.Follow(held, other).Notices.Length > 0 && RunCard.Follow(ShownRun.None, other) == ShownRun.None, "a forgotten run says nothing to the next account");
         // The same room seen by both: the run is the second account's own answer.
         Check(RunCard.Show(RunCard.Follow(ShownRun.None, Facts(evening) with { AccountId = "v" }), now) is { Answer: "Join", Joined: false, Notice: "" }, "the next account has not joined what the first one had");
         Check(RunCard.Follow(ShownRun.None, Facts(evening) with { AccountId = "" }) == ShownRun.None, "before the account is known there is no run");

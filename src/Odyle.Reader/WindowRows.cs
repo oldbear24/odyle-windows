@@ -44,6 +44,12 @@ public sealed record PartyRoom(string Name, PartyMate[] Mates, string Summary = 
     public Visibility SummaryVisibility => Mates.Length > 0 && Summary.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public object[] Shown => Entries ?? Mates;
 }
+// A player of the opened run (RunPanel) in the row's colours: the dot is mint live, amber for an estimate and faint without
+// a reading, as in the party list; the Odyle is mint once it is enough for a cube.
+public sealed record RunPlayer(RunRow Row, Brush Dot, Brush Ink)
+{
+    public string Character => Row.Character.Length > 0 ? "  " + Row.Character : "";
+}
 // The daily or weekly list; Reset counts down while the window is open.
 public sealed class TaskGroup(string cadence, TaskItem[] tasks) : INotifyPropertyChanged
 {

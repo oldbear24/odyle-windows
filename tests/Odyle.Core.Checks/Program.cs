@@ -26,6 +26,7 @@ run.Add("Clock", ClockChecks.Run);
 run.Add("Party", PartyChecks.Run);
 run.Add("RunCost", RunCostChecks.Run);
 run.Add("RunCard", RunCardChecks.Run);
+run.Add("RunPanel", RunPanelChecks.Run);
 run.Add("Roster", RosterChecks.Run);
 run.Add("CompactCard", CompactCardChecks.Run);
 run.Add("SharedCases", SharedCaseChecks.Run);

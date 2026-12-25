@@ -8,7 +8,7 @@
       rings. The controls light up while the pointer is on the card. The glass frame reaches over the whole window, so the
       acrylic background (Settings → Window) shows wherever the window's background lets it through. -->
  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="-1" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
- <Border x:Name="RootBorder" BorderBrush="#26352C" BorderThickness="0">
+ <Border x:Name="RootBorder" BorderBrush="#26352C" BorderThickness="0" PreviewMouseDown="Card_PreviewMouseDown">
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="CardColumn" Width="310"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <!-- Compact mode, as floating chips: your pill (ring, name, Odyle, cubes and the next +15), then a chip for each
@@ -175,17 +175,58 @@
     </Grid>
     <!-- When the natural pool is full, led by its flag: only while it nearly is or is (else in the first tile's tooltip) -->
     <TextBlock x:Name="OdyleClockLabel" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,8,0,0" Visibility="Collapsed"/>
-    <!-- The next planned run: its dungeon, when, who goes and Going, and your cubes for it when its dungeon costs something
-         else than the cubes above count with; a cancelled or moved run of yours says so -->
-    <Border x:Name="RunChipBox" Visibility="Collapsed" Style="{StaticResource Tile}" Margin="0,8,0,0" Padding="10,5,5,5">
-     <DockPanel>
-      <Button x:Name="RunGoingButton" DockPanel.Dock="Right" Style="{StaticResource AccentSmall}" Click="RunGoing_Click" VerticalAlignment="Center" Margin="8,0,0,0"/>
-      <StackPanel VerticalAlignment="Center">
-       <TextBlock x:Name="RunChipLabel" FontSize="11" TextTrimming="CharacterEllipsis"/>
-       <TextBlock x:Name="RunCubesLabel" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-       <TextBlock x:Name="RunChipNotice" FontSize="10" Foreground="{StaticResource Amber}" TextWrapping="Wrap" Visibility="Collapsed"/>
+    <!-- The next planned run: its dungeon and when, who goes and how many are ready, and your cubes for it when its dungeon
+         costs something else than the cubes above count with, with your answer beside them; a cancelled or moved run of
+         yours says so. A click opens it in place, as a party row, and the next closes it -->
+    <Border x:Name="RunChipBox" Visibility="Collapsed" Style="{StaticResource Tile}" Margin="0,8,0,0" Padding="0">
+     <StackPanel>
+      <DockPanel x:Name="RunHead">
+       <Button x:Name="RunGoingButton" DockPanel.Dock="Right" Style="{StaticResource AccentSmall}" Click="RunGoing_Click" VerticalAlignment="Center" Margin="2,5,5,5"/>
+       <Button x:Name="RunToggle" Style="{StaticResource HudRow}" Padding="9,4,6,4" Click="RunToggle_Click">
+        <StackPanel>
+         <TextBlock x:Name="RunChipLabel" FontSize="11" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="RunCountsLabel" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+         <TextBlock x:Name="RunCubesLabel" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+        </StackPanel>
+       </Button>
+      </DockPanel>
+      <TextBlock x:Name="RunChipNotice" FontSize="10" Foreground="{StaticResource Amber}" TextWrapping="Wrap" Margin="9,0,8,5" Visibility="Collapsed"/>
+      <!-- Opened: each player with the character they bring and their Odyle at the start, what is worth knowing about the
+           party, the character you bring and the other answers. Planning, moving and cancelling stay on the dashboard -->
+      <StackPanel x:Name="RunDetails" Visibility="Collapsed" Margin="9,0,8,8">
+       <Border Height="1" Background="{StaticResource Divider}" Margin="0,2,0,5"/>
+       <TextBlock x:Name="RunCostLabel" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,2"><Run x:Name="RunCostText"/><Run x:Name="RunMissingText" Foreground="{StaticResource Amber}"/></TextBlock>
+       <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <ItemsControl x:Name="RunPlayers" Focusable="False">
+         <ItemsControl.ItemTemplate><DataTemplate>
+          <!-- A Label, so screen readers read the row (AutomationProperties.Name); nothing to press -->
+          <Label Focusable="False" Padding="0,2" HorizontalContentAlignment="Stretch" Foreground="{StaticResource Text}" Background="Transparent" ToolTip="{Binding Row.Hint}" AutomationProperties.Name="{Binding Row.Spoken}">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Ellipse Width="6" Height="6" Fill="{Binding Dot}" Margin="1,1,8,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" FontSize="11.5" TextTrimming="CharacterEllipsis"><Run Text="{Binding Row.Name, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="{Binding Character, Mode=OneWay}" FontSize="11" Foreground="{StaticResource Muted}"/></TextBlock>
+            <TextBlock Grid.Column="2" Text="{Binding Row.Lacks}" FontSize="10.5" Foreground="{StaticResource Amber}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding Row.Odyle}" FontSize="11.5" Foreground="{Binding Ink}" Typography.NumeralAlignment="Tabular" Margin="8,0,0,0" VerticalAlignment="Center"/>
+           </Grid>
+          </Label>
+         </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+       </ScrollViewer>
+       <TextBlock x:Name="RunWaitingLabel" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+       <TextBlock x:Name="RunEveryoneLabel" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+       <DockPanel x:Name="RunBringPanel" Margin="0,7,0,0">
+        <TextBlock Text="You bring" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <ComboBox x:Name="RunBringInput" MinHeight="24" FontSize="11" SelectedValuePath="Id" IsTextSearchEnabled="False" SelectionChanged="RunBring_SelectionChanged" DropDownClosed="RunBring_DropDownClosed" PreviewKeyDown="RunBring_PreviewKeyDown" PreviewMouseWheel="RunBring_PreviewMouseWheel" AutomationProperties.Name="The character you bring to this run">
+         <!-- As the players above: the name, and the Odyle for the start on the right -->
+         <ComboBox.ItemTemplate><DataTemplate><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Odyle}" Foreground="{StaticResource Muted}" Typography.NumeralAlignment="Tabular" Margin="10,0,0,0"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DockPanel></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+       </DockPanel>
+       <WrapPanel Margin="0,7,0,0">
+        <Button x:Name="RunCantButton" Style="{StaticResource Secondary}" MinHeight="22" Padding="10,2" FontSize="11" Margin="0,0,6,0" Click="RunCant_Click"/>
+        <Button x:Name="RunRoomButton" Style="{StaticResource Ghost}" Content="Open room ↗" Padding="6,3" Click="RunRoom_Click" ToolTip="Open the run's room on the dashboard"/>
+       </WrapPanel>
       </StackPanel>
-     </DockPanel>
+     </StackPanel>
     </Border>
     <!-- Lines that only show when they have something to say -->
     <Button x:Name="ShareHintButton" Style="{StaticResource Ghost}" Content="Not shared in any room · Share ↗" Visibility="Collapsed" Click="ShareHint_Click" HorizontalAlignment="Left" Margin="-2,4,0,0" Padding="4,1" FontSize="10.5" Foreground="{StaticResource Amber}" ToolTip="Your rooms cannot see this character. Choose the rooms on the dashboard."/>

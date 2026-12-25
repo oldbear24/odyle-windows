@@ -25,7 +25,7 @@ using Odyle.Reader;
 //   --server-screenshots <dir>  previews of the old-server notice and of a pairing from before device keys (ServerScreenshots)
 //   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with all six, in English and Czech (KeysScreenshots)
 //   --states-screenshots <dir>  compact mode in each state of its value and connection, and the run chip going, waiting and to join, in English and Czech (StatesScreenshots)
-//   --run-screenshots <dir>     the next run at its dungeon's own cost on the card and in compact mode, in English and Czech (RunScreenshots)
+//   --run-screenshots <dir>     the next run at its dungeon's own cost, closed, opened and answered, and in compact mode, in English and Czech (RunScreenshots, RunAnswerScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -123,6 +123,11 @@ static partial class ReaderChecks
         Add("waitlist", WaitlistScenario);
         Add("run-ends", RunEndsScenario);
         Add("run-cost", RunCostScenario);
+        Add("run-open", RunOpenScenario);
+        Add("run-answers", RunAnswersScenario);
+        Add("run-answer-gone", RunAnswerGoneScenario);
+        Add("run-focus", RunFocusScenario);
+        Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
@@ -579,6 +584,23 @@ static partial class ReaderChecks
         Check(window.IsVisible && window.Left == 300 && window.Top == 200 && window.ActualWidth < width && window.ActualHeight < height, "compact mode keeps the window where it is and only makes it smaller");
         Call(window, "SetCompact", false, false); Settle();
         Check(window.Left == 300 && window.Top == 200 && Math.Abs(window.ActualWidth - width) < 1, "the full card comes back in the same place");
+        // The next run opened at the bottom edge (#126) pushes the card up, and closed the card is back where it was.
+        ShowRun(window, new RunServer { Room = () => RunRoom(DateTimeOffset.UtcNow.AddMinutes(50), ["l", "k", "n", "b", "u"], []) }); Settle();
+        var bottom = SystemParameters.WorkArea.Bottom; var low = Math.Floor(bottom - window.ActualHeight); window.Top = low; Settle();
+        var aimed = Aim(window, "RunToggle"); Check(PressAt(window, aimed, Environment.TickCount) == "RunToggle", "a press opens the run"); Settle(); Call(window, "SavePosition");
+        Check(PressAt(window, aimed, Environment.TickCount) == "" && Seen(window, "RunDetails"), "the second press of a double-click falls on nothing");
+        Check(window.Top < low && window.Top + window.ActualHeight <= bottom + 1 && PreferencesStore.Load().Top == low, $"the opened run pushes the card from {low} to {window.Top}, which is not remembered: {PreferencesStore.Load().Top}");
+        // Minimized from outside, as Win+D does, and back.
+        var card = new System.Windows.Interop.WindowInteropHelper(window).Handle; var pushed = window.Top;
+        ShowWindow(card, 6); Settle(); Check(window.WindowState == WindowState.Minimized, "minimized"); Call(window, "RememberPosition");
+        Check(PreferencesStore.Load().Top == low, $"minimized while pushed, {PreferencesStore.Load().Top} is remembered");
+        ShowWindow(card, 9); Settle(); Settle(); Call(window, "SavePosition");
+        Check(window.WindowState == WindowState.Normal && window.Top == pushed && PreferencesStore.Load().Top == low, $"restored it is at {window.Top}, still pushed from {PreferencesStore.Load().Top}");
+        Click(window, "RunToggle"); Settle();
+        Check(window.Top == low, $"closed, the card is back at {low}: {window.Top}");
+        Click(window, "RunToggle"); Settle(); window.Top -= 50; var moved = window.Top; Settle(); Click(window, "RunToggle"); Settle();
+        Check(window.Top == moved, $"moved while open it stays at {moved}: {window.Top}");
+        Call(window, "ForgetRun"); Field("snapshots").SetValue(window, Array.Empty<RoomSnapshot>()); Field("rooms").SetValue(window, Array.Empty<Room>()); window.Link.Api = null; Field("characters").SetValue(window, Array.Empty<Character>()); Call(window, "RenderParty"); Call(window, "RenderHero"); window.Top = 200; Settle();
         // The window fits its content each time it shows (FitWindow): a fitting window is left as it is, and one whose
         // size missed its content (here size-to-content off and the window resized, as a resize from outside leaves it)
         // is fitted again when it shows, and the log says so.
@@ -699,10 +721,14 @@ static partial class ReaderChecks
         for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
+        Draw(root, window.Background, width, height, path);
+    }
+    static void Draw(FrameworkElement root, Brush background, int width, int height, string path)
+    {
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
         {
-            context.DrawRectangle(window.Background, null, new Rect(0, 0, width, height));
+            context.DrawRectangle(background, null, new Rect(0, 0, width, height));
             context.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, Viewbox = new Rect(0, 0, width, height), ViewboxUnits = BrushMappingMode.Absolute }, null, new Rect(0, 0, width, height));
         }
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);
@@ -817,6 +843,9 @@ static partial class ReaderChecks
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     // The layered state and opacity of a window (W#18).
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr window, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr window, int index, int value);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDoubleClickTime();
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr window, out uint key, out byte alpha, out uint flags);
     static bool Layered(IntPtr window) => (GetWindowLong(window, -20) & 0x80000) != 0;
     static byte Alpha(IntPtr window) => GetLayeredWindowAttributes(window, out _, out var alpha, out _) ? alpha : (byte)0;

@@ -72,12 +72,8 @@ public static class OdyleClock
     public static ClockState? Of(int natural, int items, DateTimeOffset readAt, DateTimeOffset now, ClockRules? rules = null, int? regenTick = null, int? naturalMax = null, int? answeredCap = null)
     {
         rules ??= ClockRules.Default;
-        var caps = Caps(naturalMax, rules, answeredCap);
-        if (rules.Paused || caps.Length == 0 || rules.TickHours.Length == 0) return null;
-        var tick = regenTick is > 0 and var own ? own : rules.Tick; var cap = caps[0];
-        if (tick <= 0) return null;
-        var passed = Ticks(readAt, now, rules.TickHours, 60 * 8).Count;
-        var value = natural >= cap ? natural : Math.Min(cap, natural + passed * tick);
+        if (Pool(natural, readAt, now, rules, regenTick, naturalMax, answeredCap) is not { } pool) return null;
+        var (value, caps, tick) = pool; var cap = caps[0];
         var next = Ticks(now, now.AddDays(2), rules.TickHours, 1).Select(t => (DateTimeOffset?)t).FirstOrDefault();
         var fills = caps.Where(limit => value < limit).Select(limit =>
         {
@@ -86,6 +82,20 @@ public static class OdyleClock
         }).ToArray();
         return new ClockState(value, value + items, cap, tick, next, fills, value >= cap, caps.Length == 1, value != natural);
     }
+
+    // The natural pool at a moment, with the caps it may have and the size of its tick.
+    static (int Value, int[] Caps, int Tick)? Pool(int natural, DateTimeOffset readAt, DateTimeOffset now, ClockRules rules, int? regenTick, int? naturalMax, int? answeredCap)
+    {
+        var caps = Caps(naturalMax, rules, answeredCap);
+        if (rules.Paused || caps.Length == 0 || rules.TickHours.Length == 0) return null;
+        var tick = regenTick is > 0 and var own ? own : rules.Tick;
+        if (tick <= 0) return null;
+        return (natural >= caps[0] ? natural : Math.Min(caps[0], natural + Ticks(readAt, now, rules.TickHours, 60 * 8).Count * tick), caps, tick);
+    }
+    // Only the total of the clock at a moment (ClockState.Total), without working out when the pool is full: a run asks for
+    // it for each of its players, and the earliest time everyone has a cube at many moments (RunReadiness).
+    public static int? TotalAt(int natural, int items, DateTimeOffset readAt, DateTimeOffset at, ClockRules? rules = null, int? regenTick = null, int? naturalMax = null, int? answeredCap = null) =>
+        Pool(natural, readAt, at, rules ?? ClockRules.Default, regenTick, naturalMax, answeredCap)?.Value + items;
 
     // The same for a saved character, from its last reading (an estimate), or null without its two numbers.
     public static ClockState? Saved(Character c, DateTimeOffset now, ClockRules? rules) => c is { Confirmed: true, Parts: { } parts } && Readiness.Parse(c.LastReadingAt) is { } read
