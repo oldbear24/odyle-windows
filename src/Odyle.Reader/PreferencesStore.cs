@@ -17,11 +17,14 @@ namespace Odyle.Reader;
 // shows itself when the game starts and goes to the tray when the game closes. DiscordStatus: Discord
 // shows the character's Odyle in the player's status while they play (off unless chosen). Acrylic: the
 // see-through blurred background, its own background drawn over the blur at AcrylicOpacity percent.
+// CharactersByCap: your characters in the order their natural pools fill, on the card and in the tray (Roster), else
+// by the highest Odyle.
 // Everything else is configured on the dashboard.
 public sealed record Preferences(bool StayOnTop = false, bool ShowTasks = false, string Language = "auto", double? Left = null, double? Top = null,
     bool RemindRuns = true, string[]? RemindedRuns = null, string NotifiedUpdate = "", bool AutostartOffered = false, bool RemindRunsMoved = false,
     bool CompactMode = false, string CompactHotkey = CompactStrip.DefaultHotkey, string SeenVersion = "", bool ConfirmQuit = true, string[]? RemindedResets = null, string HiddenAnnouncement = "",
-    bool FadeInGame = false, bool FollowGame = false, bool DiscordStatus = false, bool Acrylic = false, int AcrylicOpacity = 70);
+    bool FadeInGame = false, bool FollowGame = false, bool DiscordStatus = false, bool Acrylic = false, int AcrylicOpacity = 70,
+    bool CharactersByCap = false);
 public static class PreferencesStore
 {
     // Checks point this at a temporary file so they never touch the user's preferences.

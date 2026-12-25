@@ -432,8 +432,8 @@ public partial class MainWindow : Window
         HeroTitle.Inlines.Add(new System.Windows.Documents.Run(title[at..]) { FontWeight = FontWeights.Normal, FontSize = 11, Foreground = Brush("Muted") });
     }
     // The tray menu as it opens: the reader's state, Start or Stop reader, whether the tasks show,
-    // and the account's characters, the fullest first (equal ones: the longest unread first), each
-    // with its value, cubes at the card's cost and when it was read; a row opens the card.
+    // and the account's characters in the order chosen on the card, each as its row there says it (Roster); a row
+    // opens the card.
     private void TrayMenuOpening()
     {
         var state = PacketStateLabel.Text is { Length: > 0 } text ? text : T("Not connected");
@@ -441,22 +441,29 @@ public partial class MainWindow : Window
         tray.Reader.Text = capture is not null ? T("Stop reader") : T("Start reader");
         tray.Reader.Enabled = capture is not null || api is not null || Offline;
         tray.Tasks.Checked = TasksShown; tray.Tasks.Enabled = !compactMode;
-        var card = Facts(); tray.ListCharacters(Roster.Listed(characters).Select(c => $"{c.CharacterName} · {Roster.Detail(c, card)}").ToArray());
+        tray.ListCharacters(Roster.Rows(Facts(), preferences.CharactersByCap).Select(r => r.Line).ToArray());
     }
     // The card's "Your characters" (W#17): with two or more characters, a toggle under the reading that lists them
-    // (Roster). altsOpened: opened by hand, so it stays open once the game named the next character.
-    private sealed record AltRow(string Name, string Detail, Brush Mark, string? Hint);
+    // (Roster), in the order chosen above them. altsOpened: opened by hand, so it stays open once the game named the next
+    // character. The order only sorts the list: the character on the card is the one the game names (CurrentCharacter).
+    private sealed record AltRow(RosterRow Row, Brush Mark);
     private bool altsOpened;
     private void RenderAlts()
     {
-        var roster = Roster.Show(Facts(), altsOpened, switching: capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner);
+        var roster = Roster.Show(Facts(), preferences.CharactersByCap, altsOpened, switching: capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner);
         AltToggle.Visibility = roster.Any ? Visibility.Visible : Visibility.Collapsed;
-        AltToggle.Content = roster.Toggle; System.Windows.Automation.AutomationProperties.SetName(AltToggle, roster.Title);
-        // A natural pool near its cap colours the row as on the card.
-        ShowRows(AltList, roster.Open ? roster.Rows.Select(r => new AltRow(r.Name, r.Detail, CapBrush(r.Level, "Faint"), r.Hint)).ToArray() : null);
-        AltList.Visibility = roster.Open ? Visibility.Visible : Visibility.Collapsed;
+        AltToggle.Content = roster.Toggle; System.Windows.Automation.AutomationProperties.SetName(AltToggle, roster.Title); System.Windows.Automation.AutomationProperties.SetName(AltScroll, roster.Title);
+        AltByCap.IsChecked = preferences.CharactersByCap; AltByOdyle.IsChecked = !preferences.CharactersByCap;
+        // A natural pool near its cap colours when it is full, as on the card.
+        ShowRows(AltList, roster.Open ? roster.Rows.Select(r => new AltRow(r, CapBrush(r.Level, "Muted"))).ToArray() : null);
+        AltPanel.Visibility = roster.Open ? Visibility.Visible : Visibility.Collapsed;
     }
-    private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltList.Visibility != Visibility.Visible; RenderAlts(); }
+    private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltPanel.Visibility != Visibility.Visible; RenderAlts(); }
+    private void AltOrder_Click(object sender, RoutedEventArgs e)
+    {
+        PreferencesStore.Save(preferences = preferences with { CharactersByCap = sender == AltByCap });
+        RenderAlts(); AltScroll.ScrollToTop();
+    }
     // Every second, what changes with the time alone (#84): the pill's Sending or Stale while the reader runs, the
     // ages, the Odyle clock and the taskbar, the characters list while open, compact mode's rows and the countdowns.
     // Everything else renders when what it shows changes. Hidden in the tray, only what leaves the window goes on
@@ -465,7 +472,8 @@ public partial class MainWindow : Window
     {
         if (IsVisible)
         {
-            if (capture is not null) { RenderPill(); if (AltList.Visibility == Visibility.Visible) RenderAlts(); }
+            if (capture is not null) RenderPill();
+            if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
             RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
         }
         RenderRunChip(); RenderDiscord();
@@ -1471,6 +1479,7 @@ public partial class MainWindow : Window
         Card.Visibility = on ? Visibility.Collapsed : Visibility.Visible; CompactPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         CardColumn.Width = new GridLength(on ? CompactStrip.Width : CardWidth);
         TasksPanel.Visibility = !on && preferences.ShowTasks ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) RenderAlts();
         RenderBackdrop(); RenderCompact(); Log.Info(on ? "Switched to compact mode." : "Switched back to the full card.");
     }
     private void Compact_Click(object sender, RoutedEventArgs e) => SetCompact(true, persist: true);

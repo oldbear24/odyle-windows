@@ -101,6 +101,11 @@ public static class OdyleClock
     public static ClockState? Saved(Character c, DateTimeOffset now, ClockRules? rules) => c is { Confirmed: true, Parts: { } parts } && Readiness.Parse(c.LastReadingAt) is { } read
         ? Of(parts.Base, parts.Bonus, read, now, rules, c.RegenTick, c.NaturalMax, c.AnsweredCap) : null;
 
+    // Whether a saved reading is too old to go by: even an empty pool would have filled since, so the clock calls it full
+    // whatever was read. False without a clock.
+    public static bool Stale(Character c, DateTimeOffset now, ClockRules? rules) => c is { Confirmed: true, Parts: not null } && Readiness.Parse(c.LastReadingAt) is { } read
+        && Of(0, 0, read, now, rules, c.RegenTick, c.NaturalMax, c.AnsweredCap) is { Full: true };
+
     // Readings that contradict the membership answer: the natural pool held more than the
     // answered cap (the membership started, most likely). The readings stay as read; the card
     // says so under the clock, or "" when they fit.

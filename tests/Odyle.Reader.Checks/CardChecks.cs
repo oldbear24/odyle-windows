@@ -375,12 +375,12 @@ static partial class ReaderChecks
         Check(trayRows.Length == 2 && trayRows[0].StartsWith("Altie · ", StringComparison.Ordinal) && trayRows[0].Contains(" Odyle · ") && trayRows[1].StartsWith("TestHero · ", StringComparison.Ordinal), "the tray lists the characters, the fullest first: " + string.Join(" | ", trayRows));
         // The card's "Your characters" (W#17): closed until asked, then the tray's rows; it opens by
         // itself while the game switches characters and closes once the game names the next one.
-        var altToggle = Control<Button>(window, "AltToggle"); var alts = Control<ItemsControl>(window, "AltList");
+        var altToggle = Control<Button>(window, "AltToggle"); var alts = Control<ItemsControl>(window, "AltList"); var altPanel = Control<StackPanel>(window, "AltPanel");
         Call(window, "RenderHero");
-        Check(altToggle.Visibility == Visibility.Visible && alts.Visibility == Visibility.Collapsed && altToggle.Content as string == "Your characters (2) ▾", "with two characters the card offers them, closed: " + altToggle.Content);
+        Check(altToggle.Visibility == Visibility.Visible && altPanel.Visibility == Visibility.Collapsed && altToggle.Content as string == "Your characters (2) ▾", "with two characters the card offers them, closed: " + altToggle.Content);
         altToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        var altRows = (alts.ItemsSource?.Cast<object>() ?? []).Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)! + " · " + (string)r.GetType().GetProperty("Detail")!.GetValue(r)!).ToArray();
-        Check(alts.Visibility == Visibility.Visible && altRows.Length == 2 && altRows[0] == trayRows[0] && altRows[1] == trayRows[1], "opened, it lists them as the tray does: " + string.Join(" | ", altRows));
+        var altRows = Alts(window).Select(r => r.Line).ToArray();
+        Check(altPanel.Visibility == Visibility.Visible && altRows.Length == 2 && altRows[0] == trayRows[0] && altRows[1] == trayRows[1], "opened, it lists them as the tray does: " + string.Join(" | ", altRows));
         var altSource = alts.ItemsSource; Call(window, "RenderHero");
         Check(ReferenceEquals(altSource, alts.ItemsSource), "rendering the card again keeps the characters' rows");
         // Hidden in the tray the card does not tick (#84); showing it renders it at once.
@@ -389,9 +389,9 @@ static partial class ReaderChecks
         altToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         var namedKey = window.Attribution.GameKey!;
         window.Attribution.GameKey = "?"; Call(window, "RenderHero");
-        Check(alts.Visibility == Visibility.Visible && altToggle.Content as string == "Your characters (2) ▴", "while the game switches characters the list opens by itself");
+        Check(altPanel.Visibility == Visibility.Visible && altToggle.Content as string == "Your characters (2) ▴", "while the game switches characters the list opens by itself");
         window.Attribution.GameKey = "Altie|2304"; Call(window, "RenderHero");
-        Check(alts.Visibility == Visibility.Collapsed, "and closes once the game names the next character");
+        Check(altPanel.Visibility == Visibility.Collapsed, "and closes once the game names the next character");
         window.Attribution.GameKey = namedKey;
         // The tray icon carries the reader's state: a dot while it reads, none when stopped, each drawn once.
         var readerStates = typeof(MainWindow).GetNestedType("ReaderState", BindingFlags.NonPublic)!;

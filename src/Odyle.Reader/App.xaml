@@ -76,6 +76,19 @@
 <!-- Join / Going on the next run: a small mint button with monospaced bold words -->
 <Style x:Key="AccentSmall" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="FontFamily" Value="{StaticResource Mono}"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="10.5"/><Setter Property="MinHeight" Value="22"/><Setter Property="Padding" Value="9,0"/></Style>
 
+<!-- One word of a few to choose from (the order of your characters): quiet, and lit in mint while chosen, as the header's toggles. Space and Enter choose it -->
+<Style x:Key="ChoiceWord" TargetType="RadioButton">
+ <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontSize" Value="10.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="6,2"/><Setter Property="KeyboardNavigation.AcceptsReturn" Value="True"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+  <Grid><Border x:Name="Bd" Background="Transparent" CornerRadius="6"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="1" CornerRadius="6" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/></Grid>
+  <ControlTemplate.Triggers>
+   <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}"/></Trigger>
+   <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource MintFill}"/><Setter Property="Foreground" Value="{StaticResource Mint}"/></Trigger>
+   <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Opacity" Value="0.8"/></Trigger>
+  </ControlTemplate.Triggers>
+ </ControlTemplate></Setter.Value></Setter>
+</Style>
+
 <!-- Inputs -->
 <Style TargetType="TextBox">
  <Setter Property="Background" Value="{StaticResource Field}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="9,5"/><Setter Property="FontSize" Value="12"/><Setter Property="CaretBrush" Value="{StaticResource Mint}"/><Setter Property="SelectionBrush" Value="{StaticResource MintSoft}"/><Setter Property="MinHeight" Value="30"/>

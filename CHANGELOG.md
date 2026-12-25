@@ -2,6 +2,16 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.10.0 · 2026-12-25
+
+### New
+- **See which character to play first.** Open **Your characters** and choose **Natural cap soonest**: the character whose natural Odyle is full first comes first, however much Odyle from items the others hold. **Highest Odyle** keeps the order you know. Your choice is remembered on this PC and sorts the tray's list too.
+- **When each character is full.** Every row now says it: *full*, *≈ full in 1d 3h*, or why it cannot be told, for example *cap unknown* or *no reading*. The most urgent one says **play first** once its natural pool is full or fills within two days.
+- Each row shows the natural Odyle and what items added separately, *825+1,200*. A reading too old to go by says *stale*.
+
+### Changed
+- **Your characters** keeps itself up to date while it is open, also with the reader stopped, and scrolls when you have many characters.
+
 ## 1.9.0 · 2026-12-25
 
 ### New

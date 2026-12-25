@@ -11,8 +11,8 @@ static class RosterChecks
     static CardFacts Facts(params Character[] mine) => new(now) { Connected = true, AccountId = "u", Characters = mine };
     public static void Run()
     {
-        Short(); Own(); Party(); Words();
-        Console.WriteLine("Your characters, the party's rows, a disconnect and another account, and short times passed.");
+        Localizer.Use("en"); Short(); Own(); ByCap(); Party(); Words();
+        Console.WriteLine("Your characters by their Odyle and by the natural cap, the party's rows, a disconnect and another account, and short times passed.");
     }
     static void Short()
     {
@@ -20,20 +20,62 @@ static class RosterChecks
         Check(Age(-5) == "0s ago" && Age(59.9) == "59s ago" && Age(60) == "1m ago", Age(3599) == "59m ago" && Age(3600) == "1h ago", Age(86399) == "23h ago" && Age(86400) == "1d ago", "how long ago, never less than nothing");
         Check(Times.Countdown(TimeSpan.FromSeconds(245.9)) == "4:05" && Times.Countdown(TimeSpan.FromSeconds(3600)) == "1:00:00" && Times.Countdown(TimeSpan.FromHours(26)) == "26:00:00", Times.Hours(TimeSpan.FromMinutes(72)) == "1:12" && Times.Hours(TimeSpan.FromMinutes(4)) == "0:04", Times.Countdown(TimeSpan.FromSeconds(-1)) == "0:00" && Times.Hours(TimeSpan.FromSeconds(-1)) == "0:00", "countdowns to the second and the minute");
     }
+    static string Names(RosterRow[] rows) => string.Join(" ", rows.Select(r => r.Name));
     static void Own()
     {
         var hero = C("c1", "u", "Hero", 390); var alt = C("c2", "u", "Altie", 1090); var early = C("c3", "u", "Early", 390, read: 7200); var never = C("c4", "u", "Never", 390) with { LastReadingAt = "" }; var nameless = C("c5", "u", "", 5000);
-        Check(Roster.Listed([hero, alt, early, never, nameless]).Select(c => c.CharacterName).SequenceEqual(["Altie", "Never", "Early", "Hero"]), "the fullest first, equal ones the longest unread first, nameless ones never");
-        Check(Roster.Listed(Enumerable.Range(0, 30).Select(i => C("x" + i, "u", "X" + i, i))) is { Length: Roster.Limit } many && many[0].CharacterName == "X29", "sorted before the limit is applied");
-        Check(Roster.Detail(hero, Facts() with { PerCube = 80 }) == "390 Odyle · 4 cubes · 10m ago", Roster.Detail(never, Facts()) == "390 Odyle · 9 cubes", "a row's Odyle, cubes at the card's cost and age");
+        Check(Names(Roster.Rows(Facts(hero, alt, early, never, nameless), false)) == "Altie Never Early Hero", "the fullest first, equal ones the longest unread first, nameless ones never");
+        // A row's Odyle, cubes at the card's cost and age; its two numbers only once they are known, and no "+0".
+        string Rest(Character c, int cost = 40) { var row = Roster.Rows(Facts(c) with { PerCube = cost }, false)[0]; return row.Odyle + row.Items + row.Rest; }
+        Check(Rest(hero, 80) == "390 Odyle · 4 cubes · 10m ago", Rest(never) == "390 Odyle · 9 cubes", Rest(C("p", "u", "Parts", 2025, parts: new(825, 1200))) == "825+1,200 Odyle · 50 cubes · 10m ago", Rest(C("p", "u", "Parts", 825, parts: new(825, 0))) == "825 Odyle · 20 cubes · 10m ago", "a row's numbers: " + Rest(C("p", "u", "Parts", 2025, parts: new(825, 1200))));
         // Closed until asked for, by itself while the game switches characters, and never for a single one.
-        Check(Roster.Show(Facts(hero, alt), false, false) is { Any: true, Open: false, Toggle: "Your characters (2) ▾", Rows.Length: 0 }, Roster.Show(Facts(hero, alt), true, false) is { Open: true, Toggle: "Your characters (2) ▴", Title: "Your characters (2)", Rows: [{ Name: "Altie" }, { Name: "Hero" }] },
-            Roster.Show(Facts(hero, alt), false, true).Open, Roster.Show(Facts(hero, nameless), true, true) is { Any: false, Open: false, Rows.Length: 0 }, "when the list shows and when it is open");
+        Check(Roster.Show(Facts(hero, alt), false, false, false) is { Any: true, Open: false, Toggle: "Your characters (2) ▾", Rows.Length: 0 }, Roster.Show(Facts(hero, alt), false, true, false) is { Open: true, Toggle: "Your characters (2) ▴", Title: "Your characters (2)", Rows: [{ Name: "Altie" }, { Name: "Hero" }] },
+            Roster.Show(Facts(hero, alt), false, false, true).Open, Roster.Show(Facts(hero, nameless), false, true, true) is { Any: false, Open: false, Rows.Length: 0 }, "when the list shows and when it is open");
         // Offline keeps the list of a pairing that is tried again; without a pairing there is none.
-        Check(Roster.Show(Facts(hero, alt) with { Connected = false, Offline = true }, true, false).Rows.Length == 2, Roster.Show(Facts(hero, alt) with { Connected = false }, true, true) is { Any: false, Open: false }, "offline, and unpaired");
-        // The natural pool near its cap: 840 by the membership answer, 15 at each tick (13:00, 16:00, …).
-        string Level(int natural, double read = 60) { var row = Roster.Show(Facts(hero, C("n", "u", "Near", 9000, read: read, parts: new(natural, 0))), true, false).Rows[0]; return row.Level + "|" + row.Hint; }
-        Check(Level(500) == "None|" && Level(700) == "Soon|Near · natural pool full within two days", Level(825) == "Full|Near · natural pool full, or full within the hour" && Level(810) == "Soon|Near · natural pool full within two days", Level(810, read: 3 * 3600) == "Full|Near · natural pool full, or full within the hour", "a pool near its cap, also one that filled since it was read: " + Level(810, read: 3 * 3600));
+        Check(Roster.Show(Facts(hero, alt) with { Connected = false, Offline = true }, false, true, false).Rows.Length == 2, Roster.Show(Facts(hero, alt) with { Connected = false }, true, true, true) is { Any: false, Open: false }, "offline, and unpaired");
+    }
+    // By the natural cap (#125). It is 12:00 UTC, the ticks of 15 come at 13:00, 16:00, … and the readings are 10 minutes old.
+    static Character Of(string name, int natural, int items = 0, double read = 600, int? cap = 840, int? held = null) => C("c-" + name, "u", name, natural + items, read: read, parts: new(natural, items)) with { NaturalMax = held, AnsweredCap = cap };
+    static void ByCap()
+    {
+        RosterRow Row(Character c, ClockRules? rules = null) => Roster.Rows(Facts(c) with { Rules = rules }, true)[0];
+        string Order(bool byCap, params Character[] mine) => Names(Roster.Rows(Facts(mine), byCap));
+        string First(params Character[] mine) => string.Join(" ", Roster.Rows(Facts(mine), true).Where(r => r.First).Select(r => r.Name));
+        // Less Odyle but nearly full comes before many items: the order the issue asks for, and why.
+        var near = Of("Near", 795); var rich = Of("Rich", 100, 1900);
+        Check(Order(true, rich, near) == "Near Rich", Order(false, near, rich) == "Rich Near", First(rich, near) == "Near", "a character near its cap goes before one with many items");
+        Check(Row(near) is { Time: "≈ full in 7h 0m", Level: CapLevel.Soon, Odyle: "795", Items: "" }, Row(rich) is { Time: "≈ full in 6d 4h", Level: CapLevel.None, Odyle: "100", Items: "+1,900" }, "each says when it is full and keeps its two numbers apart: " + Row(near) + Row(rich));
+        // Mixed caps: 545 is a tick from 560, 700 many from 840.
+        Check(Order(true, Of("Member", 700), Of("Free", 545, cap: 560)) == "Free Member", Row(Of("Free", 545, cap: 560)) is { Time: "≈ full in 1h 0m", Level: CapLevel.Full }, Row(Of("Member", 700)).Time == "≈ full in 1d 4h", "each by its own cap: " + Row(Of("Member", 700)).Time);
+        // Full by the reading, and by the clock from an older one; one read so long ago that an empty pool would be full
+        // by now says so, takes no colour and no mark, and comes after the others.
+        var full = Of("Full", 840, 60); var since = Of("Since", 810, read: 86400); var old = Of("Old", 300, 2000, read: 12 * 86400);
+        Check(Row(full) is { Time: "full", Level: CapLevel.Full }, Row(since) is { Time: "≈ full", Level: CapLevel.Full, Rest: " Odyle · 20 cubes · 1d ago" }, Row(old) is { Time: "≈ full", Level: CapLevel.None, Rest: " Odyle · 57 cubes · stale · 12d ago" }, "full, full since, and too old to say: " + Row(old));
+        Check(Order(true, near, old, since, full) == "Full Since Old Near", First(near, old, since, full) == "Full", First(near, old) == "Near", First(old, rich) == "", "full ones first, and the mark goes to the first that is known: " + Order(true, near, old, since, full));
+        Check(Row(Of("Week", 0, read: 6 * 86400)).Time == "≈ full in 22h 0m" && !Row(Of("Week", 0, read: 6 * 86400)).Rest.Contains("stale"), Row(Of("Week", 0, read: 7.2 * 86400)).Rest.Contains("stale"), Row(Of("Free", 0, read: 5 * 86400, cap: 560)).Rest.Contains("stale"), "stale once an empty pool would be full, by each one's cap: " + Row(Of("Week", 0, read: 6 * 86400)).Time);
+        // What is not known is a word, never a time, comes last by its Odyle, and is never marked.
+        var open = Of("Open", 500, 40, cap: null); var atCap = Of("AtCap", 560, cap: null); var unread = C("un", "u", "Unread", 0) with { Confirmed = false, LastReadingAt = "" }; var total = C("to", "u", "Total", 900);
+        Check(Row(open) is { Time: "cap unknown", Level: CapLevel.Soon }, Row(atCap).Time == "cap unknown", Row(Of("Held", 500, cap: null, held: 600)).Time == "≈ full in 2d 19h", "a cap not settled yet, and one its readings settled: " + Row(Of("Held", 500, cap: null, held: 600)).Time);
+        Check(Row(unread) is { Time: "no reading", Odyle: "", Items: "", Rest: "", Line: "Unread · no reading" }, Row(total) is { Time: "time unknown", Odyle: "900", Items: "" }, Row(near, ClockRules.Default with { Tick = 0 }).Time == "time unknown", "no reading, and one without its two numbers");
+        Check(Order(true, unread, open, atCap, total, rich) == "Rich Total AtCap Open Unread", First(unread, open, atCap, total, rich) == "", "unknown ones last, by their Odyle, never marked: " + Order(true, unread, open, atCap, total, rich));
+        // The operators' pause: no times and no colours, and the order falls back to the Odyle.
+        var paused = Roster.Rows(Facts(near, rich, full, unread) with { Rules = ClockRules.Default with { Paused = true } }, true);
+        Check(Names(paused) == "Rich Full Near Unread", string.Join("|", paused.Select(r => r.Time)) == "clock paused|clock paused|clock paused|no reading", paused.All(r => r is { First: false, Level: CapLevel.None }), "a paused clock: " + string.Join("|", paused.Select(r => r.Time)));
+        // Ties: the same tick fills both, then the Odyle, the longest unread, the name; the order they came in changes nothing.
+        Character[] ties = [Of("B", 795), Of("A", 795), Of("More", 795, 5), Of("Early", 795, read: 1200)];
+        Check(Order(true, ties) == "More Early A B", Order(true, [.. ties.Reverse()]) == "More Early A B", Order(false, ties) == "More Early A B", Order(false, [.. ties.Reverse()]) == "More Early A B", "ties: " + Order(true, ties));
+        // Sorted before the limit: the last by Odyle is the first by the cap. Beyond the limit it takes its mark along, also
+        // when another one near its cap is listed.
+        Character[] many = [.. Enumerable.Range(0, 24).Select(i => Of("X" + i, 10 + i, 1000)), near, Of("Shown", 750, 1000)];
+        Check(Roster.Rows(Facts(many), true) is { Length: Roster.Limit } soonest && soonest[0] is { Name: "Near", First: true }, Roster.Rows(Facts(many), false) is { Length: Roster.Limit } most && most[0] is { Name: "Shown", Level: CapLevel.Soon } && !most.Any(r => r.First || r.Name == "Near"), Roster.Show(Facts(many), true, true, false).Title == "Your characters (20)", "more than fit");
+        // Marked in both orders, once, and not for a single character.
+        Check(Roster.Rows(Facts(rich, near, full), false).Count(r => r.First) == 1, Roster.Rows(Facts(rich, near), false)[1] is { First: true, Tag: "play first", Line: "Near · play first · ≈ full in 7h 0m · 795 Odyle · 19 cubes · 10m ago" }, First(near) == "", First(Of("Far", 100), Of("Farther", 90)) == "", "the mark: " + Roster.Rows(Facts(rich, near), false)[1].Line);
+        // Time passes while the list shows: the countdown, then the tick that fills it.
+        string At(double hours) { var row = Roster.Rows(Facts(near) with { Now = now.AddHours(hours) }, true)[0]; return row.Time + "|" + row.Level; }
+        Check(At(6.5) == "≈ full in 30m|Full", At(6.99) == "≈ full within a minute|Full", At(7) == "≈ full|Full", "a tick passes: " + At(6.99) + " " + At(7));
+        // The tooltip: the clock's own line, so the two never disagree, or why there is none.
+        Check(Row(near).Hint == "Near · Lumiel\nnatural 795 · items 0\n" + OdyleClock.Line(OdyleClock.Saved(near, now, null), now, false), Row(open).Hint.Contains(" at 560 / "), Row(old).Hint.EndsWith("\nRead so long ago that even an empty pool would be full by now", StringComparison.Ordinal), Row(near, ClockRules.Default with { Paused = true }).Hint.EndsWith("\nThe server's operators paused the Odyle clock.", StringComparison.Ordinal), "the tooltip: " + Row(open).Hint);
+        Check(Roster.Rows(Facts(near, rich), true)[0].Hint.StartsWith("Near · Lumiel\nThe first of your characters to lose Odyle\n", StringComparison.Ordinal), "the tooltip of the one to play first");
     }
     static RoomSnapshot Room(string name, int cost, params RoomMember[] members) => new(new Room(name, name, cost, "reporter", true), members, Ago(0));
     static RoomMember Member(string user, string name, params Character[] characters) => new("m" + user, user, "reporter", name, characters, true);
@@ -68,7 +110,9 @@ static class RosterChecks
         try
         {
             Localizer.Use("cs");
-            Check(Roster.Show(Facts(hero, alt), true, false) is { Toggle: "Tvoje postavy (2) ▴", Rows: [{ Detail: var detail }, _] } && detail.EndsWith(" Odyle · 27 kostek · před 10 min", StringComparison.Ordinal), "your characters in Czech: " + Roster.Show(Facts(hero, alt), true, false));
+            Check(Roster.Show(Facts(hero, alt), false, true, false) is { Toggle: "Tvoje postavy (2) ▴", Rows: [{ Name: "Altie", Rest: " Odyle · 27 kostek · před 10 min", Time: "plná", Tag: "hraj nejdřív" }, { Time: "neznámý čas" }] }, "your characters in Czech: " + Roster.Show(Facts(hero, alt), false, true, false).Rows[0]);
+            string Time(Character c) => Roster.Rows(Facts(c), true)[0].Time;
+            Check(Time(Of("A", 700)) == "≈ plná za 1 d 4 h", Time(Of("A", 810, read: 86400)) == "≈ plná", Time(Of("A", 500, cap: null)) == "neznámý strop", Time(C("a", "u", "A", 0) with { Confirmed = false }) == "bez hodnoty", "the times in Czech: " + Time(Of("A", 700)));
             var kael = PartyCard.Rooms(Facts() with { Snapshots = [Room("r", 40, Member("k", "Kaelen", C("k1", "k", "Kael", 45, seen: 60)))] }, none)[0].Mates[0].Row;
             Check(kael is { Cubes: "1 kostka" } && !kael.Detail.Contains("stale") && !kael.Hint.Contains("last value"), "a party row in Czech: " + kael);
         }
