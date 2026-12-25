@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.8.3 · 2026-12-25
+
+### Changed
+- You can check where a download came from: every installer and ZIP now has a signed record that this project's own build on GitHub made it. **Download and updates** in the README shows the one command to run. Nothing changes in the app or in how it updates itself.
+
 ## 1.8.2 · 2026-12-25
 
 ### Changed
