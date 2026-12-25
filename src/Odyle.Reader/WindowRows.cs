@@ -13,6 +13,7 @@ namespace Odyle.Reader;
 // so a render that changes nothing keeps a list's items (MainWindow.ShowRows).
 public sealed record CharacterSharing(string Title, string Rooms);
 public sealed record LanguageChoice(string Code, string Name);
+public sealed record SizeChoice(int Percent, string Name);
 // Gap is the room above the row and Pad the room around it (the frames' nesting, GameBands.Nest); Edge is the
 // chip's edge in compact mode (variant C's floating chips): blue in a party, violet in a force, else faint.
 public sealed record CompactMate(string Name, string Value, string Cubes, Brush Dot, string Hint)

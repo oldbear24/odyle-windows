@@ -62,10 +62,12 @@
 <SolidColorBrush x:Key="ChipDivider" Color="{local:Shade #1FFFFFFF, Text}"/>
 <SolidColorBrush x:Key="ChipHover" Color="{local:Shade #1FFFFFFF, Clear}"/>
 <!-- What else a contrast theme changes (Palette.Use sets them): the width of the focus, a line around the small dots, and
-     the card's controls, faint at rest. -->
+     the card's controls, faint at rest. And the chosen size for the tooltips, which
+     stand outside the windows that have it (Zoom). -->
 <Thickness x:Key="FocusLine">1.5</Thickness>
 <sys:Double x:Key="DotLine">0</sys:Double>
 <sys:Double x:Key="HeaderRest">0.35</sys:Double>
+<ScaleTransform x:Key="Zoom"/>
 <Style x:Key="Caps" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource Mono}"/><Setter Property="FontSize" Value="9.5"/><Setter Property="Foreground" Value="{StaticResource Muted}"/></Style>
 
 <!-- Text -->
@@ -145,8 +147,8 @@
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ProgressBar"><Grid><Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/><Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left"/></Grid></ControlTemplate></Setter.Value></Setter>
 </Style>
 
-<!-- Tooltip -->
-<Style TargetType="ToolTip"><Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource LineStrong}"/><Setter Property="Padding" Value="9,6"/><Setter Property="FontSize" Value="11"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
+<!-- Tooltip: in the chosen size (it stands outside the window that has it), and in lines rather than one that leaves the screen -->
+<Style TargetType="ToolTip"><Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource LineStrong}"/><Setter Property="Padding" Value="9,6"/><Setter Property="FontSize" Value="11"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}" MaxWidth="900" LayoutTransform="{DynamicResource Zoom}"><ContentPresenter><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources></ContentPresenter></Border></ControlTemplate></Setter.Value></Setter></Style>
 
 <!-- A whole row that opens and closes on a click (the party list): no chrome, a light wash on hover and a mint edge with the keyboard -->
 <Style x:Key="RowButton" TargetType="Button">

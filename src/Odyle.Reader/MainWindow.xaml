@@ -97,7 +97,12 @@
    <!-- What is wrong, in a word: beside the logo, but not faint with the controls -->
    <TextBlock x:Name="AccountLabel" Style="{StaticResource Caps}" FontSize="10" Text="NOT CONNECTED" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="34,10,0,0" MaxWidth="130" TextTrimming="CharacterEllipsis"/>
 
-   <StackPanel Grid.Row="1" Margin="14,8,14,12">
+   <!-- Everything between the controls and the footer. Taller than the screen has room for (SetSize, FitScreen), it scrolls as
+        one, with its bar in the card's margin, so nothing in it moves; the lists in it hand the wheel on at their ends. -->
+   <ScrollViewer x:Name="CardScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="CardScroll_PreviewMouseWheel" AutomationProperties.Name="Card">
+   <ScrollViewer.Style><Style TargetType="ScrollViewer"><Setter Property="Focusable" Value="False"/><Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/><Style.Triggers><Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible"><Setter Property="Focusable" Value="True"/></Trigger></Style.Triggers></Style></ScrollViewer.Style>
+   <ScrollViewer.Template><ControlTemplate TargetType="ScrollViewer"><Grid><ScrollContentPresenter x:Name="PART_ScrollContentPresenter"/><ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" MinWidth="0" Margin="0,0,2,0" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/></Grid></ControlTemplate></ScrollViewer.Template>
+   <StackPanel Margin="14,8,14,12">
     <!-- Announcement from the server (Server controls on the dashboard's superuser pages) -->
     <Border x:Name="AnnouncementBar" Visibility="Collapsed" CornerRadius="10" BorderThickness="1" Padding="9,5,3,5" Margin="0,0,0,8">
      <DockPanel>
@@ -345,6 +350,7 @@
      <TextBlock x:Name="PartyEmptyLabel" Style="{StaticResource Hint}" Text="No one else is online in your rooms." Margin="2,6,0,0"/>
     </StackPanel>
    </StackPanel>
+   </ScrollViewer>
 
    <!-- Footer, only while something needs attention (a problem, an unavailable server, a pairing under way) or an update waits -->
    <Border x:Name="Footer" Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="14,4,8,5">

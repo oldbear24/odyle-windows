@@ -164,7 +164,7 @@ public partial class MainWindow : Window
             SetAcrylic(preferences.Acrylic, chosen, persist: false); acrylicSave.Stop(); acrylicSave.Start();
         };
         settings.QuitButton.Click += Quit_Click;
-        positionTimer.Tick += (_, _) => { positionTimer.Stop(); SavePosition(); };
+        positionTimer.Tick += (_, _) => { positionTimer.Stop(); SavePosition(); FitScreen(); };
         settings.LogButton.Click += (_, _) => { try { System.IO.Directory.CreateDirectory(Log.Folder); } catch (IOException) { } OpenLink(Log.Folder); };
         link.RetryTimer.Tick += async (_, _) => await Guarded("Reconnecting the saved account", async () =>
         {
@@ -195,10 +195,10 @@ public partial class MainWindow : Window
         // Every second: a failure is logged once per distinct message and the next tick runs as usual (#83).
         clock.Tick += (_, _) => GuardedTick("The one-second tick", Tick);
         clock.Start();
-        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged += WindowsChanged; }
+        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged += WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged += WindowsChanged; }
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
         preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
-        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); if (!App.Headless) UseContrast(contrastTheme()); RestorePosition();
+        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); if (!App.Headless) UseContrast(contrastTheme()); SetSize(preferences.Size, persist: false); RestorePosition();
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
         // Odyle before (it is paired) hears of this one.
@@ -208,6 +208,10 @@ public partial class MainWindow : Window
         settings.CompactHotkeyInput.SelectedValue = CompactStrip.Hotkeys.Contains(preferences.CompactHotkey) ? preferences.CompactHotkey : CompactStrip.DefaultHotkey;
         settings.CompactHotkeyInput.SelectionChanged += (_, _) => ChooseHotkey(settings.CompactHotkeyInput.SelectedValue as string ?? "");
         UseHotkey(preferences.CompactHotkey);
+        settings.SizeInput.ItemsSource = CardSize.Steps.Select(s => new SizeChoice(s, $"{s} %")).ToArray(); settings.SizeInput.SelectedValue = CardSize.Nearest(preferences.Size);
+        settings.SizeInput.SelectionChanged += (_, _) => { if (settings.SizeInput.SelectedValue is int size && size != preferences.Size) SetSize(size, persist: true); };
+        // The wheel over the closed box scrolls Settings: turning it would resize everything under the pointer.
+        settings.SizeInput.PreviewMouseWheel += (_, e) => { if (!settings.SizeInput.IsDropDownOpen) { settings.Scroller.ScrollToVerticalOffset(settings.Scroller.VerticalOffset - e.Delta * 0.4); e.Handled = true; } };
         // Automatic follows the Windows display language; a change applies when the app restarts.
         settings.LanguageInput.ItemsSource = new[] { new LanguageChoice(Automatic, T("Automatic · Windows language")), new("en", "English"), new("cs", "Čeština") };
         settings.LanguageInput.SelectedValue = preferences.Language is "en" or "cs" ? preferences.Language : Automatic;
@@ -225,7 +229,7 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e); NativeWindows.DarkFrame(this); NativeWindows.RoundCorners(this);
         var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle); source?.AddHook(layering.Hook); source?.AddHook(backdrop.Hook);
         // Windows 11 draws a border around the frameless window; Windows 10 does not, so the card draws its own.
-        RenderBackdrop();
+        RenderBackdrop(); FitScreen();
     }
     private readonly NativeWindows.Layering layering = new();
     private readonly NativeWindows.Backdrop backdrop = new();
@@ -282,9 +286,9 @@ public partial class MainWindow : Window
     // it is dragged, and its background again each time it shows.
     private void Frame(Window window, NativeWindows.Backdrop backdrop)
     {
-        NativeWindows.DarkFrame(window); NativeWindows.RoundCorners(window);
+        NativeWindows.DarkFrame(window); NativeWindows.RoundCorners(window); FitScreen();
         HwndSource.FromHwnd(new WindowInteropHelper(window).Handle)?.AddHook(backdrop.Hook);
-        window.IsVisibleChanged += (_, _) => { if (window.IsVisible) RenderBackdrop(); };
+        window.IsVisibleChanged += (_, _) => { if (window.IsVisible) { RenderBackdrop(); FitScreen(); Inside(window); } };
         RenderBackdrop();
     }
     private void ShowWindow() { Show(); WindowState = WindowState.Normal; Activate(); _ = RefreshPartyAsync(); _ = RefreshTasksAsync(); }
@@ -1536,7 +1540,7 @@ public partial class MainWindow : Window
         if (whatsNew is null)
         {
             whatsNew = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), VersionText);
-            var news = whatsNew; news.SourceInitialized += (_, _) => Frame(news, newsBackdrop); news.Closed += (_, _) => whatsNew = null;
+            var news = whatsNew; Zoom.Use(news.RootBorder, zoom); news.Width *= zoom; news.Height *= zoom; news.SourceInitialized += (_, _) => Frame(news, newsBackdrop); news.Closed += (_, _) => whatsNew = null;
             if (IsVisible) whatsNew.Owner = this;
         }
         if (!App.Headless) { whatsNew.Show(); whatsNew.WindowState = WindowState.Normal; whatsNew.Activate(); }
@@ -1624,12 +1628,14 @@ public partial class MainWindow : Window
     // Pushed from the player's place, it goes back there once it fits again (RestingPlace).
     private readonly RestingPlace resting = new();
     private bool placing;
-    private void KeepOnScreen()
+    private void KeepOnScreen() { if (AreaOf(this) is { } area) Place(ActualWidth, ActualHeight, area); }
+    // The working area of the screen a window is on, in the window's units; null before it has a handle.
+    private static ScreenArea? AreaOf(Window window)
     {
-        if (PresentationSource.FromVisual(this) is not { CompositionTarget: { } target }) return;
-        var area = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+        if (PresentationSource.FromVisual(window) is not { CompositionTarget: { } target }) return null;
+        var area = Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
         var corner = target.TransformFromDevice.Transform(new Point(area.Left, area.Top)); var far = target.TransformFromDevice.Transform(new Point(area.Right, area.Bottom));
-        Place(ActualWidth, ActualHeight, new ScreenArea(corner.X, corner.Y, far.X, far.Y));
+        return new ScreenArea(corner.X, corner.Y, far.X, far.Y);
     }
     private void Place(double width, double height, ScreenArea area)
     {
@@ -1661,7 +1667,7 @@ public partial class MainWindow : Window
     private void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (!IsVisible) return;
-        GuardedTick("Showing the window", () => { RenderHero(); RenderParty(); TickTasks(); RenderRetry(); RenderBusy(); RenderBackdrop(); });
+        GuardedTick("Showing the window", () => { RenderHero(); RenderParty(); TickTasks(); RenderRetry(); RenderBusy(); RenderBackdrop(); FitScreen(); });
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, FitWindow);
     }
     private void Window_StateChanged(object? sender, EventArgs e) { if (WindowState == WindowState.Normal) Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, FitWindow); }
@@ -1678,11 +1684,52 @@ public partial class MainWindow : Window
         if (resting.Pushed || sizedAway) { sizedAway = false; KeepOnScreen(); }
         NativeWindows.Repaint(source.Handle);
     }
-    // ----- Windows' contrast themes (#16) -----
+    // ----- Readable: the size and Windows' contrast themes (#16) -----
+    // The size chosen in Settings scales the content of the card, compact mode, Settings and What's new (Zoom); their windows
+    // follow it, and the card stays on its screen as when it grows by itself.
+    private double zoom = 1;
+    private void SetSize(int percent, bool persist)
+    {
+        var size = CardSize.Nearest(percent); var before = zoom; zoom = size / 100.0;
+        preferences = preferences with { Size = size };
+        if (persist) { PreferencesStore.Save(preferences); Log.Info($"The size is {size} %."); }
+        Zoom.UseTips(zoom); Zoom.Use(RootBorder, zoom); Zoom.Use(settings.RootBorder, zoom); settings.Width = SettingsWidth * zoom;
+        if (whatsNew is { } news) { Zoom.Use(news.RootBorder, zoom); news.Width *= zoom / before; news.Height *= zoom / before; Inside(news); }
+        FitScreen(); Inside(settings);
+    }
+    private const double SettingsWidth = 340, SettingsHeight = 680;
+    // What is taller than its screen has room for scrolls: the card between its controls and its footer (CardScroll), the
+    // other windows as they always did. Looked at again when a window shows, was moved or Windows' settings changed.
+    private void FitScreen()
+    {
+        if (AreaOf(this) is { } mine) RootBorder.MaxHeight = CardSize.Tallest(mine, preferences.Size);
+        double Room(Window window) => AreaOf(window) is { } area ? area.Bottom - area.Top : double.PositiveInfinity;
+        settings.MaxHeight = Math.Min(SettingsHeight * zoom, Room(settings)); if (whatsNew is { } news) news.MaxHeight = Room(news);
+    }
+    // Settings and What's new open over the card, wherever that is, and grow with the size chosen in them: once laid out,
+    // they are brought back onto their screen.
+    private void Inside(Window window) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+    {
+        if (!window.IsVisible || window.WindowState != WindowState.Normal || AreaOf(window) is not { } area) return;
+        var (left, top) = Placement.Clamp(window.Left, window.Top, window.ActualWidth, window.ActualHeight, area);
+        if (left != window.Left) window.Left = left;
+        if (top != window.Top) window.Top = top;
+    });
+    // The wheel over a list in the card moves the list, and at its end the card, while the card scrolls at all. An open
+    // drop-down list is a window of its own and keeps the wheel.
+    private void CardScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (CardScroll.ScrollableHeight <= 0) return;
+        var at = e.OriginalSource as DependencyObject;
+        for (; at is not null && at != CardScroll; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+            if (at is ScrollViewer list && (e.Delta > 0 ? list.VerticalOffset > 0 : list.VerticalOffset < list.ScrollableHeight - 0.5)) return;
+        if (at is null) return;
+        CardScroll.ScrollToVerticalOffset(CardScroll.VerticalOffset - e.Delta * 0.4); e.Handled = true;
+    }
     // A contrast theme (Windows' settings → Accessibility) puts its colours in place of the app's, also when it is switched
     // while Odyle runs; what only a colour told then has a sign too (Warns, the hollow dot of a stale player, the ring's
     // thin track). Windows says so on a system thread, several times for one switch, and also for much else.
-    private void WindowsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => GuardedTick("Following Windows' settings", () => UseContrast(contrastTheme())));
+    private void WindowsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => GuardedTick("Following Windows' settings", () => { UseContrast(contrastTheme()); FitScreen(); }));
     // The theme Windows has on; checks replace it.
     private Func<ContrastTheme?> contrastTheme = Palette.OfWindows;
     private static string Warns => Palette.Contrast ? "⚠ " : "";
@@ -2901,7 +2948,7 @@ public partial class MainWindow : Window
         // Quitting already (an update found at start while the user quits) is not repeated.
         if (quitting) return;
         quitting = true;
-        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= WindowsChanged; }
+        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= WindowsChanged; }
         // A restart from the tray (an update at start with Windows) stays in the tray.
         var hidden = !IsVisible;
         SavePosition(); link.Heartbeat.Stop(); clock.Stop(); publishDelay.Stop(); partyTimer.Stop(); updates.Timer.Stop(); positionTimer.Stop(); link.RetryTimer.Stop(); npcapTimer.Stop(); traceTimer?.Stop(); WriteTrace();

@@ -22,13 +22,15 @@ namespace Odyle.Reader;
 // NotificationSound: Windows plays its notification sound with Odyle's notifications on this PC (on unless turned off).
 // TrayAllowed and QuietHours: the account's tray channel and quiet hours as its server said them last, for the warning of
 // an interrupted reading (ReaderWatch) while the server cannot be asked; null until it said them.
+// Size: how large the card, compact mode and the app's windows are, in percent (CardSize; its nearest step counts).
 // Everything else is configured on the dashboard.
 public sealed record Preferences(bool StayOnTop = false, bool ShowTasks = false, string Language = "auto", double? Left = null, double? Top = null,
     bool RemindRuns = true, string[]? RemindedRuns = null, string NotifiedUpdate = "", bool AutostartOffered = false, bool RemindRunsMoved = false,
     bool CompactMode = false, string CompactHotkey = CompactStrip.DefaultHotkey, string SeenVersion = "", bool ConfirmQuit = true, string[]? RemindedResets = null, string HiddenAnnouncement = "",
     bool FadeInGame = false, bool FollowGame = false, bool DiscordStatus = false, bool Acrylic = false, int AcrylicOpacity = 70,
     bool CharactersByCap = false, bool NotificationSound = true,
-    bool? TrayAllowed = null, QuietHours? QuietHours = null);
+    bool? TrayAllowed = null, QuietHours? QuietHours = null,
+    int Size = CardSize.Usual);
 public static class PreferencesStore
 {
     // Checks point this at a temporary file so they never touch the user's preferences.

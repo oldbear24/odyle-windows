@@ -78,6 +78,8 @@
     <TextBlock Style="{StaticResource Group}" Text="WINDOW"/>
     <Border Style="{StaticResource SettingsTile}">
      <StackPanel>
+      <!-- The size of the card, compact mode and these windows (CardSize), on top of Windows' own scale -->
+      <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Left" Text="Size" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="SizeInput" DisplayMemberPath="Name" SelectedValuePath="Percent" ToolTip="How large the card, compact mode, Settings and What's new are, on top of Windows' own scale; it applies at once" AutomationProperties.Name="Size"/></DockPanel>
       <CheckBox x:Name="StayOnTopToggle" Content="Stay on top of other windows" ToolTip="Keeps the card above the game in windowed or borderless mode"/>
       <CheckBox x:Name="TasksToggle" Content="Show daily &amp; weekly tasks beside the card" Margin="0,10,0,0" ToolTip="Your checklist from the dashboard; tick tasks off here"/>
       <CheckBox x:Name="AutostartToggle" Content="Start with Windows" Margin="0,10,0,0" ToolTip="Starts Odyle in the tray when you sign in to Windows"/>
