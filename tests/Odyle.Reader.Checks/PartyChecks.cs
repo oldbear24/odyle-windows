@@ -286,7 +286,8 @@ static partial class ReaderChecks
         Field("snapshots").SetValue(window, new[] { Room(planned) }); Call(window, "RenderRunChip");
         Field("snapshots").SetValue(window, new[] { Room() }); Call(window, "RenderRunChip");
         Check(Control<TextBlock>(window, "RunChipNotice") is { Visibility: Visibility.Visible, Text: var cancelled } && cancelled.StartsWith("Fire Temple at ", StringComparison.Ordinal) && cancelled.EndsWith(" was cancelled", StringComparison.Ordinal) && Control<TextBlock>(window, "RunChipLabel").Visibility == Visibility.Collapsed, "a cancelled run of yours says so");
-        Field("chipNoticeUntil").SetValue(window, DateTimeOffset.MinValue); Call(window, "RenderRunChip");
+        // How long it says so is RunCard's (the Core checks); a forgotten run takes it along.
+        Call(window, "ForgetRun"); Call(window, "RenderRunChip");
         Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Collapsed, "no run, no chip");
         // A character none of your rooms can see says so on the card, with a link to the dashboard.
         Field("characters").SetValue(window, new[] { Member("c1", "u", "Ayla", 130) }); Field("currentCharacterId").SetValue(window, "c1");

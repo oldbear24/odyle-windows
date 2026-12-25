@@ -331,6 +331,12 @@ public partial class MainWindow : Window
     };
     private Brush Brush(string key) => (Brush)FindResource(key);
     private Character? CurrentCharacter => Array.Find(characters, c => c.Id == currentCharacterId);
+    // What the window knows now, for the classes that decide what the card shows (RunCard); made anew for each render.
+    private CardFacts Facts() => new(DateTimeOffset.UtcNow, serverOffset)
+    {
+        Connected = api is not null, Offline = Offline, AccountId = accountId, Characters = characters, Character = CurrentCharacter,
+        Rooms = rooms, Snapshots = snapshots, PerCube = odylePerCube, Rules = clockRules, Maps = maps,
+    };
     private void ShowConnected(bool connected)
     {
         settings.JoinPanel.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
@@ -432,12 +438,6 @@ public partial class MainWindow : Window
     {
         if (left < TimeSpan.Zero) left = TimeSpan.Zero;
         return $"{(int)left.TotalHours}:{left.Minutes:00}";
-    }
-    // A countdown to the second for the card's HUD lines: 1:12:04, or 4:05 under an hour.
-    private static string Countdown(TimeSpan left)
-    {
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        return left.TotalHours >= 1 ? $"{(int)left.TotalHours}:{left.Minutes:00}:{left.Seconds:00}" : $"{left.Minutes}:{left.Seconds:00}";
     }
     // The tray menu as it opens: the reader's state, Start or Stop reader, whether the tasks show,
     // and the account's characters, the fullest first (equal ones: the longest unread first), each
@@ -640,50 +640,34 @@ public partial class MainWindow : Window
         PartyModeLabel.ToolTip = realtime?.LastProblem is { } problem ? T("Live updates are off: {0}", T(problem)) : T("Live updates are not connected; the party is fetched every 15 seconds.");
         RenderRunChip(); RenderCompact();
     }
-    // The next planned run under the card: soonest first, ones you go to before others, with a
-    // countdown and Going, or Waitlisted while a full run has no place for you. A run you had joined that
-    // was cancelled or moved says so for 30 minutes.
-    private NextRun? chipRun; private string chipNotice = ""; private DateTimeOffset chipNoticeUntil;
-    // Another account, or none: the runs and what became of them were the previous one's.
-    private void ForgetRun() { chipRun = null; chipNotice = ""; chipNoticeUntil = DateTimeOffset.MinValue; }
+    // The next planned run under the card, with what became of the one before (RunCard decides both).
+    private ShownRun shownRun = ShownRun.None;
+    private void ForgetRun() => shownRun = ShownRun.None;
     private void RenderRunChip()
     {
-        var now = DateTimeOffset.UtcNow + serverOffset;
-        if (RunChip.Change(chipRun, snapshots, now) is { } change) { chipNotice = change; chipNoticeUntil = now.AddMinutes(30); }
-        var next = api is null ? null : RunChip.Pick(snapshots, accountId, now);
-        chipRun = next; RenderRunCubes();
+        var card = Facts(); shownRun = RunCard.Follow(shownRun, card); RenderRunCubes();
         // Variant C: the RUN tile counts down to it to the second.
-        RunCountdown.Text = next is null ? "—" : next.StartsAt > now ? Countdown(next.StartsAt - now) : T("now");
-        var notice = now < chipNoticeUntil ? chipNotice : "";
-        RunChipBox.Visibility = next is not null || notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        RunChipLabel.Text = next is null ? "" : RunChip.Line(next, now); RunChipLabel.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
-        RunChipNotice.Text = notice; RunChipNotice.Visibility = notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var viewer = next is not null && next.Room.Role == "viewer";
-        RunGoingButton.Visibility = next is null || viewer ? Visibility.Collapsed : Visibility.Visible;
-        RunGoingButton.Content = next is { Going: true } ? T("Going ✓") : next is { Waiting: true } ? T("Waitlisted") : T("Join");
+        var run = RunCard.Show(shownRun, card.ServerNow); RunCountdown.Text = run.Countdown;
+        RunChipBox.Visibility = run.Any ? Visibility.Visible : Visibility.Collapsed;
+        RunChipLabel.Text = run.Line; RunChipLabel.Visibility = run.Line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RunChipNotice.Text = run.Notice; RunChipNotice.Visibility = run.Notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RunGoingButton.Visibility = run.CanAnswer ? Visibility.Visible : Visibility.Collapsed; RunGoingButton.Content = run.Answer; RunGoingButton.ToolTip = run.AnswerHint;
         // Join stands out in mint; once you joined, the button quietens.
-        if (next is { Joined: true }) RunGoingButton.Style = (Style)FindResource("Secondary"); else RunGoingButton.ClearValue(StyleProperty);
-        RunGoingButton.ToolTip = next is { Going: true } ? T("You are going · click to leave this run")
-            : next is { Waiting: true } ? T("The run is full and you are waiting for a place · click to leave the waitlist") : T("Go to this run");
+        if (run.Joined) RunGoingButton.Style = (Style)FindResource("Secondary"); else RunGoingButton.ClearValue(StyleProperty);
     }
-    // Your cubes for that run while its dungeon costs something else than the card counts with (#124), else null: the run's
-    // line then says its own count and cost, and the card's cubes and compact mode's name theirs, so the two never look
-    // like one. A viewer brings no character.
+    // Your cubes for that run while its dungeon has a cost of its own, else null (RunCard.Cubes), for its line and compact mode.
     private RunCubes? runCubes;
     private void RenderRunCubes()
     {
-        var run = chipRun; var snapshot = run is null || run.Room.Role == "viewer" ? null : Array.Find(snapshots, s => s.Room.Id == run.Room.Id);
-        var cubes = snapshot is null ? null : RunReadiness.Of(snapshot, run!.Run, accountId, characters, DateTimeOffset.UtcNow + serverOffset, clockRules, odylePerCube);
-        runCubes = cubes is { } own && own.Cost != odylePerCube ? own : null;
-        RunCubesLabel.Text = runCubes is { } shown ? RunChip.CubesLine(shown, CurrentCharacter?.Id) : "";
-        RunCubesLabel.ToolTip = runCubes is { } explained ? RunChip.CubesHint(run!, explained) : null;
+        var card = Facts(); runCubes = RunCard.Cubes(shownRun.Next, card);
+        RunCubesLabel.Text = runCubes is { } shown ? RunChip.CubesLine(shown, card.Character?.Id) : "";
+        RunCubesLabel.ToolTip = runCubes is { } explained ? RunChip.CubesHint(shownRun.Next!, explained) : null;
         RunCubesLabel.Visibility = runCubes is null ? Visibility.Collapsed : Visibility.Visible;
-        CubeWord.Text = heroValue is not { } value ? (api is not null || Offline ? T("cubes") : "")
-            : runCubes is null ? Tn(value / odylePerCube, "cube", "cubes") : Tn(value / odylePerCube, "cube at {1}", "cubes at {1} each", odylePerCube);
+        CubeWord.Text = RunCard.CubeWord(heroValue, named: runCubes is not null, card);
     }
     private async void RunGoing_Click(object sender, RoutedEventArgs e) => await Guarded("Going to a planned run", async () =>
     {
-        if (api is not { } current || chipRun is not { } run) return;
+        if (api is not { } current || shownRun.Next is not { } run) return;
         RunGoingButton.IsEnabled = false;
         try { await current.GoingAsync(run.Room.Id, run.Run.Id, !run.Joined); Log.Info($"{(run.Joined ? "Left" : "Joined")} the planned run {run.Run.Id}."); await RefreshPartyAsync(); }
         // ObjectDisposedException: the account was disconnected meanwhile.
@@ -790,7 +774,7 @@ public partial class MainWindow : Window
         // under the tiles the rest of the clock's line (when the pool is full, or that it is and loses each tick).
         var now = DateTimeOffset.UtcNow;
         NextLabel.Text = state is { Full: true } ? T("NATURAL POOL") : T("NEXT +{0}", state?.Tick ?? (clockRules ?? ClockRules.Default).Tick);
-        RefillCountdown.Text = state is { Full: true } ? T("full") : state is { Next: { } next } ? Countdown(next - now) : "—";
+        RefillCountdown.Text = state is { Full: true } ? T("full") : state is { Next: { } next } ? Times.Countdown(next - now) : "—";
         var rest = state is null ? "" : OdyleClock.Line(state with { Next = null }, now, reading is not null);
         OdyleClockLabel.Text = flag.Length > 0 && rest.Length > 0 ? $"{flag} · {rest}" : flag.Length > 0 ? flag : rest;
         // Shown on the card only while the pool is nearly full or full; otherwise the first tile's tooltip has the whole line.
@@ -1358,7 +1342,7 @@ public partial class MainWindow : Window
         if (!preferences.DiscordStatus || api is null || capture is null || !gamePresent || !attribution.Playing || CurrentCharacter is not { } character) return null;
         var reading = attribution.Latest;
         if (reading is not null ? !attribution.OwnerSettled : !character.Confirmed) return null;
-        return DiscordPresence.Dress(DiscordPresence.Activity(character.CharacterName, reading?.Total ?? character.Value, odylePerCube, CardClock(), chipRun, DateTimeOffset.UtcNow + serverOffset, gameSince), api.Endpoint, character, UsesPaths());
+        return DiscordPresence.Dress(DiscordPresence.Activity(character.CharacterName, reading?.Total ?? character.Value, odylePerCube, CardClock(), shownRun.Next, DateTimeOffset.UtcNow + serverOffset, gameSince), api.Endpoint, character, UsesPaths());
     }
     private void RenderDiscordNote()
     {
@@ -1519,7 +1503,7 @@ public partial class MainWindow : Window
             line.Inlines.Add(new System.Windows.Documents.Run(lead) { Foreground = accent, FontWeight = FontWeights.Bold }); line.Inlines.Add(new System.Windows.Documents.Run(" " + rest));
         }
         Line(CompactRefill, clock is { Full: false, Next: not null } ? $"+{clock.Tick}" : "", CapBrush(OdyleClock.Level(clock, DateTimeOffset.UtcNow), "Mint"), clock?.Next is { } tick ? Hours(tick - DateTimeOffset.UtcNow) : "");
-        Line(CompactRun, chipRun is { } planned && planned.StartsAt > now ? T("RUN") : "", Brush("Amber"), chipRun is { } soon ? Countdown(soon.StartsAt - now) + (runCubes is { } cubes ? " · " + RunChip.CubesLine(cubes, CurrentCharacter?.Id) : "") : "");
+        Line(CompactRun, shownRun.Next is { } planned && planned.StartsAt > now ? T("RUN") : "", Brush("Amber"), shownRun.Next is { } soon ? Times.Countdown(soon.StartsAt - now) + (runCubes is { } cubes ? " · " + RunChip.CubesLine(cubes, CurrentCharacter?.Id) : "") : "");
         CompactRun.ToolTip = RunCubesLabel.ToolTip;
         CompactRefill.Visibility = CompactRefill.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactClock.Visibility = CompactRun.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
