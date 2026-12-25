@@ -37,20 +37,36 @@ Compress-Archive -Path (Join-Path $output '*') -DestinationPath $archive -Force
 Write-Checksum $archive
 if (!$SelfContained) { Write-Output 'Small package requires Microsoft .NET 10 Desktop Runtime. Use -SelfContained to bundle it.' }
 if ($Installer) {
-  # Inno Setup 6 compiles installer/odyle.iss; on a build machine without it, Chocolatey installs it.
+  # Inno Setup compiles installer/odyle.iss, and its own setup program is part of every installer, so
+  # releases use one known version: raise it here, to one Chocolatey has. On a build machine without
+  # Inno Setup, Chocolatey installs it.
+  $innoVersion = '6.7.1'
   function Find-Iscc {
+    # The folders of version 6 first: the path may lead to a newer major version installed beside it.
+    foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) { if (Test-Path -LiteralPath $candidate) { return $candidate } }
     $command = Get-Command iscc -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) { if (Test-Path -LiteralPath $candidate) { return $candidate } }
     return $null
   }
+  # ISCC.exe carries no version in its file properties; the compiler names it before it refuses the empty script.
+  function Get-IsccVersion([string]$Path) {
+    $ErrorActionPreference = 'Continue'
+    foreach ($line in @(& $Path '/O-' 'NUL' 2>$null)) { if ($line -match '^Compiler engine version: Inno Setup (\S+)') { return $Matches[1] } }
+    return '(unknown version)'
+  }
   $iscc = Find-Iscc
-  if (!$iscc) {
-    if (!(Get-Command choco -ErrorAction SilentlyContinue)) { throw 'Inno Setup 6 (iscc) is missing. Install it from https://jrsoftware.org/isinfo.php.' }
-    choco install innosetup -y --no-progress
-    if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed.' }
+  # GitHub's Windows image brings an Inno Setup of its own choice: another version is replaced there.
+  if (!$iscc -or ($env:CI -and (Get-IsccVersion $iscc) -ne $innoVersion)) {
+    if (!(Get-Command choco -ErrorAction SilentlyContinue)) { throw "Inno Setup $innoVersion (iscc) is missing. Install it from https://jrsoftware.org/isinfo.php." }
+    choco install innosetup "--version=$innoVersion" --allow-downgrade -y --no-progress
+    if ($LASTEXITCODE -ne 0) { throw "Installing Inno Setup $innoVersion failed." }
     $iscc = Find-Iscc
     if (!$iscc) { throw 'Inno Setup was installed, but ISCC.exe was not found.' }
+  }
+  $installedInno = Get-IsccVersion $iscc
+  if ($installedInno -ne $innoVersion) {
+    if ($env:CI) { throw "Inno Setup $innoVersion must build the installer, but $iscc is $installedInno." }
+    Write-Output "Notice: releases are built with Inno Setup $innoVersion; this installer is built with $installedInno."
   }
   $appVersion = if ($Version) { $Version } else { (Select-Xml -Path (Join-Path $odyleRoot 'src/Odyle.Reader/Odyle.Reader.csproj') -XPath '/Project/PropertyGroup/Version' | Select-Object -First 1).Node.InnerText }
   # One installer per CPU architecture: odyle-<version>-win-x64-setup.exe and odyle-<version>-win-arm64-setup.exe.
