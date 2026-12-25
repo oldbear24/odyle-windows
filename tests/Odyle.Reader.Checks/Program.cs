@@ -129,6 +129,7 @@ static partial class ReaderChecks
         Add("run-open", RunOpenScenario);
         Add("run-answers", RunAnswersScenario);
         Add("run-answer-gone", RunAnswerGoneScenario);
+        Add("run-focus", RunFocusScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
@@ -585,6 +586,16 @@ static partial class ReaderChecks
         Check(window.IsVisible && window.Left == 300 && window.Top == 200 && window.ActualWidth < width && window.ActualHeight < height, "compact mode keeps the window where it is and only makes it smaller");
         Call(window, "SetCompact", false, false); Settle();
         Check(window.Left == 300 && window.Top == 200 && Math.Abs(window.ActualWidth - width) < 1, "the full card comes back in the same place");
+        // The next run opened at the bottom edge (#126) pushes the card up, and closed the card is back where it was.
+        ShowRun(window, new RunServer { Room = () => RunRoom(DateTimeOffset.UtcNow.AddMinutes(50), ["l", "k", "n", "b", "u"], []) }); Settle();
+        var bottom = SystemParameters.WorkArea.Bottom; var low = Math.Floor(bottom - window.ActualHeight); window.Top = low; Settle();
+        Click(window, "RunToggle"); Settle(); Call(window, "SavePosition");
+        Check(window.Top < low && window.Top + window.ActualHeight <= bottom + 1 && PreferencesStore.Load().Top == low, $"the opened run pushes the card from {low} to {window.Top}, which is not remembered: {PreferencesStore.Load().Top}");
+        Click(window, "RunToggle"); Settle();
+        Check(window.Top == low, $"closed, the card is back at {low}: {window.Top}");
+        Click(window, "RunToggle"); Settle(); window.Top -= 50; var moved = window.Top; Settle(); Click(window, "RunToggle"); Settle();
+        Check(window.Top == moved, $"moved while open it stays at {moved}: {window.Top}");
+        Call(window, "ForgetRun"); Field("snapshots").SetValue(window, Array.Empty<RoomSnapshot>()); Field("rooms").SetValue(window, Array.Empty<Room>()); window.Link.Api = null; Field("characters").SetValue(window, Array.Empty<Character>()); Call(window, "RenderParty"); Call(window, "RenderHero"); window.Top = 200; Settle();
         // The window fits its content each time it shows (FitWindow): a fitting window is left as it is, and one whose
         // size missed its content (here size-to-content off and the window resized, as a resize from outside leaves it)
         // is fitted again when it shows, and the log says so.

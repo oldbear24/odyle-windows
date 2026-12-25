@@ -15,15 +15,17 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 ## 1.9.0 · 2026-12-25
 
 ### New
-- **Your next run, at a glance.** Under the run, the card now says how many have a place, how many wait for one and how many are ready: *3/5 going · 1 waiting · ≈2 ready*. Ready means enough Odyle for a cube of that dungeon when the run starts, counted as on the room's page. *≈* means that somebody counts by an estimate, and the line turns mint once everyone is ready.
+- **Your next run, at a glance.** Under the run, the card now says how many have a place, how many wait for one and how many are ready: *5/5 going · 1 waiting · ≈3 ready*. Ready means enough Odyle for a cube of that dungeon when the run starts, counted as on the room's page. *≈* means that somebody counts by an estimate, and the line turns mint once everyone is ready. Once the run has started, only who goes stays there.
 - **Click the run to open it.** You see who goes with which character, how much Odyle each has for the start and what they are short of. Players the app does not read right now show an estimate (*≈*), and one without a reading says so. The open run also names who waits for a place, a missing tank or healer, and from when everyone should have a cube.
 - **Answer from the card.** Choose which of your characters you bring, join, leave, say you can't come, or open the room on the dashboard. Planning, moving and cancelling runs stay on the dashboard, and viewers only read.
 
 ### Changed
-- A run you said you can't come to no longer takes the place of the next one you can.
+- A run you said you can't come to no longer takes the place of the next one you can. One you opened stays open until you close it, while the RUN countdown, compact mode and the Discord status already follow your next run.
+- A run that has begun says so: *started 5m ago*.
 
 ### Fixed
-- Every run you joined is watched now. When one is cancelled or moved, the card says so also while it shows another run.
+- Every run you joined is watched now. When one is cancelled or moved, the card says so also while it shows another run, with the date when it is more than a day ahead.
+- When something that opens on the card pushes it up from the edge of the screen, the card goes back to its place once that closes, and Odyle no longer remembers the pushed place as yours.
 - An answer to a run or a ticked task that fails after you disconnected or changed the account no longer leaves an error at the bottom of the card.
 - When the server does not answer in time, the run and the checklist say so in your language.
 - The Czech party line counts players who are not live correctly: *2 nejsou živě*, *5 není živě*.

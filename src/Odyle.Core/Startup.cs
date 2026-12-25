@@ -82,3 +82,20 @@ public static class Placement
     public static (double Left, double Top) Clamp(double left, double top, double width, double height, ScreenArea area) =>
         (Math.Max(area.Left, Math.Min(left, area.Right - width)), Math.Max(area.Top, Math.Min(top, area.Bottom - height)));
 }
+// The place the player gave the window, while something that made it larger (the opened run, a longer party list, the
+// checklist) pushed it from there to stay on its screen: once there is room again it goes back, unless the player moved it
+// meanwhile, and only the player's place is remembered.
+public sealed class RestingPlace
+{
+    private (double Left, double Top)? given;
+    public bool Pushed => given is not null;
+    // Where a window at left and top belongs with that size.
+    public (double Left, double Top) Fit(double left, double top, double width, double height, ScreenArea area)
+    {
+        var wanted = given ?? (left, top); var fit = Placement.Clamp(wanted.Left, wanted.Top, width, height, area);
+        given = fit == wanted ? null : wanted;
+        return fit;
+    }
+    public void Moved() => given = null;
+    public (double Left, double Top) Kept(double left, double top) => given ?? (left, top);
+}

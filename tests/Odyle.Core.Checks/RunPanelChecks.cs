@@ -29,7 +29,7 @@ static class RunPanelChecks
 
     public static void Run()
     {
-        Counted(); Opened(); Everyone(); MissingRoles(); Choosing(); Answers(); OlderServers(); Watched();
+        Counted(); Opened(); Begun(); Everyone(); MissingRoles(); Choosing(); Answers(); OlderServers(); Watched();
         Console.WriteLine("Who goes to the next run and is ready, the opened run, the character you bring, older servers and every joined run passed.");
     }
 
@@ -44,10 +44,18 @@ static class RunPanelChecks
         RoomSnapshot Two(Character l, double start = 90) => Room(Run(start, ["u", "l"]), size: 0, members: [("u", [C("u1", 160)]), ("l", [l])]);
         Check(RunPanel.Counts(Party(Two(C("l1", 80)))) == "2 going · 2 ready", Party(Two(C("l1", 80))).AllReady, RunPanel.Counts(Party(Two(C("l1", 70)))) == "2 going · ≈2 ready", RunPanel.Counts(Party(Two(C("l1", 80, 300, 300)))) == "2 going · ≈2 ready", "read now, brought by a tick, and saved hours ago");
         // The same run moved before the tick: what the tick brings is no longer counted.
-        Check(RunPanel.Counts(Party(Two(C("l1", 70), 50))) == "2 going · 1 ready", RunPanel.Counts(Party(Two(C("l1", 70), 60))) == "2 going · ≈2 ready", RunPanel.Counts(Party(Two(C("l1", 70), -5))) == "2 going · 1 ready", "a moved start counts with the ticks up to the new one, and a started run with none ahead");
+        Check(RunPanel.Counts(Party(Two(C("l1", 70), 50))) == "2 going · 1 ready", RunPanel.Counts(Party(Two(C("l1", 70), 60))) == "2 going · ≈2 ready", RunPanel.Counts(Party(Two(C("l1", 70), 61))) == "2 going · ≈2 ready", "a moved start counts with the ticks up to the new one");
         // Nobody going says nothing; nobody read is not "0 ready".
         Check(RunPanel.Counts(Party(Room(Run(90, [])))) == "", RunPanel.CountsHint(Party(Room(Run(90, [])))) == "", RunPanel.Counts(Party(Room(Run(90, ["k", "t"]), members: [("k", []), ("t", [Unread("t1")])]))) == "2/5 going", "nobody going, and nobody with a reading");
         Check(RunPanel.Counts(Party(Room(Run(90, ["k", "t"]), members: [("k", [C("k1", 10)]), ("t", [])]))) == "2/5 going · 0 ready", "one known to be short");
+        string Of(int ready, int of) { Attendee Has(int value) => new("p", "P", C("p1", value), false, Presence.Live, value, 80); return RunPanel.CountsHint(party with { Rows = [.. Enumerable.Repeat(Has(80), ready), .. Enumerable.Repeat(Has(0), of - ready)] }); }
+        try
+        {
+            Localizer.Use("cs");
+            Check(Of(1, 5) == "1 z 5 si na začátku otevře kostku · 80 Odyle", Of(2, 5) == "2 z 5 si na začátku otevřou kostku · 80 Odyle", Of(4, 5) == "4 z 5 si na začátku otevřou kostku · 80 Odyle", Of(5, 5) == "5 z 5 si na začátku otevře kostku · 80 Odyle", "the sentence in Czech: " + Of(2, 5));
+            Check(new[] { 1, 2, 4, 5 }.Select(n => RunPanel.Counts(party with { Waiting = [], Rows = Enumerable.Repeat(party.Rows[4], n).ToArray() })).SequenceEqual(["jde 1/5", "jdou 2/5", "jdou 4/5", "jde 5/5"]), "of a party's size in Czech");
+        }
+        finally { Localizer.Use("en"); }
         try { Localizer.Use("cs"); Check(RunPanel.Counts(party) == "jde 5/5 · čekají 2 · ≈3 připravení", string.Join("|", new[] { 1, 2, 4, 5 }.Select(n => RunPanel.Counts(party with { Size = 0, Waiting = [], Rows = Enumerable.Repeat(party.Rows[4], n).ToArray() }))) == "jde 1|jdou 2|jdou 4|jde 5", "in Czech: " + RunPanel.Counts(party)); }
         finally { Localizer.Use("en"); }
     }
@@ -69,6 +77,28 @@ static class RunPanelChecks
         var soon = Open(Room(Run(20, ["k", "u"], ["u"]), members: [("k", [C("k1", 70)])]));
         Check(Line(soon.Players[0]) == "K|k1|Live|70|short 10|", soon.Waiting == "Waiting for a place: you", soon.Players.Length == 1, "short by a live reading, and you waiting: " + Line(soon.Players[0]));
         Check(Open(room, named: true).Cost == "", Open(room with { Catalog = [new("Fire Temple", 0, true, 5)] }, named: true).Cost == "40 Odyle per cube (unconfirmed)", "a cost the card names already is not said twice, an unconfirmed one is");
+    }
+
+    // From its start on a run says who goes and what each holds now: whoever opened a cube has less than its cost, and is
+    // neither short nor the reason why fewer are ready.
+    static void Begun()
+    {
+        (string User, Character[] Characters)[] members = [("u", [C("u1", 160), C("u2", 200, 300, 300)]), ("k", [C("k1", 0)]), ("l", [C("l1", 70, 300, 300)]), ("n", [Unread("n1")]), ("b", [])];
+        RoomSnapshot Of(double start) => Room(Run(start, ["u", "k", "l", "n", "b"], ["b"]), size: 4, members: members);
+        var ahead = Of(0.01); var begun = Of(0); var party = Party(begun);
+        Check(RunPanel.Counts(Party(ahead)) == "4/4 going · 1 waiting · ≈2 ready", party.Started && RunPanel.Counts(party) == "4/4 going · 1 waiting", RunPanel.CountsHint(party) == "", "the moment it starts nobody is counted as ready: " + RunPanel.Counts(Party(ahead)) + " / " + RunPanel.Counts(party));
+        var all = Party(Room(Run(0, ["u"]), members: members[0]));
+        Check(all.AllReady && !RunPanel.AllReady(all), RunPanel.AllReady(Party(Room(Run(5, ["u"]), members: members[0]))), "nor is the line mint");
+        var open = Open(begun); string[] rows = open.Players.Select(Line).ToArray();
+        Check(rows.SequenceEqual(["You|u1|Live|160||", "K|k1|Live|0||", "L|l1|Offline|≈85||", "N||Unknown|no reading||"]), "what each holds now, nobody short: " + string.Join("  ", rows));
+        Check(open is { Everyone: "", Waiting: "Waiting for a place: B", Cost: "80 Odyle per cube", CanSayCant: true }, open.Players[2].Hint == "l1 · estimated from 70 Odyle read 5h ago · ≈85 now by the Odyle clock, if nothing was spent", !open.Players.Any(p => p.Spoken.Contains("enough") || p.Spoken.Contains("short") || p.Spoken.Contains("at the start")), "and no word of the start: " + open.Players[2].Hint);
+        Check(open.Choice!.Hint.Contains("their Odyle now", StringComparison.Ordinal) && open.Choice.Characters.Select(c => c.Odyle).SequenceEqual(["160", "160", "≈215"]), Open(ahead).Choice!.Hint.Contains("for the start of the run", StringComparison.Ordinal), "the list says the same: " + open.Choice.Hint);
+        // Your own cubes too, and how long ago it was.
+        var next = RunChip.Pick([begun], "l", now)!; var cubes = RunReadiness.Of(begun, next.Run, "l", [], now, null, 40);
+        Check(cubes is { Started: true, Now: 0, AtStart: 1 } && RunChip.CubesHint(next, cubes).EndsWith("\n≈1 cube now by the Odyle clock, if nothing was spent", StringComparison.Ordinal), "your cubes: " + RunChip.CubesHint(next, cubes));
+        Check(RunChip.Line(next, now) == "Fire Temple · starting now · Evening", RunChip.Line(next, now.AddSeconds(59)) == "Fire Temple · starting now · Evening", RunChip.Line(next, now.AddMinutes(5)) == "Fire Temple · started 5m ago · Evening", "the line after the start");
+        try { Localizer.Use("cs"); Check(RunChip.Line(next, now.AddMinutes(5)) == "Fire Temple · začal před 5 min · Evening", "in Czech"); }
+        finally { Localizer.Use("en"); }
     }
 
     static void Everyone()
@@ -132,14 +162,18 @@ static class RunPanelChecks
         RunView Shown(RoomSnapshot room, bool open) => RunCard.Show(RunCard.Follow(ShownRun.None, Facts(room)), now, open);
         var full = Room(Run(90, ["a", "b", "k"], ["k"]), size: 2); var going = Room(Run(90, ["u", "k"])); var viewer = Room(Run(90, ["k"]), "viewer");
         Check(Shown(going, false).Answer == "Going ✓", Shown(going, true).Answer == "Leave", Shown(full, true) is { Answer: "Join", AnswerHint: "The run is full · join to wait for a place" }, Shown(viewer, true).CanAnswer == false, "opened, the button says what it does");
+        Check(RunPanel.Spoken("Fire Temple · in 1h 30m · Evening", "5/5 going · 1 waiting", "2 cubes at 80 Odyle each", false) == "Fire Temple · in 1h 30m · Evening · 5/5 going · 1 waiting · 2 cubes at 80 Odyle each · show the details", RunPanel.Spoken("Fire Temple · in 1h 30m · Evening", "", "", true) == "Fire Temple · in 1h 30m · Evening · hide the details", "a screen reader hears what the row shows, then what a press does");
         Check(Shown(Room(Run(90, ["a", "b"]) with { Waiting = null }, size: 2), true).AnswerHint == "Go to this run", "a server without a waitlist gives a place");
         Check(Open(viewer) is { CanSayCant: false, Choice: null, Players.Length: 1 }, Open(Room(Run(90, ["k"], cant: ["u"]))) is { CanSayCant: true, Cant: true }, "a viewer only reads; an answer given shows");
         // A run you cannot come to makes room for the next one you can, unless it is the only one or open.
         var cannot = Run(30, ["k"], cant: ["u"]); var other = Run(90, ["k"]) with { Id = "run2" }; var both = Room(cannot) with { Runs = [cannot, other] };
         Check(RunChip.Pick([both], "u", now)?.Run.Id == "run2", RunChip.Pick([Room(cannot)], "u", now) is { Cant: true, Run.Id: "run1" }, RunChip.Pick([both], "u", now, "run1")?.Run.Id == "run1", "one you cannot come to goes last");
-        // The opened run stays through a refresh that brings another first, and leaves with its time or when it is gone.
-        var joined = Run(20, ["u"]) with { Id = "run3" }; var busier = Room(other) with { Runs = [joined, other] };
-        Check(RunChip.Pick([busier], "u", now)?.Run.Id == "run3", RunCard.Follow(ShownRun.None, Facts(busier), "run2").Next?.Run.Id == "run2", RunCard.Follow(ShownRun.None, Facts(busier), "gone").Next?.Run.Id == "run3", RunChip.Pick([busier], "u", now.AddMinutes(106), "run2") is null, "no refresh swaps the run under an answer");
+        // The opened run stays on the card through a refresh that brings another first, and leaves with its time or when it is
+        // gone. What counts down is your next run all the while.
+        var joined = Run(20, ["u"]) with { Id = "run3", Dungeon = "Ice Cave" }; var busier = Room(other) with { Runs = [joined, other] };
+        var held = RunCard.Follow(ShownRun.None, Facts(busier), "run2");
+        Check(held is { Next.Run.Id: "run3", OnCard.Run.Id: "run2" }, RunCard.Follow(ShownRun.None, Facts(busier), "gone") is { Next.Run.Id: "run3", OnCard.Run.Id: "run3" }, RunCard.Follow(held, Facts(busier) with { Now = now.AddMinutes(106) }, "run2") is { Next: null, OnCard: null }, "no refresh swaps the run under an answer");
+        Check(RunCard.Show(held, now, open: true) is { Countdown: "20:00", Line: "Fire Temple · in 1h 30m · Evening", Answer: "Join" }, RunCard.Show(RunCard.Follow(held, Facts(busier)), now) is { Countdown: "20:00", Line: "Ice Cave · in 20m · Evening", Answer: "Going ✓" }, "open, the tile counts down to the next run; closed, the card shows it too");
     }
 
     static void OlderServers()
@@ -168,6 +202,12 @@ static class RunPanelChecks
         Check(cancelled.Next?.Run.Id == "run1" && Told(cancelled).StartsWith("Ice Cave at ", StringComparison.Ordinal) && Told(cancelled).EndsWith(" was cancelled", StringComparison.Ordinal), "one you waited for, cancelled behind the shown one: " + Told(cancelled));
         var moved = RunCard.Follow(held, Facts(first, second with { Runs = [cave with { StartsAt = At(260) }, days] }));
         Check(moved.Next?.Run.Id == "run1" && Told(moved).StartsWith("Ice Cave moved to ", StringComparison.Ordinal), "moved: " + Told(moved));
+        // Moved within a day the weekday says it, by a week it takes the date: it is the same weekday and time.
+        string Moved(double minutes) => Told(RunCard.Follow(held, Facts(first, second with { Runs = [cave with { StartsAt = At(minutes) }, days] })));
+        string On(double minutes, string format) => "Ice Cave moved to " + now.AddMinutes(minutes).ToLocalTime().ToString(format, Localizer.Culture);
+        Check(Moved(1440) == On(1440, "ddd HH:mm"), Moved(1441) == On(1441, "ddd d MMM HH:mm"), Moved(200 + 7 * 1440) == On(200 + 7 * 1440, "ddd d MMM HH:mm"), "moved by exactly a week: " + Moved(200 + 7 * 1440));
+        var invite = new RunInvite("r", "r1", "Evening", "Ice Cave", At(200 + 7 * 1440), "Lumina");
+        Check(invite.Notice(now).Text == "Evening · " + now.AddMinutes(200 + 7 * 1440).ToLocalTime().ToString("ddd d MMM HH:mm", Localizer.Culture), (invite with { StartsAt = At(200) }).Notice(now).Text == "Evening · " + now.AddMinutes(200).ToLocalTime().ToString("ddd HH:mm", Localizer.Culture), "an invitation says the date the same way: " + invite.Notice(now).Text);
         // One beyond the day the card looks ahead names its day.
         var later = Told(RunCard.Follow(held, Facts(first, second with { Runs = [cave] })));
         Check(later == $"Sky Tower on {now.AddMinutes(3000).ToLocalTime().DateTime.ToString("ddd d MMM HH:mm", Localizer.Culture)} was cancelled", "days ahead: " + later);

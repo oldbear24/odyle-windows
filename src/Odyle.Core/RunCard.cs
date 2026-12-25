@@ -3,13 +3,14 @@ namespace Odyle.Core;
 // What became of a run you had joined, said until a moment.
 public sealed record RunNotice(string RunId, string Text, DateTimeOffset Until);
 // The planned runs as the card holds them from one render to the next, which is how a cancelled or moved one is noticed:
-// the run it shows, every run you joined as the snapshots last had them, and what became of those.
-public sealed record ShownRun(NextRun? Next, NextRun[] Joined, RunNotice[] Notices)
+// Next, which the RUN tile, compact mode and the Discord status go by; OnCard, the one under the tiles: the same, or the run
+// you opened as long as it is one of them; every run you joined as the snapshots last had them, and what became of those.
+public sealed record ShownRun(NextRun? Next, NextRun? OnCard, NextRun[] Joined, RunNotice[] Notices)
 {
     // Another account, or none: the runs and what became of them were the previous one's.
-    public static readonly ShownRun None = new(null, [], []);
+    public static readonly ShownRun None = new(null, null, [], []);
 }
-// What the card shows of it: the RUN tile's countdown, the run's line and the notice ("" without one), and the button
+// What the card shows of it: the RUN tile's countdown to the next run, the line of the run under it and the notice ("" without one), and the button
 // that answers (not for a viewer), which is quiet once you joined.
 public sealed record RunView(string Countdown, string Line, string Notice, bool CanAnswer, bool Joined, string Answer, string AnswerHint)
 {
@@ -29,12 +30,13 @@ public static class RunCard
     // joined run can only be read from new snapshots.
     public static ShownRun Follow(ShownRun before, CardFacts card, string? open = null, bool news = true)
     {
-        var next = card.Connected ? RunChip.Pick(card.Snapshots, card.AccountId, card.ServerNow, open) : null;
-        if (!news) return before with { Next = next };
+        var next = card.Connected ? RunChip.Pick(card.Snapshots, card.AccountId, card.ServerNow) : null;
+        var shown = open is null || next is null ? next : RunChip.Pick(card.Snapshots, card.AccountId, card.ServerNow, open);
+        if (!news) return before with { Next = next, OnCard = shown };
         var told = before.Joined.Select(run => (run.Run.Id, Text: RunChip.Change(run, card.Snapshots, card.ServerNow))).Where(x => x.Text is not null)
             .Select(x => new RunNotice(x.Id, x.Text!, card.ServerNow + NoticeFor)).ToArray();
         // News of a run replaces what was said of it before.
-        return new(next, card.Connected ? Some(RunChip.Joined(card.Snapshots, card.AccountId)) : [], Some([.. before.Notices.Where(n => n.Until > card.ServerNow && !told.Any(t => t.RunId == n.RunId)), .. told]));
+        return new(next, shown, card.Connected ? Some(RunChip.Joined(card.Snapshots, card.AccountId)) : [], Some([.. before.Notices.Where(n => n.Until > card.ServerNow && !told.Any(t => t.RunId == n.RunId)), .. told]));
     }
     static T[] Some<T>(T[] list) => list.Length > 0 ? list : [];
 
@@ -42,8 +44,8 @@ public static class RunCard
     // says your answer.
     public static RunView Show(ShownRun run, DateTimeOffset now, bool open = false)
     {
-        var next = run.Next;
-        return new(next is null ? "—" : next.StartsAt > now ? Times.Countdown(next.StartsAt - now) : Localizer.T("now"),
+        var next = run.OnCard;
+        return new(run.Next is not { } soonest ? "—" : soonest.StartsAt > now ? Times.Countdown(soonest.StartsAt - now) : Localizer.T("now"),
             next is null ? "" : RunChip.Line(next, now), string.Join("\n", run.Notices.Where(n => now < n.Until).Select(n => n.Text)),
             next is not null && next.Room.Role != "viewer", next is { Joined: true },
             next is { Joined: true } && open ? Localizer.T("Leave") : next is { Going: true } ? Localizer.T("Going ✓") : next is { Waiting: true } ? Localizer.T("Waitlisted") : Localizer.T("Join"),

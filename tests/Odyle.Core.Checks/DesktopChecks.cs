@@ -26,6 +26,13 @@ static class DesktopChecks
         Check(Placement.OnScreen(100, 100, screens), Placement.OnScreen(2000, 700, screens), Placement.OnScreen(-30, 0, screens), "a position whose caption is on a screen is restored");
         Check(!Placement.OnScreen(2000, 900, screens), !Placement.OnScreen(5000, 100, screens), !Placement.OnScreen(-2000, 100, screens), !Placement.OnScreen(100, -100, screens), "a position on a disconnected screen is not");
         Check(Placement.Clamp(1800, 900, 280, 300, screens[0]) == (1640, 740), Placement.Clamp(100, 100, 280, 300, screens[0]) == (100, 100), Placement.Clamp(-30, -5, 280, 300, screens[0]) == (0, 0), Placement.Clamp(10, 10, 2500, 1200, screens[0]) == (0, 0), "a window is kept on its screen");
+        // Pushed by its own growth, a window goes back once it fits again; the player's own move ends that, and only the
+        // player's place is kept.
+        var rest = new RestingPlace(); var low = (100.0, 700.0);
+        Check(rest.Fit(100, 700, 310, 300, screens[0]) == low && !rest.Pushed, rest.Fit(100, 700, 310, 500, screens[0]) == (100, 540), rest.Pushed && rest.Kept(100, 540) == low, "growing pushes it up, and its place is remembered");
+        Check(rest.Fit(100, 540, 310, 600, screens[0]) == (100, 440), rest.Fit(100, 440, 310, 400, screens[0]) == (100, 640), rest.Fit(100, 640, 310, 300, screens[0]) == low && !rest.Pushed && rest.Kept(100, 700) == low, "it follows its size up and back down to where it was");
+        rest.Fit(100, 700, 310, 500, screens[0]); rest.Moved();
+        Check(rest.Kept(100, 200) == (100, 200), rest.Fit(100, 200, 310, 300, screens[0]) == (100, 200), "moved meanwhile, it stays where the player put it");
         // Compact mode: the other members' characters online in your rooms, each once, live first; and its shortcuts.
         var moment = DateTimeOffset.Parse("2026-10-16T12:00:00Z"); string Ago(int seconds) => moment.AddSeconds(-seconds).ToString("yyyy-MM-dd HH:mm:ss.fffZ");
         Character Seen(string id, string user, string name, int value, int seconds, bool? shared = null) => new(id, user, name, "Lumiel", "GLOBAL_EU", value, true, true, Ago(600), Ago(seconds), "packet", Shared: shared);

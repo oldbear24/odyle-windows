@@ -33,13 +33,16 @@ static partial class ReaderChecks
                 return await Answer().WaitAsync(token);
             }
             if (route.StartsWith("/api/odyle/snapshot/", StringComparison.Ordinal)) { Refreshes++; return Json(HttpStatusCode.OK, JsonSerializer.Serialize(Room(), web)); }
-            return Json(HttpStatusCode.OK, route == "/api/odyle/rooms" ? JsonSerializer.Serialize(new { rooms = new[] { Room().Room }, odylePerCube = 40 }, web) : "{}");
+            return Json(HttpStatusCode.OK, route == "/api/odyle/rooms" ? JsonSerializer.Serialize(new { rooms = new[] { Room().Room }, odylePerCube = 40, clock = NoTickSoon }, web) : "{}");
         }
         public static Task<HttpResponseMessage> TimesOut() => Task.FromException<HttpResponseMessage>(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 12 seconds elapsing."));
     }
+    // The natural pool's only tick is half a day away: these scenarios run at any time of the day, and what a tick before the
+    // start or since the last reading brings is the Core checks', whose clock stands still.
+    static ClockRules NoTickSoon => ClockRules.Default with { TickHours = [(DateTimeOffset.UtcNow.Hour + 12) % 24] };
     static PartyApi ShowRun(MainWindow window, RunServer server)
     {
-        var current = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.Api = current;
+        var current = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.Api = current; Field("clockRules").SetValue(window, NoTickSoon);
         Field("accountId").SetValue(window, "u"); var room = server.Room();
         Field("rooms").SetValue(window, new[] { room.Room }); Field("characters").SetValue(window, room.Members[0].Characters); Field("currentCharacterId").SetValue(window, "c1");
         Call(window, "ForgetRun"); Fetched(window, room); return current;
@@ -57,9 +60,10 @@ static partial class ReaderChecks
         Check(!Seen(window, "RunDetails") && Text("RunCountsLabel").Text == "5/5 going · 1 waiting · ≈3 ready" && (string)Control<Button>(window, "RunGoingButton").Content == "Waitlisted", "closed: seats, the queue, who is ready and your answer: " + Text("RunCountsLabel").Text);
         // A keyboard and a screen reader open it the same way: a button with its own name and what the lines say.
         var toggle = Control<Button>(window, "RunToggle");
-        Check(toggle.Focusable && toggle.IsTabStop && AutomationProperties.GetName(toggle) == "Fire Temple · show the details" && AutomationProperties.GetHelpText(toggle) == "5/5 going · 1 waiting · ≈3 ready", "the row has a name: " + AutomationProperties.GetName(toggle) + " / " + AutomationProperties.GetHelpText(toggle));
+        bool Says(string end) => System.Text.RegularExpressions.Regex.IsMatch(AutomationProperties.GetName(toggle), @"^Fire Temple · in (49|50)m · The evening expedition · 5/5 going · 1 waiting · ≈3 ready · 4 cubes at 80 Odyle each · " + end + "$");
+        Check(toggle.Focusable && toggle.IsTabStop && Says("show the details"), "it says what the row shows, then what a press does: " + AutomationProperties.GetName(toggle));
         Click(window, "RunToggle");
-        Check(Seen(window, "RunDetails") && AutomationProperties.GetName(toggle) == "Fire Temple · hide the details" && (string)Control<Button>(window, "RunGoingButton").Content == "Leave", "a click opens it in place, and the answer says what it does");
+        Check(Seen(window, "RunDetails") && Says("hide the details") && (string)Control<Button>(window, "RunGoingButton").Content == "Leave", "a click opens it in place, and the answer says what it does");
         var players = (RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource;
         Check(players.Length == 5 && players[1] is { Row: { Name: "Kaelen", Odyle: "72", Lacks: "short 8" }, Character: "  KaelenAlt" } && Text("RunWaitingLabel").Text == "Waiting for a place: you" && Text("RunEveryoneLabel").Text.StartsWith("Everyone can open a cube from ≈ ", StringComparison.Ordinal), "its players, the queue and the earliest time for all: " + string.Join(", ", players.Select(p => p.Row)));
         // On a surface nobody sees, as in a window: the rows read as text to a screen reader, each with the player's words.
@@ -86,7 +90,16 @@ static partial class ReaderChecks
         Check(Seen(window, "RunDetails") && ReferenceEquals(players, Control<ItemsControl>(window, "RunPlayers").ItemsSource), "a refresh with nothing new keeps the rows");
         var sooner = new PlannedRun("run8", "Ice Cave", Stamp(start.AddMinutes(-20)), "", "l", ["u"], [], [], []);
         Fetched(window, room with { Runs = [sooner, .. room.Runs!] });
+        string Strip() => string.Concat(Text("CompactRun").Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
+        bool Soon(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, @"^(RUN )?(29|30):\d\d$");
         Check(Seen(window, "RunDetails") && Text("RunChipLabel").Text.StartsWith("Fire Temple · ", StringComparison.Ordinal), "the open run stays under the pointer: " + Text("RunChipLabel").Text);
+        // The tile, compact mode and the Discord status go by the next run meanwhile, at that run's own cost.
+        Check(Soon(Text("RunCountdown").Text), "the tile counts down to the next run: " + Text("RunCountdown").Text);
+        Call(window, "SetCompact", true, false); Call(window, "RenderCompact");
+        Check(Soon(Strip()) && Text("CompactCubes").Text == "9 cubes" && Text("CompactRun").ToolTip is null, "compact mode too: " + Strip() + " / " + Text("CompactCubes").Text);
+        Call(window, "SetCompact", false, false);
+        Check(Seen(window, "RunDetails") && Text("RunChipLabel").Text.StartsWith("Fire Temple · ", StringComparison.Ordinal), "back from compact mode it is still open");
+        Check(DiscordState(window)?.StartsWith("Ice Cave · in ", StringComparison.Ordinal) == true, "and the Discord status: " + DiscordState(window));
         Click(window, "RunToggle");
         Check(!Seen(window, "RunDetails") && Control<ItemsControl>(window, "RunPlayers").ItemsSource is null && Text("RunChipLabel").Text.StartsWith("Ice Cave · ", StringComparison.Ordinal), "the next click closes it, and the soonest run takes its place");
         // The seconds between change only the countdown: what a click or a refresh counted is not counted again.
@@ -95,6 +108,13 @@ static partial class ReaderChecks
         Check(Equals(counted, Field("runCountedAt").GetValue(window)) && ReferenceEquals(players, Control<ItemsControl>(window, "RunPlayers").ItemsSource), "a second passing counts nobody again");
         Field("runCountedAt").SetValue(window, DateTimeOffset.UtcNow.AddSeconds(-31)); Call(window, "Tick");
         Check(!Equals(counted, Field("runCountedAt").GetValue(window)), "twice a minute it does, since a live player goes stale by the time alone");
+        // The start itself: from that second on nobody is ready or short, without waiting for a refresh.
+        var due = RunRoom(DateTimeOffset.UtcNow.AddSeconds(1.5), ["l", "k", "u"], []); Call(window, "ForgetRun"); Fetched(window, due); Click(window, "RunToggle");
+        Check(Text("RunCountsLabel").Text == "3/5 going · 2 ready" && ((RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource)[1].Row.Lacks == "short 8", "a second before the start: " + Text("RunCountsLabel").Text);
+        await Task.Delay(1700); Call(window, "Tick"); var begun = (RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource;
+        Check(Text("RunCountsLabel").Text == "3/5 going" && Text("RunCountsLabel").ToolTip is null && begun.All(p => p.Row is { Lacks: "", Ready: false }) && begun[1].Row.Odyle == "72" && !Seen(window, "RunEveryoneLabel"), "from the start on: " + Text("RunCountsLabel").Text);
+        Check(((string)Control<ComboBox>(window, "RunBringInput").ToolTip).Contains("their Odyle now", StringComparison.Ordinal), "and in the list: " + Control<ComboBox>(window, "RunBringInput").ToolTip);
+        Call(window, "ForgetRun"); Fetched(window, room); Click(window, "RunToggle");
         // Gone while open: cancelled, and nothing is left open for the next one.
         Fetched(window, room with { Runs = [] });
         Check(!Seen(window, "RunHead") && !Seen(window, "RunDetails") && Seen(window, "RunChipNotice") && Field("openRun").GetValue(window) is null, "a run cancelled while open closes with its notice");
@@ -123,6 +143,47 @@ static partial class ReaderChecks
         }
         public static void Settle() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         public void Dispose() { Source.RootVisual = null; Source.Dispose(); window.Content = card; }
+    }
+
+    // The state line Discord would show, for the character on the card.
+    static string? DiscordState(MainWindow window)
+    {
+        var game = window.Attribution; Call(window, "SetDiscordStatus", true, false); Field("capture").SetValue(window, new PacketCapture()); Field("gamePresent").SetValue(window, true);
+        game.ConnectionNamed = true; game.GameName = "TestHero"; game.GameKey = game.DetectedKey = game.OwnerKey = "TestHero|2304";
+        try { return ((DiscordActivity?)Call(window, "PresenceNow"))?.State; }
+        finally { Field("capture").SetValue(window, null); Field("gamePresent").SetValue(window, false); game.Reset(); Call(window, "SetDiscordStatus", false, false); }
+    }
+
+    // The keyboard after an answer: back on what gave it, though that was disabled while the answer was on its way.
+    static async Task RunFocusScenario(MainWindow window)
+    {
+        var start = DateTimeOffset.UtcNow.AddMinutes(50); var room = RunRoom(start, ["l", "k"], []);
+        var server = new RunServer { Room = () => room }; ShowRun(window, server); Click(window, "RunToggle"); Call(window, "RunGoing_Click", window, new RoutedEventArgs()); await Until(() => server.Sent.Count == 1 && Control<Button>(window, "RunGoingButton").IsEnabled, 200);
+        using var hosted = new HostedCard(window);
+        foreach (var name in new[] { "RunGoingButton", "RunCantButton" })
+        {
+            var button = Control<Button>(window, name); var gate = new TaskCompletionSource<HttpResponseMessage>(); server.Answer = () => gate.Task; var sent = server.Sent.Count;
+            button.Focus(); Check(button.IsKeyboardFocused, "the keyboard is on " + name);
+            Click(window, name); await Until(() => server.Sent.Count == sent + 1, 200); HostedCard.Settle();
+            Check(!button.IsEnabled && !button.IsKeyboardFocused, name + " is off while its answer is on its way, and lost the keyboard to " + Keyboard.FocusedElement);
+            gate.SetResult(Json(HttpStatusCode.OK, "{}")); await Until(() => button.IsEnabled, 200);
+            Check(button.IsKeyboardFocused, name + " has the keyboard again: " + Keyboard.FocusedElement);
+        }
+        // A choice from the open list, for a run not joined and for one joined, where it is an answer.
+        var bring = Control<ComboBox>(window, "RunBringInput"); server.Answer = () => Task.FromResult(Json(HttpStatusCode.OK, "{}"));
+        foreach (var joined in new[] { false, true })
+        {
+            if (joined) { room = RunRoom(start, ["l", "k", "u"], []); Fetched(window, room); }
+            var sent = server.Sent.Count; bring.Focus(); bring.IsDropDownOpen = true; HostedCard.Settle();
+            ((ComboBoxItem)bring.ItemContainerGenerator.ContainerFromIndex(2)).Focus(); HostedCard.Settle();
+            if (joined) server.Answer = () => { room = RunRoom(start, ["l", "k", "u"], [], picks: new() { ["u"] = "c2" }); return Task.FromResult(Json(HttpStatusCode.OK, "{}")); };
+            bring.SelectedValue = "c2"; bring.IsDropDownOpen = false; await Until(() => server.Sent.Count == sent + (joined ? 1 : 0) && bring.IsEnabled, 200); await Task.Delay(400);
+            Check(bring.IsKeyboardFocused && Chosen(window) == "c2", $"after a choice (joined: {joined}) the keyboard is on the list: " + Keyboard.FocusedElement);
+        }
+        // Meanwhile the player went elsewhere: the keyboard stays there.
+        var last = new TaskCompletionSource<HttpResponseMessage>(); server.Answer = () => last.Task; var leave = Control<Button>(window, "RunGoingButton"); leave.Focus(); Click(window, "RunGoingButton");
+        var elsewhere = Control<Button>(window, "RunRoomButton"); elsewhere.Focus(); last.SetResult(Json(HttpStatusCode.OK, "{}")); await Until(() => leave.IsEnabled, 200);
+        Check(elsewhere.IsKeyboardFocused, "an answer takes the keyboard from nobody: " + Keyboard.FocusedElement);
     }
 
     static async Task RunAnswersScenario(MainWindow window)

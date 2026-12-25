@@ -2,11 +2,11 @@ namespace Odyle.Core;
 
 // Your cubes for a planned run (#124): Cost is what a cube of its dungeon takes, Character the one you bring (null when
 // none of yours with a reading is shared in the run's room), Now the cubes it holds and AtStart the ones it is expected
-// to hold when the run starts.
-public sealed record RunCubes(int Cost, bool Unconfirmed = false, Character? Character = null, bool Picked = false, int Now = 0, int AtStart = 0);
+// to hold when the run starts, or holds now once it has (Started).
+public sealed record RunCubes(int Cost, bool Unconfirmed = false, Character? Character = null, bool Picked = false, int Now = 0, int AtStart = 0, bool Started = false);
 // One player with a place on a run (#126) and the character they bring: none when nothing of theirs with a reading is
 // shared in the room, and State Unknown also for one they picked that nobody read yet. AtStart is the Odyle it is
-// expected to hold when the run starts, Cost what a cube of the dungeon takes.
+// expected to hold when the run starts (now, once it has), Cost what a cube of the dungeon takes.
 public sealed record Attendee(string User, string Name, Character? Character, bool Picked, Presence State, int AtStart, int Cost)
 {
     public bool Known => Character is not null && State != Presence.Unknown;
@@ -20,8 +20,9 @@ public sealed record Attendee(string User, string Name, Character? Character, bo
 }
 // Who goes to a run and who of them can open a cube, by the dashboard's rules: Rows are the players with a place, in the
 // order they answered, Waiting those waiting for one, Size the dungeon's party size (0 when not set) and
-// Missing the roles ("tank", "healer") nobody of the party brings.
-public sealed record RunParty(int Cost, bool Unconfirmed, int Size, Attendee[] Rows, (string User, string Name)[] Waiting, string[] Missing)
+// Missing the roles ("tank", "healer") nobody of the party brings. Started: the start is over, and who has less than a
+// cube's cost may well have opened theirs, so nobody is called ready or short any more (RunPanel).
+public sealed record RunParty(int Cost, bool Unconfirmed, int Size, Attendee[] Rows, (string User, string Name)[] Waiting, string[] Missing, bool Started = false)
 {
     public int Ready => Rows.Count(r => r.Claims);
     public bool AllReady => Rows.Length > 0 && Ready == Rows.Length;
@@ -63,11 +64,12 @@ public static class RunReadiness
     // snapshot counts with its newer reading, so the run follows the card at once.
     public static RunCubes Of(RoomSnapshot snapshot, PlannedRun run, string accountId, IReadOnlyCollection<Character> mine, DateTimeOffset now, ClockRules? rules, int perCube)
     {
-        var cost = Cost(snapshot, run.Dungeon, perCube); var answer = new RunCubes(cost, Unconfirmed(snapshot, run.Dungeon));
+        var cost = Cost(snapshot, run.Dungeon, perCube); var answer = new RunCubes(cost, Unconfirmed(snapshot, run.Dungeon), Started: Started(run, now));
         // A pick nobody read yet holds nothing to count.
         return Attends(snapshot, run, accountId, mine, now, rules, cost) is { Known: true } brings
             ? answer with { Character = brings.Character, Picked = brings.Picked, Now = brings.Character!.Value / cost, AtStart = brings.AtStart / cost } : answer;
     }
+    public static bool Started(PlannedRun run, DateTimeOffset now) => Readiness.Parse(run.StartsAt) is { } at && at <= now;
     static bool Unconfirmed(RoomSnapshot snapshot, string dungeon) => Listed(snapshot, dungeon) is { Unconfirmed: true };
     static Attendee Attends(RoomSnapshot snapshot, PlannedRun run, string user, IReadOnlyCollection<Character> mine, DateTimeOffset now, ClockRules? rules, int cost)
     {
@@ -91,7 +93,7 @@ public static class RunReadiness
         var cost = Cost(snapshot, run.Dungeon, perCube); var attendees = run.Attendees ?? [];
         var rows = attendees.Where(run.Goes).Select(user => Attends(snapshot, run, user, mine, now, rules, cost)).ToArray();
         return new(cost, Unconfirmed(snapshot, run.Dungeon), Math.Max(0, Listed(snapshot, run.Dungeon)?.PartySize ?? 0), rows,
-            attendees.Where(run.Waits).Select(user => (user, NameOf(snapshot, user))).ToArray(), Missing(rows.Select(r => r.Character?.ClassName).ToArray(), snapshot.ClassRoles ?? []));
+            attendees.Where(run.Waits).Select(user => (user, NameOf(snapshot, user))).ToArray(), Missing(rows.Select(r => r.Character?.ClassName).ToArray(), snapshot.ClassRoles ?? []), Started(run, now));
     }
 
     static readonly string[] Watched = ["tank", "healer"];

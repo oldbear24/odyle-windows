@@ -371,6 +371,19 @@ static partial class ReaderChecks
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Field("preferences").SetValue(window, new Preferences(Left: -40000, Top: -40000)); Call(window, "RestorePosition");
         Check(window.WindowStartupLocation == WindowStartupLocation.CenterScreen && window.Left == area.Left + 40, "a position on a screen that is gone opens centred instead");
+        // What opens on the card near the bottom edge pushes it up, and closing it brings it back. The pushed place is never
+        // saved; the player's own move is, and then the card stays there.
+        new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle(); var screen = new ScreenArea(area.Left, area.Top, area.Right, area.Bottom); var low = area.Bottom - 320;
+        void Sized(double height) => Call(window, "Place", MainWindow.CardWidth, height, screen);
+        double Remembered() { Call(window, "RememberPosition"); return PreferencesStore.Load().Top ?? double.NaN; }
+        window.Left = area.Left + 40; window.Top = low; Sized(300);
+        Check(window.Top == low && Remembered() == low, "a card that fits stays: " + window.Top);
+        Sized(500);
+        Check(window.Top == area.Bottom - 500 && Remembered() == low, $"a panel pushes it to {window.Top}, and {Remembered()} stays remembered");
+        Sized(300);
+        Check(window.Top == low && window.Left == area.Left + 40 && Remembered() == low, "closed, it is back: " + window.Top);
+        Sized(500); window.Top = area.Top + 60; Sized(300);
+        Check(window.Top == area.Top + 60 && Remembered() == area.Top + 60, "moved by the player meanwhile, it stays there: " + window.Top);
         Field("preferences").SetValue(window, kept);
     }
     static void CzechScenario()
