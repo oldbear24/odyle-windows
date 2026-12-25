@@ -26,6 +26,12 @@ public sealed class TcpReceiveStream
     // copy per 64 KB received instead of a fresh 64 KB array per segment.
     private readonly byte[] history = new byte[HistoryBytes * 2];
     private int historyLength;
+    // Counted for the report (StreamCounters); the capture gives every stream of an adapter the same ones.
+    public StreamCounters Counters { get; init; } = new();
+    // Why the last Feed that threw did; the resync says it.
+    public ResyncReason Refusal { get; private set; }
+    public int WaitingSegments => pending.Count;
+    public int WaitingBytes => pendingBytes;
     public DateTimeOffset? GapSince { get; private set; }
     public void Reset() { resume = next ?? resume; next = null; pending.Clear(); pendingBytes = 0; historyLength = 0; GapSince = null; }
     // The connection's SYN: its sequence number is the server's initial one and the first data
@@ -58,12 +64,12 @@ public sealed class TcpReceiveStream
         if (payload.Length == 0) return;
         if (next is null && resume is { } delivered)
         {
-            if (unchecked((int)(sequence + (uint)payload.Length - delivered)) <= 0) return;
+            if (unchecked((int)(sequence + (uint)payload.Length - delivered)) <= 0) { Counters.Duplicates++; return; }
             // A segment reaching past the last delivered byte resumes right after it, without repeating it.
             next = unchecked((int)(sequence - delivered)) < 0 ? delivered : sequence;
         }
         next ??= sequence;
-        var distance = unchecked((int)(sequence - next.Value));
+        var distance = unchecked((int)(sequence - next.Value)); Refusal = ResyncReason.Conflict;
         CheckOverlap(sequence, payload, next.Value - (uint)historyLength, history.AsSpan(0, historyLength));
         foreach (var piece in pending) CheckOverlap(sequence, payload, piece.Key, piece.Value);
         if (distance > 0)
@@ -71,11 +77,12 @@ public sealed class TcpReceiveStream
             // A retransmission of a held segment adds nothing, and a longer one only its additional bytes: neither
             // may overflow buffers that have room for it (#134).
             var held = pending.TryGetValue(sequence, out var old) ? old.Length : 0;
-            if (held >= payload.Length) return;
+            if (held >= payload.Length) { Counters.Duplicates++; return; }
+            Refusal = ResyncReason.Overflow;
             if (distance > PendingLimit || held == 0 && pending.Count >= PendingSegments || pendingBytes - held + payload.Length > PendingLimit) throw new InvalidDataException("TCP gap exceeds buffer limit.");
-            pending[sequence] = payload.ToArray(); pendingBytes += payload.Length - held; GapSince ??= DateTimeOffset.UtcNow; return;
+            pending[sequence] = payload.ToArray(); pendingBytes += payload.Length - held; if (GapSince is null) { GapSince = DateTimeOffset.UtcNow; Counters.Gaps++; } return;
         }
-        var first = Take(sequence, payload);
+        var first = Take(sequence, payload); if (first < 0) Counters.Duplicates++;
         // In the dictionary's order, as before: the held segments the stream has reached.
         while (pending.Count > 0)
         {
@@ -84,7 +91,7 @@ public sealed class TcpReceiveStream
             if (ready.Count == 0) break;
             foreach (var key in ready) { var bytes = pending[key]; pending.Remove(key); pendingBytes -= bytes.Length; var start = Take(key, bytes); if (start >= 0) released.Add((bytes, start)); }
         }
-        ready.Clear();
+        ready.Clear(); Refusal = ResyncReason.Unreadable;
         if (pending.Count == 0) GapSince = null;
         try
         {
@@ -192,6 +199,8 @@ public sealed class OdyleDecoder
     public OdyleDecoder(bool startsAligned = true) { this.startsAligned = startsAligned; synchronized = startsAligned; }
     /// <summary>True once a frame boundary is known. A midstream start or a resync waits for a protocol heartbeat.</summary>
     public bool Synchronized => synchronized;
+    /// <summary>Counts the frames read, for the report.</summary>
+    public StreamCounters Counters { get; init; } = new();
     public event Action<PacketCandidate>? Candidate;
     /// <summary>The game's id of the character switched to: an own-character message with another id than before on this connection, also one whose name, server or class cannot be read (no IdentityObserved follows then).</summary>
     public event Action<ulong>? CharacterChanged;
@@ -295,7 +304,7 @@ public sealed class OdyleDecoder
             var header = Header(data[Math.Min(next, data.Length)..], out _, out _);
             if (header == FrameHeader.Invalid) continue;
             if (header == FrameHeader.Incomplete) { Drop(i); return false; }
-            Drop(next); synchronized = probation = true; return true;
+            Drop(next); synchronized = probation = true; Counters.Frames++; return true;
         }
         if (data.Length > 10) Drop(data.Length - 10);
         return false;
@@ -337,6 +346,7 @@ public sealed class OdyleDecoder
             finally { ArrayPool<byte>.Shared.Return(rented); }
             return;
         }
+        Counters.Frames++;
         FrameObserved?.Invoke(BinaryPrimitives.ReadUInt16BigEndian(frame), frame.Length - 2);
         // PvP stats turned off: the players seen and hit are forgotten with the next frame of any kind.
         if (pvpRead && ReadPvp?.Invoke() != true) { pvpRead = false; pvp.Forget(); }

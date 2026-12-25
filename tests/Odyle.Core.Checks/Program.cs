@@ -20,6 +20,7 @@ run.Add("Connection", ConnectionChecks.Run);
 run.Add("Desktop", DesktopChecks.Run);
 run.Add("Discord", DiscordChecks.Run);
 run.Add("Setup", SetupChecks.Run);
+run.Add("Watch", WatchChecks.Run);
 run.Add("Realtime", RealtimeChecks.Run);
 run.Add("RealtimeClient", RealtimeClientChecks.Run);
 run.Add("Answer", AnswerChecks.Run);

@@ -6,7 +6,7 @@ namespace Odyle.Reader;
 // Which character owns the reading the reader decoded last (W#90: moved out of MainWindow, which renders
 // it and sends it). The character always comes from the game; the user cannot pick one.
 //
-// Latest: the reading decoded last, shown on the card at once; LatestAt when it came.
+// Latest: the reading decoded last, shown on the card at once; LatestAt when it came, ChangedAt since when it is that value.
 // GameKey: identity the game last named (UnknownOwner after a switch it has not named yet), GameName its
 // name and GameId its id in the game, 0 when unknown. DetectedKey: that identity once saved to the
 // account. OwnerKey: identity that owns Latest, "" while undecided.
@@ -31,7 +31,7 @@ namespace Odyle.Reader;
 // The game goes on while a request of the app holds its operations lock, so a name can be handled long after the game
 // said it (said, below), with the next character's snapshot already read. A name does not claim a snapshot that came after
 // it (Moments.Names): HeldAt, ResyncedAt and OdyleMissingAt say when what waits for a name came. All these are Moments,
-// never the wall clock, which Windows may set back; only LatestAt, which is shown, is a time of day.
+// never the wall clock, which Windows may set back; only LatestAt and ChangedAt, which are shown, are times of day.
 // SaidAt: when the game said the last name or switch handled here; an older name tried again is out of date
 // (Outdated). NamesWaiting: names and switches the game said that are not handled yet, the one being handled among them.
 // LoadedAt: the last world load. Every one of 681 snapshots of December 2026 came with a world load within a second, and
@@ -40,6 +40,10 @@ namespace Odyle.Reader;
 // Unnamed: the game does not say who plays, or this build no longer understands it (a patch): a reading has waited for a
 // name for two minutes since the first world load after the last one, or since it lost its owner when that was later. Later loads do not restart that; a name
 // ends it (heardAt, also one not handled yet), and so does the game closing. A switch to a character it cannot name does not.
+//
+// NamedSinceLogin: how often the game named a character since it last came up, while the reader saw that login from its start:
+// 0 once a connection was joined midstream or lost packets, or the PC slept, since the login's snapshot may have passed then.
+// SnapshotUnread: a snapshot came since in which no Odyle was found. Both tell a game patch from a quiet game (ReaderWatch).
 //
 // The publish delay (the window's timer) runs while a reading waits for its owner; when it runs out the
 // window calls AttributePending.
@@ -51,7 +55,7 @@ internal sealed class ReaderAttribution
     // reset runs whenever the attribution starts over (the window resets what follows the named character).
     internal ReaderAttribution(DispatcherTimer publishDelay, Action? reset = null) { delay = publishDelay; this.reset = reset; }
     internal PacketCandidate? Latest;
-    internal DateTimeOffset LatestAt;
+    internal DateTimeOffset LatestAt, ChangedAt;
     internal TimeSpan PendingSince, NamedAt, SaidAt, HeldAt, ResyncedAt, OdyleMissingAt, LoadedAt;
     internal TimeSpan LoadingSince { get; private set; }
     private TimeSpan heardAt;
@@ -79,13 +83,14 @@ internal sealed class ReaderAttribution
     internal bool NamedSaved => GameId != 0 && DetectedKey == GameKey;
     internal void Reset()
     {
-        Named = null; GameKey = ""; GameName = ""; DetectedKey = ""; OwnerKey = ""; GameId = 0; NameDue = false; NamedHasReading = false; OdyleMissingDue = false; OdyleMissingKey = ""; IdentityDue = false; ConnectionNamed = false; ConnectionRead = false; gone = false; goneAt = SaidAt = LoadedAt = LoadingSince = heardAt = default;
+        Named = null; GameKey = ""; GameName = ""; DetectedKey = ""; OwnerKey = ""; GameId = 0; NameDue = false; NamedHasReading = false; OdyleMissingDue = false; OdyleMissingKey = ""; IdentityDue = false; ConnectionNamed = false; ConnectionRead = false; gone = false; loginSeen = SnapshotUnread = false; names = 0; goneAt = SaidAt = LoadedAt = LoadingSince = heardAt = default;
         reset?.Invoke();
     }
     // What the capture says of the game's connection. The game closed: who plays next is not known until it names them.
     internal void Reported(CaptureStatus status, TimeSpan at)
     {
-        if (status is CaptureStatus.Waiting or CaptureStatus.TwoClients) ConnectionRead = false;
+        if (status is CaptureStatus.Waiting or CaptureStatus.TwoClients) { ConnectionRead = SnapshotUnread = false; names = 0; loginSeen = status == CaptureStatus.Waiting; }
+        if (status == CaptureStatus.Midstream) loginSeen = false;
         if (status == CaptureStatus.Waiting) { ConnectionNamed = false; goneAt = at; LoadingSince = default; }
         if (status is CaptureStatus.Waiting or CaptureStatus.Listening or CaptureStatus.Midstream) gone = status == CaptureStatus.Waiting;
     }
@@ -100,9 +105,18 @@ internal sealed class ReaderAttribution
         if (!gone && LoadingSince <= heardAt) LoadingSince = at;
     }
     // The game said a name at said; it is handled once the app's requests allow (NamesWaiting).
-    internal void Heard(TimeSpan said) { NamesWaiting++; if (said > heardAt) heardAt = said; }
+    internal void Heard(TimeSpan said) { NamesWaiting++; if (said <= heardAt) return; heardAt = said; if (!gone) names++; }
+    private bool loginSeen;
+    private int names;
+    internal int NamedSinceLogin => loginSeen ? names : 0;
+    internal bool SnapshotUnread;
+    // The PC slept: the character may have been played elsewhere, and what the game said meanwhile is not known.
+    internal void Slept() => ConnectionRead = loginSeen = false;
     internal static readonly TimeSpan UnnamedAfter = TimeSpan.FromMinutes(2);
-    internal bool Unnamed(TimeSpan now) => Latest is not null && OwnerKey.Length == 0 && LoadingSince > heardAt && now - LoadingSince > UnnamedAfter;
+    internal bool Unnamed(TimeSpan now) => Latest is not null && OwnerKey.Length == 0 && Overdue(now);
+    // The same without a reading, or with one from before the game last came up: nothing is read for anybody.
+    internal bool NameMissing(TimeSpan now) => (OwnerKey.Length == 0 || !ConnectionNamed) && Overdue(now);
+    private bool Overdue(TimeSpan now) => LoadingSince > heardAt && now - LoadingSince > UnnamedAfter;
     // Latest belongs to the character the game named: its updates follow it from now on.
     internal void Attribute(string key) { OwnerKey = key; NamedHasReading = true; if (OdyleMissingKey == key) OdyleMissingKey = ""; }
     // A decoded reading. False for the same frame arriving again on a second capture interface within milliseconds
@@ -111,6 +125,7 @@ internal sealed class ReaderAttribution
     {
         ConnectionRead = !gone;
         var duplicate = Latest is not null && Latest.Total == observation.Total && at - latestAt < TimeSpan.FromSeconds(2);
+        if (Latest?.Total != observation.Total) ChangedAt = now;
         LatestAt = now; latestAt = at;
         if (duplicate && OwnerKey.Length > 0) return false;
         Latest = observation;
@@ -144,7 +159,7 @@ internal sealed class ReaderAttribution
     // A game connection resynced: the bytes it lost may have held a switch to another character (its snapshot and
     // identity), so the next reading waits for the game to name its character, and an unnamed snapshot no longer
     // goes to the named one after 30 seconds. The reading on the card stays where it is.
-    internal void Resync(TimeSpan now) { IdentityDue = true; ResyncedAt = now; NamedHasReading = false; }
+    internal void Resync(TimeSpan now) { IdentityDue = true; ResyncedAt = now; NamedHasReading = loginSeen = false; }
     // A second game client appeared: false when two already ran.
     internal bool TwoClientsStarted(TimeSpan now)
     {
@@ -237,7 +252,7 @@ internal sealed class ReaderAttribution
         if (NameDue || IdentityDue || GameKey.Length > 0) return false;
         GameKey = DetectedKey = handed.CharacterKey; GameName = handed.CharacterName; ConnectionNamed = ConnectionRead = true;
         Attribute(handed.CharacterKey);
-        if (Latest is null) { Latest = new PacketCandidate(handed.Total, handed.ParserVersion, handed.Source) { Base = handed.Base, Bonus = handed.Bonus }; LatestAt = now; }
+        if (Latest is null) { Latest = new PacketCandidate(handed.Total, handed.ParserVersion, handed.Source) { Base = handed.Base, Bonus = handed.Bonus }; LatestAt = ChangedAt = now; }
         return true;
     }
 }

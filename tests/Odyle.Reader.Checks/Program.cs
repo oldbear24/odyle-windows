@@ -29,6 +29,7 @@ using Odyle.Reader;
 //   --notifications-screenshots <dir>  all of Settings with the sound of notifications off and on, in English and Czech (NotificationsScreenshots)
 //   --names-screenshots <dir>   the card while a reading waits for a name: after a loading screen of two minutes (also in compact mode) and after a start in the middle of the game, in English and Czech (NamesScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
+//   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap a silent game and a character the server refuses, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -60,6 +61,7 @@ static partial class ReaderChecks
                 if (args is ["--notifications-screenshots", var noticeShots]) { await NotificationsScreenshots(noticeShots); return; }
                 if (args is ["--names-screenshots", var nameShots]) { await NamesScreenshots(nameShots); return; }
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
+                if (args is ["--steps-screenshots", var stepShots]) { await StepsScreenshots(stepShots); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
                 if (args is ["--compact-probe"]) { probe = NewWindow(); CompactProbe(probe); return; }
                 if (args is ["--acrylic-probe", var shots]) { probe = NewWindow(); await AcrylicProbe(probe, shots); return; }
@@ -125,6 +127,14 @@ static partial class ReaderChecks
         Add("autostart", AutostartScenario);
         Add("npcap", NpcapScenario);
         Add("diagnostics", DiagnosticsScenario);
+        Add("steps", ReadingStepsScenario);
+        Add("interruption", InterruptionScenario);
+        Add("interruption-npcap", InterruptionWithoutNpcapScenario);
+        Add("steps-server", ServerStepScenario);
+        Add("steps-character", CharacterStepScenario);
+        Add("steps-outage", OutageStepScenario);
+        Add("steps-patch", PatchStepScenario);
+        Add("steps-report", ReportScenario);
         AddStatic("unpair", UnpairScenario);
         Add("position", PositionScenario);
         Add("keys", KeysScenario);
@@ -193,6 +203,8 @@ static partial class ReaderChecks
     {
         var window = new MainWindow(false);
         window.EndApp = (restart, tray) => Ended = (restart, tray);
+        // The game may run on the PC of the checks.
+        Field("gameRunning").SetValue(window, () => false);
         return window;
     }
     // How the last window that quit would have ended the app: restarted (in the tray or not) or shut down.
@@ -788,21 +800,28 @@ static partial class ReaderChecks
         public string LastPlan = "";
         public string? Refusal = PartyApi.AdapterRefused;
         public bool? Paused;
+        // What the server answers to a character it does not save, and with which status.
+        // Down: nothing answers, or everything with DownStatus.
+        public bool Down; public HttpStatusCode? DownStatus;
+        public string? CharacterRefusal; public HttpStatusCode CharacterStatus = HttpStatusCode.BadRequest;
         const string Saved = """{"id":"c9","user":"u","characterName":"Newcomer","server":"Lumiel","region":"GLOBAL_EU","value":0,"confirmed":false,"valid":false,"lastReadingAt":""}""";
         const string Read = """{"id":"c9","user":"u","characterName":"Newcomer","server":"Lumiel","region":"GLOBAL_EU","value":15,"confirmed":true,"valid":true,"lastReadingAt":"2026-10-15 12:00:00.000Z"}""";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var route = request.RequestUri!.AbsolutePath;
+            if (Down) return DownStatus is { } answer ? Task.FromResult(new HttpResponseMessage(answer) { Content = new StringContent("{}", Encoding.UTF8, "application/json") }) : throw new HttpRequestException("No such host is known.");
             if (route == "/api/odyle/report") { Reports++; LastReport = request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult(); }
             if (route == "/api/odyle/notifications") LastNotifications = request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult();
             if (route == "/api/odyle/plan") LastPlan = request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult();
             var pause = Paused is { } paused ? $$""","readerPaused":{{(paused ? "true" : "false")}}""" : "";
             var (status, body) = route switch
             {
+                "/api/odyle/character" when CharacterRefusal is { } refusal => (CharacterStatus, System.Text.Json.JsonSerializer.Serialize(new { message = refusal, data = new { } })),
                 "/api/odyle/character" => (HttpStatusCode.OK, $$"""{"character":{{Saved}}}"""),
                 "/api/collections/characters/records" => (HttpStatusCode.OK, $$"""{"items":[{{Saved}}]}"""),
                 "/api/odyle/rooms" => (HttpStatusCode.OK, $$"""{"rooms":[],"odylePerCube":40,"announcement":null{{pause}}}"""),
                 "/api/odyle/heartbeat" => (HttpStatusCode.OK, $$"""{"serverNow":"2026-10-15 20:00:00.000Z"{{pause}}}"""),
+                "/api/odyle/session" => (HttpStatusCode.OK, """{"sessionId":"s","sequence":0}"""),
                 "/api/odyle/report" when Paused == true => (HttpStatusCode.ServiceUnavailable, System.Text.Json.JsonSerializer.Serialize(new { message = PartyApi.ReadersPaused, data = new { } })),
                 "/api/odyle/report" when Refusal is { } message => (HttpStatusCode.BadRequest, System.Text.Json.JsonSerializer.Serialize(new { message, data = new { } })),
                 "/api/odyle/report" => (HttpStatusCode.OK, $$"""{"character":{{Read}}}"""),

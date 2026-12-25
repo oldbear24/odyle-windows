@@ -12,7 +12,23 @@ namespace Odyle.Reader;
 internal sealed class TrayReminders(Func<Preferences> preferences, Action<Preferences> save, Action<string, string> notify)
 {
     // The account's notification settings (the dashboard's Account & data → Notifications).
-    internal NotificationSettings Settings = NotificationSettings.Default;
+    internal NotificationSettings Settings
+    {
+        get => settings;
+        set
+        {
+            settings = value; known = true;
+            // Kept for a start without the server (Interruption).
+            var kept = preferences(); var quiet = value.Quiet ?? new();
+            if (kept.TrayAllowed != value.Where.Tray || kept.QuietHours != quiet) save(kept with { TrayAllowed = value.Where.Tray, QuietHours = quiet });
+        }
+    }
+    private NotificationSettings settings = NotificationSettings.Default;
+    private bool known;
+    // Whether an interrupted reading may be told in the tray now, and whether it is quiet hours: by the settings of this
+    // run, else by the ones the server said last. Nothing is told while they were never heard. now: the server's time.
+    internal (bool Tray, bool Quiet) Interruption(DateTimeOffset now) =>
+        known ? (settings.Where.Tray, settings.QuietAt(now)) : preferences() is { TrayAllowed: { } tray } kept ? (tray, new NotificationSettings(Quiet: kept.QuietHours).QuietAt(now)) : (false, false);
     // The settings from the rooms answer. A backend without them keeps the old local switch; with them, an old "off"
     // moves to the account once (only while the account never saved any), and Settings links to the dashboard from
     // then on. current: the paired server's request client, null while not connected.

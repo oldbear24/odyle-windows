@@ -47,6 +47,23 @@ public sealed class PacketCapture : IAsyncDisposable
     public event Action<PvpRead>? PvpFrameObserved;
     private volatile bool readPvp;
     public bool ReadPvp { get => readPvp; set => readPvp = value; }
+    // What each interface counts for Copy diagnostics, in the order they were found; kept while it is opened again.
+    private readonly List<(string Name, AdapterCounters Counters)> counters = [];
+    public IReadOnlyList<AdapterCounters> Counters { get { lock (counters) return counters.Select(c => c.Counters).ToArray(); } }
+    internal AdapterCounters CountersOf(string name)
+    {
+        lock (counters)
+        {
+            foreach (var (known, kept) in counters) if (known == name) return kept;
+            var added = new AdapterCounters("unnamed"); counters.Add((name, added)); return added;
+        }
+    }
+    // What the capture found at its last look, once a second, for the steps in Settings (ReaderWatch): the interfaces being
+    // read, whether all failed, whether the one that delivered the game's data last is not read now, and the game's connection.
+    internal sealed record Found(int Capturing = 0, bool Broken = false, bool GameAdapterDown = false, bool Connected = false, MissingConnection? Missing = null);
+    private volatile Found looked = new();
+    internal Found Looked { get => looked; set => looked = value; }
+    private volatile string gameAdapter = "";
     private long receivedPackets, gameBytes;
     public long ReceivedPackets => Interlocked.Read(ref receivedPackets);
     // Payload bytes that reached a decoder; blocked or unknown connections add nothing.
@@ -67,6 +84,8 @@ public sealed class PacketCapture : IAsyncDisposable
     private int reportedCapturing = -1;
     [StructLayout(LayoutKind.Sequential)] private struct Device { public IntPtr Next, Name, Description, Addresses; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] private struct Filter { public uint Length; public IntPtr Instructions; }
+    // pcap_stat: its first three numbers are all that pcap_stats fills in here; the rest is room for the fields newer headers add.
+    [StructLayout(LayoutKind.Sequential)] private struct Stats { public uint Received, Dropped, InterfaceDropped, Room1, Room2, Room3, Room4, Room5; }
     static PacketCapture()
     {
         NativeLibrary.SetDllImportResolver(typeof(PacketCapture).Assembly, (name, _, _) =>
@@ -87,6 +106,7 @@ public sealed class PacketCapture : IAsyncDisposable
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern IntPtr pcap_open_live(string name, int snaplen, int promiscuous, int timeout, StringBuilder error);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern void pcap_close(IntPtr handle);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern int pcap_next_ex(IntPtr handle, out IntPtr header, out IntPtr bytes);
+    [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern int pcap_stats(IntPtr handle, ref Stats stats);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern int pcap_datalink(IntPtr handle);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern int pcap_compile(IntPtr handle, out Filter filter, string expression, int optimize, uint netmask);
     [DllImport("wpcap", CallingConvention = CallingConvention.Cdecl)] private static extern int pcap_setfilter(IntPtr handle, ref Filter filter);
@@ -108,9 +128,15 @@ public sealed class PacketCapture : IAsyncDisposable
         if (e.Mode != PowerModes.Resume) return;
         Log.Info("The PC resumed from sleep; the capture restarts."); restart = true;
     }
-    private static List<string> Interfaces() => Devices().Select(d => d.Name).ToList();
+    private List<string> Interfaces()
+    {
+        var devices = Devices();
+        foreach (var (name, description) in devices) CountersOf(name).Description = Label(description);
+        return devices.Select(d => d.Name).ToList();
+    }
+    private static string Label(string? description) => description is { Length: > 0 } text ? text : "unnamed";
     // The capture interfaces Npcap lists, by description, for Copy diagnostics.
-    public static string[] Adapters() => Devices().Select(d => d.Description is { Length: > 0 } text ? text : "unnamed").ToArray();
+    public static string[] Adapters() => Devices().Select(d => Label(d.Description)).ToArray();
     private static List<(string Name, string? Description)> Devices()
     {
         var error = new StringBuilder(256);
@@ -137,6 +163,7 @@ public sealed class PacketCapture : IAsyncDisposable
                 }
                 foreach (var name in names) Ensure(name, now);
                 Report();
+                Look();
                 await Task.Delay(1000, token);
             }
         }
@@ -203,7 +230,7 @@ public sealed class PacketCapture : IAsyncDisposable
         if (reportedTwoClients) return;
         if (connected != reportedConnected)
         {
-            reportedConnected = connected; explainAt = now + ExplainAfter; explained = null; explainEvery = ExplainFirst;
+            reportedConnected = connected; explainAt = now + ExplainAfter; explained = null; missing = null; explainEvery = ExplainFirst;
             if (connected) Status?.Invoke(CaptureStatus.Listening, T("Listening to AION2 · waiting for the Odyle snapshot."));
             else Status?.Invoke(CaptureStatus.Waiting, T("Waiting for the AION2 game connection…"));
             return;
@@ -214,29 +241,47 @@ public sealed class PacketCapture : IAsyncDisposable
         // 30 s, then every minute, so a reason still shows within a minute of the game starting.
         // Another answer, or the connection coming or going, starts over at 15 seconds.
         if (connected || now < explainAt) return;
-        var reason = ExplainMissingConnection();
+        missing = ExplainMissingConnection(); var reason = missing.Text;
         explainEvery = reason == explained ? TimeSpan.FromTicks(Math.Min(explainEvery.Ticks * 2, ExplainAtMost.Ticks)) : ExplainFirst;
         explainAt = now + explainEvery;
         if (reason == explained) return;
         explained = reason;
         Status?.Invoke(CaptureStatus.Waiting, reason ?? T("Waiting for the AION2 game connection…"));
     }
+    private void Look()
+    {
+        var capturing = workers.Values.Count(w => w.Capturing); var connected = capturing > 0 && CurrentFlows(immediate: false).Length > 0;
+        looked = new(capturing, reportedCapturing == 0, gameAdapter is { Length: > 0 } last && !(workers.TryGetValue(last, out var worker) && worker.Capturing), connected, connected ? null : missing);
+    }
     private static readonly TimeSpan ExplainAfter = TimeSpan.FromMinutes(1), ExplainFirst = TimeSpan.FromSeconds(15), ExplainAtMost = TimeSpan.FromMinutes(1);
     private TimeSpan explainEvery = ExplainFirst;
     private DateTimeOffset explainAt;
     private string? explained;
-    // Null while no AION2 process runs or the table does not say (GameConnection.Explain). A
+    // Why the connection is missing, as last explained (Looked).
+    private MissingConnection? missing;
+    // Unknown while no AION2 process runs; without a text when the table does not say (GameConnection.Look). A
     // failed look is no reason to stop the capture.
-    private static string? ExplainMissingConnection()
+    private static MissingConnection ExplainMissingConnection()
     {
-        var games = new HashSet<int>();
         try
         {
-            foreach (var process in Process.GetProcesses())
-                using (process) { try { if (GameConnection.IsGameProcess(process.ProcessName)) games.Add(process.Id); } catch (InvalidOperationException) { } }
-            return games.Count == 0 ? null : GameConnection.Explain(GameConnections(games));
+            var games = GameProcesses();
+            return games.Count == 0 ? MissingConnection.Unknown : GameConnection.Look(GameConnections(games));
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException) { return null; }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException) { return MissingConnection.Unknown; }
+    }
+    private static HashSet<int> GameProcesses()
+    {
+        var games = new HashSet<int>();
+        foreach (var process in Process.GetProcesses())
+            using (process) { try { if (GameConnection.IsGameProcess(process.ProcessName)) games.Add(process.Id); } catch (InvalidOperationException) { } }
+        return games;
+    }
+    // Whether the game runs, by its process's name: for a reader without a capture that would see its connection.
+    public static bool GameRunning()
+    {
+        try { return GameProcesses().Count > 0; }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException) { return false; }
     }
     // The game's connections, shared by every capture worker: refreshed every two
     // seconds, or at once when a packet arrives on an unknown flow (at most ten
@@ -374,7 +419,10 @@ public sealed class PacketCapture : IAsyncDisposable
         var error = new StringBuilder(256); var handle = pcap_open_live(name, 65536, 0, 200, error);
         worker.OpenedAt = DateTimeOffset.UtcNow;
         if (handle == IntPtr.Zero) { Stopped(name, worker, token, "cannot be opened: " + error); return; }
-        var streams = new GameStreams(Attach, (kind, message) => Status?.Invoke(kind, message));
+        var counted = CountersOf(name); counted.HandleOpened();
+        // What Npcap counted on this handle so far; a handle without statistics adds nothing, so they stay "not available".
+        void Count() { var stats = new Stats(); if (pcap_stats(handle, ref stats) == 0) counted.Counted(stats.Received, stats.Dropped); }
+        var streams = new GameStreams(Attach, (kind, message) => Status?.Invoke(kind, message), counted.Streams);
         var flows = Array.Empty<TcpFlow>(); var nextRefresh = DateTimeOffset.MinValue; var reason = ""; var packet = new byte[65536];
         try
         {
@@ -388,11 +436,11 @@ public sealed class PacketCapture : IAsyncDisposable
                 if (!SetFilter(handle, GamePortFilter)) throw new InvalidOperationException("Unable to configure game-only capture filter.");
                 if (!filterRefused) { filterRefused = true; Log.Warn("Npcap refused the capture filter for IPv6 extension headers; IPv6 packets that carry them are not read."); }
             }
-            worker.Capturing = true;
+            worker.Capturing = true; counted.Capturing();
             if (worker.Announced) { worker.Announced = false; Log.Info($"Capture interface {name} works again."); }
             while (!token.IsCancellationRequested)
             {
-                if (DateTimeOffset.UtcNow >= nextRefresh) { nextRefresh = DateTimeOffset.UtcNow.AddSeconds(2); flows = CurrentFlows(immediate: false); owners.Keep(flows); streams.Maintain(flows, DateTimeOffset.UtcNow); }
+                if (DateTimeOffset.UtcNow >= nextRefresh) { nextRefresh = DateTimeOffset.UtcNow.AddSeconds(2); flows = CurrentFlows(immediate: false); owners.Keep(flows); streams.Maintain(flows, DateTimeOffset.UtcNow); Count(); }
                 // Blocking: 0 means the read timeout passed without a packet, so the loop still sees
                 // a stop and refreshes the connections while nothing arrives. An adapter that answers
                 // 0 at once instead of waiting would spin a core, so such an answer waits 50 ms.
@@ -400,7 +448,7 @@ public sealed class PacketCapture : IAsyncDisposable
                 var received = pcap_next_ex(handle, out var header, out var pointer);
                 if (received == 0) { if (Environment.TickCount64 - asked < 20) Thread.Sleep(50); continue; }
                 if (received < 0) throw new InvalidOperationException("Packet capture disconnected.");
-                Interlocked.Increment(ref receivedPackets);
+                Interlocked.Increment(ref receivedPackets); counted.Packets++;
                 var length = Marshal.ReadInt32(header, 8);
                 if (length < 1 || length > 65536 || length != Marshal.ReadInt32(header, 12)) continue;
                 // One buffer per worker for every packet: the reassembly and the decoder copy what they keep.
@@ -415,13 +463,13 @@ public sealed class PacketCapture : IAsyncDisposable
                     if (!flows.Contains(flow) && ((segment.Flags & 2) != 0 || !streams.Holds(flow))) { flows = CurrentFlows(immediate: true, opening: (segment.Flags & 2) != 0); if (!flows.Contains(flow)) continue; }
                     if (!owners.Claim(flow, name, DateTimeOffset.UtcNow)) continue;
                     var decoded = streams.Feed(flow, segment.Sequence, segment.Flags, packet.AsSpan(segment.PayloadOffset, segment.PayloadLength));
-                    if (decoded > 0) Interlocked.Add(ref gameBytes, decoded);
+                    if (decoded > 0) { Interlocked.Add(ref gameBytes, decoded); if (!ReferenceEquals(gameAdapter, name)) gameAdapter = name; }
                 }
                 finally { packet.AsSpan(0, length).Clear(); }
             }
         }
         catch (Exception failure) { reason = failure.Message; }
-        finally { worker.Capturing = false; owners.Release(name); pcap_close(handle); if (!worker.Unsupported) Stopped(name, worker, token, reason); }
+        finally { worker.Capturing = false; owners.Release(name); Count(); counted.Streams.Closed(); pcap_close(handle); if (!worker.Unsupported) Stopped(name, worker, token, reason); }
     }
     // A worker that ended without being asked to is opened again after 5 s, then 10, 20,
     // 40 and at most 60 seconds while it keeps failing; a minute of capturing resets that.

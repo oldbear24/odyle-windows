@@ -27,6 +27,12 @@ internal sealed class ConnectionLifecycle
     internal long Sequence;
     internal DateTimeOffset LastTick = DateTimeOffset.UtcNow, TokenRenewedAt;
     internal bool NeedsReconnect;
+    // The last failure was the server's own (it answered, with an error or something that cannot be read), not a missing
+    // answer: the player's internet is fine then.
+    internal bool ServerTrouble { get; private set; }
+    // A request failed in a way that a new session may cure.
+    internal void Failed(Exception error) { NeedsReconnect = true; ServerTrouble = Answered(error); }
+    private static bool Answered(Exception error) => error is not (HttpRequestException { StatusCode: null } or OperationCanceledException or System.IO.IOException);
     // The next automatic try of a saved pairing, and why the last one failed ("busy" for a 429).
     internal DateTimeOffset? RetryAt;
     internal int Attempt;
@@ -45,7 +51,7 @@ internal sealed class ConnectionLifecycle
     {
         var wait = Retry.Backoff(Attempt++);
         if (error is ServerBusyException paused && paused.Until - now > wait) wait = paused.Until - now;
-        RetryAt = now + wait; RetryProblem = error is ServerBusyException ? "busy" : ""; RetryTimer.Interval = wait; RetryTimer.Start();
+        ServerTrouble = Answered(error); RetryAt = now + wait; RetryProblem = error is ServerBusyException ? "busy" : ""; RetryTimer.Interval = wait; RetryTimer.Start();
         Log.Warn($"The saved pairing could not be confirmed ({(error is HttpRequestException { StatusCode: { } code } ? (int)code : error.GetType().Name)}: {error.Message}); attempt {Attempt}, next in {wait.TotalSeconds:0} s.");
         return wait;
     }
@@ -86,6 +92,6 @@ internal sealed class ConnectionLifecycle
     // session at the next heartbeat. A 429 only pauses requests; it never rotates the publisher session.
     internal void NoteFailure(Exception error)
     {
-        if (Api is not null && error is not ServerBusyException && (error is TaskCanceledException || error is HttpRequestException http && (http.StatusCode is null || (int)http.StatusCode >= 500 || http.StatusCode == HttpStatusCode.Unauthorized))) NeedsReconnect = true;
+        if (Api is not null && error is not ServerBusyException && (error is TaskCanceledException || error is HttpRequestException http && (http.StatusCode is null || (int)http.StatusCode >= 500 || http.StatusCode == HttpStatusCode.Unauthorized))) Failed(error);
     }
 }
