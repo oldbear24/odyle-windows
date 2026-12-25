@@ -102,9 +102,9 @@ public sealed class GroupTracker
     // The own roster entry's character id, 0 before one: a player leaving the force (22 96) is matched by it.
     public ulong Member { get; private set; }
     // When the last roster came.
-    private DateTimeOffset rosterAt;
+    private TimeSpan rosterAt;
     // A change the decoder read; true when the party or the force is another now.
-    public bool Observe(GameGroupEvent e, DateTimeOffset now)
+    public bool Observe(GameGroupEvent e, TimeSpan now)
     {
         var before = (Party, Force);
         switch (e.Change)
@@ -122,7 +122,7 @@ public sealed class GroupTracker
     }
     // The game named the character with this entity id at said: what another one's rosters said before is not its. One
     // that came after the name is the next character's, and the game would not send it again: it stays for that name.
-    public void Named(ulong entity, DateTimeOffset said) { if (Owner != 0 && Owner != entity && rosterAt <= said) Reset(); }
+    public void Named(ulong entity, TimeSpan said) { if (Owner != 0 && Owner != entity && rosterAt <= said) Reset(); }
     public void Reset() { Party = Force = ""; Owner = Member = 0; }
     // What the previous start's rosters said, handed over a restart of the app (update, language): the
     // game's connection and its entity ids carry on, so they hold until a roster, an end or another

@@ -67,7 +67,7 @@ static class LocationChecks
     }
     static void Reporting()
     {
-        var at = new DateTimeOffset(2026, 10, 24, 18, 0, 0, TimeSpan.Zero);
+        var at = TimeSpan.FromDays(20);
         GameLocation Load(int map, float x, float heading = 10) => new(map, x, 0, 100, heading, GameLocation.Load);
         GameLocation Arrive(float x) => new(null, x, 0, 100, null, GameLocation.Arrival);
         GameLocation Fly(float x) => new(null, x, 0, 100, null, GameLocation.Flight);
@@ -77,7 +77,8 @@ static class LocationChecks
         Check(r.Observe(Fly(10), at) is null, r.Named("a", at) is null, r.Observe(Fly(10), at) is null, "no map without a world load");
         // A load waits for the name; the arrival before it refines it.
         Check(r.Observe(Load(1110, 1000), at) is null, r.Observe(Arrive(1020), at.AddSeconds(6)) is null, "a load waits for the name");
-        Check(r.Named("a", at.AddSeconds(-1)) is null, "a name said before the load, handled after a slow request, does not take it");
+        Check(r.Named("a", at.AddSeconds(-3.1)) is null, r.Named("a", at.AddSeconds(-2), others: true) is null, "a name said before the load, handled after a slow request, does not take it, nor one just before it while a switch waits");
+        var swapped = new LocationReporter(); swapped.Observe(Load(1110, 1000), at); Check(swapped.Named("a", at.AddSeconds(-2.9)) is { CharacterId: "a", Map: 1110 }, "a name just before its own load does");
         Check(r.Named("a", at.AddSeconds(7)) is { CharacterId: "a", Map: 1110, X: 1020, Heading: 10, Source: GameLocation.Arrival }, "the named character gets the load, refined by its arrival");
         Check(r.Named("a", at.AddSeconds(60)) is null, "a repeated name sends nothing more");
         // Own effects follow the named character on its map, at most every five seconds and after 500 units.

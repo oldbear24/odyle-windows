@@ -150,7 +150,7 @@ public sealed record KeysObservation(EntryCounts Counts, CandidateSource Source)
 /// The own character's current key counts on the card, and which character they belong to. Like an
 /// Odyle snapshot, a snapshot's keys belong to the character the game names next (it names it only
 /// after the loading screen, so a switch's snapshot comes before the switch): they wait for that
-/// name (Named), or, unnamed after 30 seconds, go to the named character (Settle). Updates keep the
+/// name (Named), or, unnamed after 30 seconds without a loading screen, go to the named character (Settle). Updates keep the
 /// owner of what they change; read without one, they go to the named character at once.
 /// A switch drops keys that belong to the character left, never a snapshot still waiting for its name.
 /// Unsent are the counts the game showed since they were last sent, changed or not: only those go to the server,
@@ -165,11 +165,11 @@ public sealed class KeyTracker
     public string Owner { get; private set; } = "";
     /// <summary>A snapshot's keys wait for the game to name their character.</summary>
     public bool SnapshotDue { get; private set; }
-    public DateTimeOffset PendingSince { get; private set; }
+    public TimeSpan PendingSince { get; private set; }
     public bool Any => Counts.Any;
-    private DateTimeOffset? snapshotAt;
+    private TimeSpan? snapshotAt;
     /// <summary>True when the counts shown changed.</summary>
-    public bool Observe(KeysObservation observation, DateTimeOffset now)
+    public bool Observe(KeysObservation observation, TimeSpan now)
     {
         var before = Counts;
         if (observation.Source == CandidateSource.Snapshot)
@@ -184,17 +184,17 @@ public sealed class KeyTracker
         return !before.Equals(Counts);
     }
     /// <summary>The game named its character at said, saved as owner: keys without an owner are its own, except a
-    /// snapshot's that came after the name (they may be the next character's); keys of another character that no
+    /// snapshot's that came after the name (Moments.Names; others: another name or switch waits); keys of another character that no
     /// snapshot replaced are dropped. True when the counts shown changed.</summary>
-    public bool Named(string owner, DateTimeOffset said)
+    public bool Named(string owner, TimeSpan said, bool others = false)
     {
-        if (!Any || SnapshotDue && PendingSince > said) return false;
+        if (!Any || SnapshotDue && !Moments.Names(said, PendingSince, others)) return false;
         if (Owner.Length == 0 || SnapshotDue) { Owner = owner; SnapshotDue = false; return false; }
         if (Owner == owner) return false;
         Clear(); return true;
     }
     /// <summary>The named character takes keys without an owner: updates at once, a snapshot unnamed after 30 seconds.</summary>
-    public void Settle(string owner, DateTimeOffset now)
+    public void Settle(string owner, TimeSpan now)
     {
         if (!Any || Owner.Length > 0 || SnapshotDue && now - PendingSince < NameWait) return;
         Owner = owner; SnapshotDue = false;

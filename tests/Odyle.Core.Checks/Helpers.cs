@@ -56,3 +56,10 @@ static class Helpers
 }
 sealed class CheckFailed(string file, int line, string message, string failed)
     : Exception($"{Path.GetFileName(file)}:{line}: {message}{(failed.Length > 0 ? $" (false: {failed})" : "")}");
+// Adding to a moment (Moments) as to a time.
+static class MomentExtensions
+{
+    public static TimeSpan AddSeconds(this TimeSpan at, double seconds) => at + TimeSpan.FromSeconds(seconds);
+    public static TimeSpan AddMinutes(this TimeSpan at, double minutes) => at + TimeSpan.FromMinutes(minutes);
+    public static TimeSpan AddDays(this TimeSpan at, double days) => at + TimeSpan.FromDays(days);
+}

@@ -32,13 +32,14 @@ static class KeysChecks
     }
     static void Tracker()
     {
-        var at = DateTimeOffset.UnixEpoch.AddDays(20000); var keys = new KeyTracker();
+        var at = TimeSpan.FromDays(20); var keys = new KeyTracker();
         Check(!keys.Any, !keys.Named("c1", at), keys.Owner == "", "nothing known: naming changes nothing");
         // A login: the snapshot comes first and waits for the game to name its character.
         Check(keys.Observe(Snapshot(new(3, 3), new(6, 0)), at), keys.SnapshotDue, keys.Owner == "", "a snapshot's keys wait for their character");
         keys.Settle("c1", at.AddSeconds(10));
         Check(keys.Owner == "", "the named character does not take a fresh snapshot before 30 seconds");
-        Check(!keys.Named("c1", at.AddSeconds(-1)), keys.Owner == "", keys.SnapshotDue, "a name said before the snapshot, handled after a slow request, does not take it");
+        Check(!keys.Named("c1", at.AddSeconds(-3.1)), !keys.Named("c1", at.AddSeconds(-2), others: true), keys.Owner == "", keys.SnapshotDue, "a name said before the snapshot, handled after a slow request, does not take it, nor one just before it while a switch waits");
+        var swapped = new KeyTracker(); swapped.Observe(Snapshot(new(3, 3), null), at); swapped.Named("c1", at.AddSeconds(-2.9)); Check(swapped.Owner == "c1", "a name just before its own snapshot does");
         Check(!keys.Named("c1", at), keys.Owner == "c1", !keys.SnapshotDue, "the game names the snapshot's character");
         // The same snapshot seen on a second capture interface a moment later leaves the owner alone.
         Check(!keys.Observe(Snapshot(new(3, 3), new(6, 0)), at.AddSeconds(1)), keys.Owner == "c1", !keys.SnapshotDue, "a duplicate snapshot changes nothing");
@@ -74,7 +75,7 @@ static class KeysChecks
     // Only what the game showed since the last time goes: the server takes a weekly count it gets as read this week.
     static void Unsent()
     {
-        var at = DateTimeOffset.UnixEpoch.AddDays(20000); var keys = new KeyTracker();
+        var at = TimeSpan.FromDays(20); var keys = new KeyTracker();
         keys.Observe(new(Main, CandidateSource.Snapshot), at); keys.Named("c1", at.AddSeconds(8));
         Check(keys.Take().Equals(Main), !keys.Unsent.Any, keys.Counts.Equals(Main), "a snapshot goes whole, once, and stays on the card");
         keys.Observe(Update(new(0, 3), null), at.AddMinutes(1)); keys.Observe(Update(null, new(0, 0)), at.AddMinutes(1));

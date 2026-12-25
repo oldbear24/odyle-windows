@@ -119,10 +119,10 @@ static partial class ReaderChecks
         Check(window.Link.Sequence == sent + 1, "a changed value is sent once");
         // In-game switches: a character without Odyle is named (its snapshot has no Odyle field), then
         // one with Odyle. The game sends the new snapshot first and names the character only after the
-        // loading screen, 6 to 10 seconds later, when the publish delay has long run out.
+        // loading screen, 2 to 11 seconds later, when the publish delay has long run out.
         await (Task)Call(window, "SaveDetectedCharacterAsync", capture, new GameIdentity(45, "NoOdyleHero", 2304, "Lumiel", "GLOBAL_EU"))!;
         Call(window, "OnCandidate", capture, new PacketCandidate(120, "test-fixture-v1") { Base = 0, Bonus = 120 });
-        window.Attribution.AttributePending(DateTimeOffset.UtcNow); await (Task)Call(window, "PublishLatestAsync")!;
+        window.Attribution.AttributePending(Moments.Now); await (Task)Call(window, "PublishLatestAsync")!;
         Check(window.Link.Sequence == sent + 1 && Control<TextBlock>(window, "ReadingLabel").Text == "Waiting for the game to name the character.", "a snapshot is not sent before the game names its character, however long the loading screen takes");
         // Two capture interfaces see the same connection, and each reports the switch and the identity.
         for (var copy = 0; copy < 2; copy++)

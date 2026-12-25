@@ -162,7 +162,7 @@ static class GroupChecks
     }
     static void Tracking()
     {
-        var tracker = new GroupTracker(); var at = DateTimeOffset.UnixEpoch.AddDays(20000);
+        var tracker = new GroupTracker(); var at = TimeSpan.FromDays(20);
         Check(tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own), at), tracker is { Party: Party, Force: "", Owner: Own }, "a party roster sets the party");
         Check(!tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own), at), "the same party again is no change");
         Check(tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own), at), tracker is { Party: Party, Force: Force }, "a force roster sets the force");

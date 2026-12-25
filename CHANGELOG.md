@@ -14,6 +14,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 
 ### Fixed
 - When you switched characters while the server was answering slowly, the new character's Odyle and entries could be saved to the one you left, and the new one's got lost, its party or force too. Each reading now waits for its own character's name, also when saving a name is tried again later.
+- A loading screen of more than half a minute could give the next character's Odyle and entries to the one you just left. They now wait until the game says who you play, and setting the PC's clock back no longer mixes that up.
 - After a login Odyle could take the character you play for one that is not played here, until its Odyle changed. The card then showed a newer reading from another PC instead of the live one.
 
 ## 1.10.0 · 2026-12-25
