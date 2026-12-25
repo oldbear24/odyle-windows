@@ -130,7 +130,9 @@ static partial class ReaderChecks
         finally { Localizer.Use("en"); }
     }
     // The card on a surface of its own that is never shown: loaded and laid out as in a window, for what only a loaded
-    // control does (a list dropping down, the tree a screen reader sees). Disposed, the window has its content back.
+    // control does (a list dropping down, the tree a screen reader sees). The surface is a message-only window, which can
+    // hold the keyboard in this process but never come in front of another program, and its list drops down fully
+    // transparent: these checks also run on a PC somebody plays on. Disposed, the window has its content back.
     static HostedCard Hosted(MainWindow window) => new(window);
     sealed class HostedCard : IDisposable
     {
@@ -139,8 +141,9 @@ static partial class ReaderChecks
         public HostedCard(MainWindow window)
         {
             this.window = window; card = (FrameworkElement)window.Content; window.Content = null;
-            Source = new(new HwndSourceParameters("run check") { WindowStyle = unchecked((int)0x80000000), Width = (int)MainWindow.CardWidth, Height = 900, PositionX = -3000, PositionY = -3000 }) { RootVisual = card };
+            Source = new(new HwndSourceParameters("run check") { ParentWindow = new IntPtr(-3), WindowStyle = 0, Width = (int)MainWindow.CardWidth, Height = 900 }) { RootVisual = card };
             card.UpdateLayout(); Settle();
+            foreach (var list in Tree(card).OfType<ComboBox>()) { list.ApplyTemplate(); ((Popup)list.Template.FindName("PART_Popup", list)).Child.Opacity = 0; }
         }
         public static void Settle() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         public void Dispose() { Source.RootVisual = null; Source.Dispose(); window.Content = card; }
@@ -207,7 +210,7 @@ static partial class ReaderChecks
     {
         var start = DateTimeOffset.UtcNow.AddMinutes(50); var room = RunRoom(start, ["l", "k"], []);
         var server = new RunServer { Room = () => room }; ShowRun(window, server); Click(window, "RunToggle"); Call(window, "RunGoing_Click", window, new RoutedEventArgs()); await Until(() => server.Sent.Count == 1 && Control<Button>(window, "RunGoingButton").IsEnabled, 200);
-        using var hosted = new HostedCard(window);
+        using var hosted = new HostedCard(window); var inFront = true; Field("cardInFront").SetValue(window, (Func<bool>)(() => inFront));
         foreach (var name in new[] { "RunGoingButton", "RunCantButton" })
         {
             var button = Control<Button>(window, name); var gate = new TaskCompletionSource<HttpResponseMessage>(); server.Answer = () => gate.Task; var sent = server.Sent.Count;
@@ -217,6 +220,13 @@ static partial class ReaderChecks
             gate.SetResult(Json(HttpStatusCode.OK, "{}")); await Until(() => button.IsEnabled, 200);
             Check(button.IsKeyboardFocused, name + " has the keyboard again: " + Keyboard.FocusedElement);
         }
+        // Another program came in front while the answer was on its way: the card asks for no keyboard, which could raise it.
+        var asked = Control<Button>(window, "RunCantButton"); var late = new TaskCompletionSource<HttpResponseMessage>(); server.Answer = () => late.Task;
+        asked.Focus(); Click(window, "RunCantButton"); HostedCard.Settle(); inFront = false; var focus = 0; void Counts(object sender, KeyboardFocusChangedEventArgs e) => focus++;
+        var root = Control<Border>(window, "RootBorder"); root.AddHandler(Keyboard.GotKeyboardFocusEvent, (KeyboardFocusChangedEventHandler)Counts, handledEventsToo: true);
+        late.SetResult(Json(HttpStatusCode.OK, "{}")); await Until(() => asked.IsEnabled, 200); HostedCard.Settle();
+        Check(focus == 0 && !asked.IsKeyboardFocused, "another program is in front: no Focus(), but the keyboard went to " + Keyboard.FocusedElement);
+        inFront = true; root.RemoveHandler(Keyboard.GotKeyboardFocusEvent, (KeyboardFocusChangedEventHandler)Counts);
         // A choice from the open list, for a run not joined and for one joined, where it is an answer.
         var bring = Control<ComboBox>(window, "RunBringInput"); server.Answer = () => Task.FromResult(Json(HttpStatusCode.OK, "{}"));
         foreach (var joined in new[] { false, true })

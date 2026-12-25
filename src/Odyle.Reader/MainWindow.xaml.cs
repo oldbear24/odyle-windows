@@ -134,7 +134,7 @@ public partial class MainWindow : Window
         reminders = new(() => preferences, saved => PreferencesStore.Save(preferences = saved), Notify);
         partyQueue = new(() => api, id => rooms.Any(r => r.Id == id), ApplyRoomsAsync, ApplySnapshots);
         updates = new(() => api, () => quitting, () => busy, card => { RenderUpdate(); if (card) RenderHero(); }, NotifyReady, Status, () => QuitAsync(restart: true));
-        InitializeComponent(); Translation.Apply(this); gameInFront = GameWindowInFront;
+        InitializeComponent(); Translation.Apply(this); gameInFront = GameWindowInFront; cardInFront = () => NativeWindows.InFront(new WindowInteropHelper(this).Handle);
         tray = new(enableTray, Dispatcher, Brush, new(Open: ShowWindow, Reader: () => Reader_Click(this, new RoutedEventArgs()), Tasks: shown => { SetTasksShown(shown, persist: true); if (shown) ShowWindow(); },
             Opening: TrayMenuOpening, Pin: on => SetStayOnTop(on, persist: true), Compact: on => { SetCompact(on, persist: true); ShowWindow(); }, Settings: () => { ShowWindow(); OpenSettings(); },
             Quit: () => Guarded("Quit from the tray", QuitAskedAsync)));
@@ -728,11 +728,15 @@ public partial class MainWindow : Window
     // One answer at a time, on the connection it was given on. One that ends, well or not, after a disconnect or another
     // account took over is no longer this card's: it shows nothing and changes nothing.
     private PartyApi? answering;
+    // Whether Windows has the card in front right now (IsActive follows later, and says so of a card a Focus() just raised);
+    // the checks answer for it.
+    private Func<bool> cardInFront;
     private bool Answering => answering is not null && answering == api;
     private async Task AnswerRunAsync(UIElement from, Func<PartyApi, Task> answer, string done)
     {
         if (api is not { } current || answering == current) return;
-        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away.
+        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away. Only while
+        // the card is still in front: focusing a control of a window behind the game could bring that window up.
         var focused = from.IsKeyboardFocusWithin; answering = current; RenderRunBusy();
         try
         {
@@ -748,7 +752,7 @@ public partial class MainWindow : Window
         {
             if (answering == current) answering = null;
             runCountedAt = default; RenderRunChip();
-            if (focused && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not Window)) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
+            if (focused && cardInFront() && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not Window)) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
         }
     }
     private void RenderRunBusy() => RunGoingButton.IsEnabled = RunBringInput.IsEnabled = RunCantButton.IsEnabled = !Answering;
@@ -1612,18 +1616,16 @@ public partial class MainWindow : Window
             if (left != Left) Left = left;
             if (top != Top) Top = top;
         }
-        finally { placing = false; movedItself = true; movedAt = Environment.TickCount; }
+        finally { placing = false; movedUnder.Moved(Environment.TickCount64); }
     }
     // The card moved by itself, so something else than the player aimed at is under the pointer: the second press of a
     // double-click on the run would land on Can't come. For one double-click after it (Windows' own time) the mouse presses
     // nothing on the card, whatever moved it; a press from before the move that comes only now is meant for the old place
     // too. The keyboard goes by what it is on, not by where that is.
-    private bool movedItself;
-    private int movedAt;
+    private readonly MovedUnder movedUnder = new();
     private void Card_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!movedItself) return;
-        if (unchecked(e.Timestamp - movedAt) < Forms.SystemInformation.DoubleClickTime) e.Handled = true; else movedItself = false;
+        if (movedUnder.Ignores(e.Timestamp, Environment.TickCount64, Forms.SystemInformation.DoubleClickTime)) e.Handled = true;
     }
     // The window sizes itself to its content. Now and then it came up with a dark strip on the right
     // and its bottom cut off: a frame drawn before its size settled, or a size that missed a change of
