@@ -2,6 +2,21 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.9.0 · 2026-12-25
+
+### New
+- **Your next run, at a glance.** Under the run, the card now says how many have a place, how many wait for one and how many are ready: *3/5 going · 1 waiting · ≈2 ready*. Ready means enough Odyle for a cube of that dungeon when the run starts, counted as on the room's page. *≈* means that somebody counts by an estimate, and the line turns mint once everyone is ready.
+- **Click the run to open it.** You see who goes with which character, how much Odyle each has for the start and what they are short of. Players the app does not read right now show an estimate (*≈*), and one without a reading says so. The open run also names who waits for a place, a missing tank or healer, and from when everyone should have a cube.
+- **Answer from the card.** Choose which of your characters you bring, join, leave, say you can't come, or open the room on the dashboard. Planning, moving and cancelling runs stay on the dashboard, and viewers only read.
+
+### Changed
+- A run you said you can't come to no longer takes the place of the next one you can.
+
+### Fixed
+- Every run you joined is watched now. When one is cancelled or moved, the card says so also while it shows another run.
+- An answer to a run or a ticked task that fails after you disconnected or changed the account no longer leaves an error at the bottom of the card.
+- When the server does not answer in time, the run and the checklist say so in your language.
+
 ## 1.8.2 · 2026-12-25
 
 ### Changed

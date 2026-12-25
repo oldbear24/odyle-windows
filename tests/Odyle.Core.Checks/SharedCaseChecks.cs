@@ -66,8 +66,8 @@ static class SharedCaseChecks
         same("the colour", Text(estimated, "level"), OdyleClock.Level(state, now) switch { CapLevel.Full => "full", CapLevel.Soon => "soon", _ => "" });
     }
 
-    // The app counts one account's cubes, so each player of the party takes their turn as the account. How many of them can
-    // claim one ("claim") it does not count yet.
+    // The run's party as the opened run shows it, and the account's own cubes, as the card's line counts them: each player of
+    // the party takes their turn as the account, and both must say the same.
     static void PlannedRun(JsonElement c, Action<string, object?, object?> same)
     {
         var now = Time(c, "now"); var rules = c.GetProperty("clock").Deserialize<ClockRules>(Web)!; var expect = c.GetProperty("expect"); var account = Text(c, "account")!;
@@ -78,18 +78,23 @@ static class SharedCaseChecks
         var next = RunChip.Pick([snapshot], account, now);
         same("the account's place", Text(expect, "account"), next is { Going: true } ? "going" : next is { Waiting: true } ? "waiting" : null);
         same("how many go", Number(expect, "of"), next?.Attendees);
-        var start = Readiness.Parse(run.StartsAt)!.Value;
-        foreach (var row in expect.GetProperty("rows").EnumerateArray())
+        var party = RunReadiness.Party(snapshot, run, [], now, rules, Number(c, "odylePerCube")); var rows = expect.GetProperty("rows").EnumerateArray().ToArray();
+        same("the cost", Number(expect, "cost"), party.Cost); same("how many can claim a cube", Number(expect, "claim"), party.Ready);
+        same("who waits", string.Join(",", Names(expect, "waiting")), string.Join(",", party.Waiting.Select(w => w.User)));
+        same("the players", string.Join(",", rows.Select(row => Text(row, "user"))), string.Join(",", party.Rows.Select(r => r.User)));
+        foreach (var (row, player) in rows.Zip(party.Rows))
         {
-            var user = Text(row, "user")!; var observed = row.GetProperty("observed"); var estimated = row.GetProperty("estimated");
-            var cubes = RunReadiness.Of(snapshot, run, user, [], now, rules, Number(c, "odylePerCube")); var character = cubes.Character;
-            same("the cost", Number(expect, "cost"), cubes.Cost);
+            var user = Text(row, "user")!; var observed = row.GetProperty("observed"); var estimated = row.GetProperty("estimated"); var character = player.Character;
             same($"{user}'s character", Text(row, "character"), character?.Id);
-            same($"{user}'s pick", Flag(row, "picked"), cubes.Picked);
-            same($"{user}'s state", Text(row, "state"), (character is null ? Presence.Unknown : Readiness.Of(character, now)).ToString().ToLowerInvariant());
+            same($"{user}'s pick", Flag(row, "picked"), player.Picked);
+            same($"{user}'s state", Text(row, "state"), player.State.ToString().ToLowerInvariant());
             same($"{user}'s observed value", Whole(observed, "value"), character?.Value);
+            same($"{user}'s estimated value", Whole(estimated, "value"), character is null ? null : player.AtStart);
+            same($"{user} can claim a cube", Flag(estimated, "claims"), player.Claims);
+            var cubes = RunReadiness.Of(snapshot, run, user, [], now, rules, Number(c, "odylePerCube"));
+            same($"{user}'s own cost", Number(expect, "cost"), cubes.Cost);
+            same($"{user}'s own character", player.Known ? character?.Id : null, cubes.Character?.Id);
             same($"{user}'s observed cubes", Number(observed, "cubes"), cubes.Now);
-            same($"{user}'s estimated value", Whole(estimated, "value"), character is null ? null : RunReadiness.ValueAt(character, start > now ? start : now, now, rules));
             same($"{user}'s estimated cubes", Number(estimated, "cubes"), cubes.AtStart);
         }
     }

@@ -507,7 +507,7 @@ public partial class MainWindow : Window
         // Variant C: the cubes large with their word beside the ring, and how far to the next one under them.
         var cubesLine = value is { } total ? Tn(total / cost, "{0} cube", "{0} cubes") + $" · {total % cost}/{cost}" : connected ? T("{0} per cube", cost) : "";
         CubeLabel.Text = value is { } whole ? (whole / cost).ToString("N0", Culture) : connected || offline ? "—" : "";
-        heroValue = value; RenderRunCubes();
+        heroValue = value; RenderRun(Facts());
         RefillCaption.Text = value is { } part ? T("{0}/{1} to the next cube", part % cost, cost) : cubesLine;
         CubeLabel.ToolTip = CubeWord.ToolTip = RefillCaption.ToolTip = cubesLine.Length == 0 ? null : value is null ? cubesLine : T("{0} · the usual {1} Odyle per cube", cubesLine, cost);
         // The game's two numbers: the natural pool and what items added, and the last change it made.
@@ -593,40 +593,140 @@ public partial class MainWindow : Window
         PartyModeLabel.ToolTip = realtime?.LastProblem is { } problem ? T("Live updates are off: {0}", T(problem)) : T("Live updates are not connected; the party is fetched every 15 seconds.");
         RenderRunChip(); RenderCompact();
     }
-    // The next planned run under the card, with what became of the one before (RunCard decides both).
+    // ----- The next planned run -----
+    // Under the card, with what became of the ones you joined (RunCard decides both). Ticked every second, when only its
+    // countdown can have changed; who goes (RenderRun) is counted again when the snapshots, the run or your characters
+    // changed, and twice a minute, since a player who stops reporting turns from live to an estimate with the time.
     private ShownRun shownRun = ShownRun.None;
-    private void ForgetRun() => shownRun = ShownRun.None;
+    private RoomSnapshot[]? runSnapshots;
+    private DateTimeOffset runCountedAt;
+    // The run opened on the card (its id, else null), and the character chosen there while the server does not have it yet.
+    private string? openRun;
+    private RunPick? runPick;
+    private void ForgetRun() { shownRun = ShownRun.None; runSnapshots = null; openRun = null; runPick = null; }
     private void RenderRunChip()
     {
-        var card = Facts(); shownRun = RunCard.Follow(shownRun, card); RenderRunCubes();
+        var card = Facts(); var before = shownRun.Next; var news = runSnapshots != snapshots;
+        shownRun = RunCard.Follow(shownRun, card, openRun, news); runSnapshots = snapshots;
+        if (openRun is not null && shownRun.Next?.Run.Id != openRun) openRun = null;
+        if (news || shownRun.Next != before || card.Now - runCountedAt >= TimeSpan.FromSeconds(30) || card.Now < runCountedAt) RenderRun(card);
         // Variant C: the RUN tile counts down to it to the second.
-        var run = RunCard.Show(shownRun, card.ServerNow); RunCountdown.Text = run.Countdown;
+        var run = RunCard.Show(shownRun, card.ServerNow, openRun is not null); RunCountdown.Text = run.Countdown;
         RunChipBox.Visibility = run.Any ? Visibility.Visible : Visibility.Collapsed;
-        RunChipLabel.Text = run.Line; RunChipLabel.Visibility = run.Line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RunHead.Visibility = RunChipLabel.Visibility = run.Line.Length > 0 ? Visibility.Visible : Visibility.Collapsed; RunChipLabel.Text = run.Line;
         RunChipNotice.Text = run.Notice; RunChipNotice.Visibility = run.Notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RunGoingButton.Visibility = run.CanAnswer ? Visibility.Visible : Visibility.Collapsed; RunGoingButton.Content = run.Answer; RunGoingButton.ToolTip = run.AnswerHint;
         // Join stands out in mint; once you joined, the button quietens.
         if (run.Joined) RunGoingButton.Style = (Style)FindResource("Secondary"); else RunGoingButton.ClearValue(StyleProperty);
     }
+    // Who goes to it and how many are ready (RunPanel), your cubes for it, and the opened run.
+    private void RenderRun(CardFacts card)
+    {
+        runCountedAt = card.Now; runPick = RunPanel.Keep(runPick, shownRun.Next, accountId);
+        var next = shownRun.Next is { } picked ? RunPanel.With(picked, runPick, accountId) : null; var snapshot = RunSnapshot(); RenderRunCubes(next, card);
+        var party = next is not null && snapshot is not null ? RunReadiness.Party(snapshot, next.Run, characters, card.ServerNow, clockRules, odylePerCube) : null;
+        RunCountsLabel.Text = party is null ? "" : RunPanel.Counts(party); RunCountsLabel.ToolTip = party is { Rows.Length: > 0 } ? RunPanel.CountsHint(party) : null;
+        RunCountsLabel.Visibility = RunCountsLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Mint once everyone with a place can open a cube, as a room's party line.
+        RunCountsLabel.Foreground = Brush(party is { AllReady: true } ? "Mint" : "Muted");
+        var opened = openRun is not null && next is not null && party is not null;
+        System.Windows.Automation.AutomationProperties.SetName(RunToggle, next is null ? "" : opened ? T("{0} · hide the details", next.Run.Dungeon) : T("{0} · show the details", next.Run.Dungeon));
+        System.Windows.Automation.AutomationProperties.SetHelpText(RunToggle, RunCountsLabel.Text);
+        RunDetails.Visibility = opened ? Visibility.Visible : Visibility.Collapsed;
+        if (opened) RenderOpenRun(RunPanel.Open(next!, snapshot!, party!, card, named: runCubes is not null));
+        else ShowRows(RunPlayers, null);
+        RenderRunBusy();
+    }
+    private RoomSnapshot? RunSnapshot() => shownRun.Next is { } run ? Array.Find(snapshots, s => s.Room.Id == run.Room.Id) : null;
+    private void RenderOpenRun(RunOpened run)
+    {
+        static void Line(TextBlock line, string text) { line.Text = text; line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
+        RunCostText.Text = run.Cost; RunMissingText.Text = run.Cost.Length > 0 && run.Missing.Length > 0 ? " · " + run.Missing : run.Missing;
+        RunCostLabel.Visibility = run.Cost.Length + run.Missing.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowRows(RunPlayers, run.Players.Select(p => new RunPlayer(p, Brush(p.State switch { Presence.Live => "Mint", Presence.Unknown => "Faint", _ => "Amber" }), Brush(p.Ready ? "Mint" : p.State == Presence.Unknown ? "Faint" : "Muted"))).ToArray());
+        Line(RunWaitingLabel, run.Waiting); Line(RunEveryoneLabel, run.Everyone);
+        RunBringPanel.Visibility = run.Choice is null ? Visibility.Collapsed : Visibility.Visible;
+        // An open list keeps its characters until it closes: a refresh never moves the choice under the pointer.
+        if (run.Choice is { } choice && !RunBringInput.IsDropDownOpen)
+        {
+            renderingRunChoice = true;
+            try
+            {
+                if (RunBringInput.ItemsSource is not RunCharacter[] listed || !listed.SequenceEqual(choice.Characters)) RunBringInput.ItemsSource = choice.Characters;
+                if (RunBringInput.SelectedValue as string != choice.Chosen) RunBringInput.SelectedValue = choice.Chosen;
+            }
+            finally { renderingRunChoice = false; }
+        }
+        RunCantButton.Visibility = run.CanSayCant ? Visibility.Visible : Visibility.Collapsed; RunRoomButton.Margin = new Thickness(run.CanSayCant ? 0 : -6, 0, 0, 0);
+        RunCantButton.Content = run.Cant ? T("Can't come ✓") : T("Can't come"); RunCantButton.ToolTip = run.Cant ? T("You said you can't come · click to take it back") : T("Tell the room you can't come");
+    }
+    private void RunToggle_Click(object sender, RoutedEventArgs e)
+    {
+        openRun = openRun is null ? shownRun.Next?.Run.Id : null; runCountedAt = default; RenderRunChip();
+    }
+    private void RunRoom_Click(object sender, RoutedEventArgs e) { if (shownRun.Next is { } run) OpenDashboard("/room/" + Uri.EscapeDataString(run.Room.Id)); }
+    // The character you bring. For a run you joined the server is told at once; else the choice waits for Join.
+    private bool renderingRunChoice;
+    private async void RunBring_SelectionChanged(object sender, SelectionChangedEventArgs e) => await Guarded("Choosing the character for a planned run", async () =>
+    {
+        if (renderingRunChoice || shownRun.Next is not { } run || RunBringInput.SelectedValue is not string character) return;
+        runPick = new(run.Run.Id, character);
+        if (!run.Joined) { runCountedAt = default; RenderRunChip(); }
+        else await AnswerRunAsync(run, current => current.GoingAsync(run.Room.Id, run.Run.Id, true, character), $"Brings {(character.Length > 0 ? character : "the best character")} to the planned run {run.Run.Id}.");
+    });
+    // What came while the list was open shows once it closes, after the choice made in it.
+    private void RunBring_DropDownClosed(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => GuardedTick("The run's characters", () => { runCountedAt = default; RenderRunChip(); }));
+    // The list is chosen from only while it is open: the arrows open it, and the wheel over it chooses nothing by accident.
+    private void RunBring_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (RunBringInput.IsDropDownOpen || e.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
+        RunBringInput.IsDropDownOpen = true; e.Handled = true;
+    }
+    private void RunBring_PreviewMouseWheel(object sender, MouseWheelEventArgs e) { if (!RunBringInput.IsDropDownOpen) e.Handled = true; }
     // Your cubes for that run while its dungeon has a cost of its own, else null (RunCard.Cubes), for its line and compact mode.
     private RunCubes? runCubes;
-    private void RenderRunCubes()
+    private void RenderRunCubes(NextRun? next, CardFacts card)
     {
-        var card = Facts(); runCubes = RunCard.Cubes(shownRun.Next, card);
+        runCubes = RunCard.Cubes(next, card);
         RunCubesLabel.Text = runCubes is { } shown ? RunChip.CubesLine(shown, card.Character?.Id) : "";
         RunCubesLabel.ToolTip = runCubes is { } explained ? RunChip.CubesHint(shownRun.Next!, explained) : null;
         RunCubesLabel.Visibility = runCubes is null ? Visibility.Collapsed : Visibility.Visible;
         CubeWord.Text = RunCard.CubeWord(heroValue, named: runCubes is not null, card);
     }
+    // Joining names the character chosen for the run, if any; leaving drops the choice with the place.
     private async void RunGoing_Click(object sender, RoutedEventArgs e) => await Guarded("Going to a planned run", async () =>
     {
-        if (api is not { } current || shownRun.Next is not { } run) return;
-        RunGoingButton.IsEnabled = false;
-        try { await current.GoingAsync(run.Room.Id, run.Run.Id, !run.Joined); Log.Info($"{(run.Joined ? "Left" : "Joined")} the planned run {run.Run.Id}."); await RefreshPartyAsync(); }
-        // ObjectDisposedException: the account was disconnected meanwhile.
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or InvalidOperationException or ObjectDisposedException) { Status(T(error.Message)); }
-        finally { RunGoingButton.IsEnabled = true; }
+        if (shownRun.Next is not { } run) return;
+        var character = !run.Joined && RunSnapshot() is { } snapshot ? RunPanel.Brings(RunPanel.With(run, runPick, accountId), snapshot, Facts()) : "";
+        if (run.Joined) runPick = null;
+        await AnswerRunAsync(run, current => current.GoingAsync(run.Room.Id, run.Run.Id, !run.Joined, character), $"{(run.Joined ? "Left" : "Joined")} the planned run {run.Run.Id}.");
     });
+    private async void RunCant_Click(object sender, RoutedEventArgs e) => await Guarded("Not coming to a planned run", async () =>
+    {
+        if (shownRun.Next is not { } run) return;
+        await AnswerRunAsync(run, current => current.CantAsync(run.Room.Id, run.Run.Id, !run.Cant), $"{(run.Cant ? "Took back that the account cannot come to" : "Cannot come to")} the planned run {run.Run.Id}.");
+    });
+    // One answer at a time, on the connection it was given on. One that ends, well or not, after a disconnect or another
+    // account took over is no longer this card's: it shows nothing and changes nothing.
+    private PartyApi? answering;
+    private async Task AnswerRunAsync(NextRun run, Func<PartyApi, Task> answer, string done)
+    {
+        if (api is not { } current || answering == current) return;
+        answering = current; RenderRunBusy();
+        try
+        {
+            await answer(current); Log.Info(done);
+            if (api == current) await RefreshPartyAsync();
+        }
+        // ObjectDisposedException: the account was disconnected meanwhile.
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or InvalidOperationException or ObjectDisposedException)
+        {
+            // A joined run brings what the server knows, not what it did not take; one not joined keeps the choice for Join.
+            if (api == current) { if (run.Joined) runPick = null; Status(Describe(error)); }
+        }
+        finally { if (answering == current) answering = null; runCountedAt = default; RenderRunChip(); }
+    }
+    private void RenderRunBusy() => RunGoingButton.IsEnabled = RunBringInput.IsEnabled = RunCantButton.IsEnabled = answering is null || answering != api;
     private PartyMate Mate(MateRow row) => new(row, dot: Brush(row.Live ? "Mint" : "Amber"), bar: Brush(row.Live ? "Mint" : "StaleFill"), tagBrush: Brush(row.Live ? "PartyBand" : "Amber"));
     // A party row opens its details in place on a click and closes them on the next; nothing pops up. Which
     // bars are open is kept by character while the window runs.
@@ -1602,7 +1702,7 @@ public partial class MainWindow : Window
         if (api is not { } current || !TasksShown || refreshingTasks) return;
         refreshingTasks = true;
         try { ApplyTasks(current, await current.GetTasksAsync()); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (checklist.Failed(current, api, T(error.Message)) is { } failed) { checklist = failed; RenderTasks(); } }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (checklist.Failed(current, api, Describe(error)) is { } failed) { checklist = failed; RenderTasks(); } }
         finally { refreshingTasks = false; }
     }
     // The checklist as the server answered a request of the connection asked; false when that connection is gone (AccountTasks).
@@ -1618,7 +1718,7 @@ public partial class MainWindow : Window
     {
         if (api is not { } current) return;
         try { ApplyTasks(current, await current.SetTaskDoneAsync(item.Id, done)); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { Status(T("Could not update the task: {0}", T(error.Message))); RenderTasks(); }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (api == current) { Status(T("Could not update the task: {0}", Describe(error))); RenderTasks(); } }
     }
     private async void Task_Click(object sender, RoutedEventArgs e) => await Guarded("Ticking a task", async () =>
     {

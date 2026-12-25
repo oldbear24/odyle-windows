@@ -25,7 +25,7 @@ using Odyle.Reader;
 //   --server-screenshots <dir>  previews of the old-server notice and of a pairing from before device keys (ServerScreenshots)
 //   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with all six, in English and Czech (KeysScreenshots)
 //   --states-screenshots <dir>  compact mode in each state of its value and connection, and the run chip going, waiting and to join, in English and Czech (StatesScreenshots)
-//   --run-screenshots <dir>     the next run at its dungeon's own cost on the card and in compact mode, in English and Czech (RunScreenshots)
+//   --run-screenshots <dir>     the next run at its dungeon's own cost, closed, opened and answered, and in compact mode, in English and Czech (RunScreenshots, RunAnswerScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -123,6 +123,9 @@ static partial class ReaderChecks
         Add("waitlist", WaitlistScenario);
         Add("run-ends", RunEndsScenario);
         Add("run-cost", RunCostScenario);
+        Add("run-open", RunOpenScenario);
+        Add("run-answers", RunAnswersScenario);
+        Add("run-answer-gone", RunAnswerGoneScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
@@ -699,10 +702,14 @@ static partial class ReaderChecks
         for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
+        Draw(root, window.Background, width, height, path);
+    }
+    static void Draw(FrameworkElement root, Brush background, int width, int height, string path)
+    {
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
         {
-            context.DrawRectangle(window.Background, null, new Rect(0, 0, width, height));
+            context.DrawRectangle(background, null, new Rect(0, 0, width, height));
             context.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, Viewbox = new Rect(0, 0, width, height), ViewboxUnits = BrushMappingMode.Absolute }, null, new Rect(0, 0, width, height));
         }
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);

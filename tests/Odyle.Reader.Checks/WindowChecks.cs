@@ -257,6 +257,7 @@ static partial class ReaderChecks
             }
             finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; await Retire(window); }
         }
+        await RunAnswerScreenshots(directory);
         Localizer.Use("en"); Console.WriteLine("Rendered the run previews to " + directory);
     }
     static void CapMismatchScenario(MainWindow window)

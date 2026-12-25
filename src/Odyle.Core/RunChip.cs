@@ -6,6 +6,10 @@ namespace Odyle.Core;
 public sealed record NextRun(Room Room, PlannedRun Run, DateTimeOffset StartsAt, bool Going, int Attendees, bool Waiting = false)
 {
     public bool Joined => Going || Waiting;
+    // The account answered that it cannot come.
+    public bool Cant { get; init; }
+    // Its party is complete: joining now means waiting for a place (servers with a waitlist).
+    public bool Full { get; init; }
 }
 
 public static class RunChip
@@ -13,22 +17,33 @@ public static class RunChip
     static readonly TimeSpan Started = TimeSpan.FromMinutes(15), Ahead = TimeSpan.FromDays(1);
 
     // The soonest run of the account's rooms from 15 minutes ago to a day ahead: ones it has a place on
-    // first, then ones it waits for a place on.
-    public static NextRun? Pick(IEnumerable<RoomSnapshot> snapshots, string accountId, DateTimeOffset now) => accountId.Length == 0 ? null :
+    // first, then ones it waits for a place on, and last ones it cannot come to. keep is the run opened on the card, which
+    // stays as long as it is one of them, so a refresh never swaps the run under an answer.
+    public static NextRun? Pick(IEnumerable<RoomSnapshot> snapshots, string accountId, DateTimeOffset now, string? keep = null) => accountId.Length == 0 ? null :
         snapshots.SelectMany(s => (s.Runs ?? []).Select(r => (Snapshot: s, Run: r, Start: Readiness.Parse(r.StartsAt))))
             .Where(x => x.Start is { } start && start > now - Started && start - now <= Ahead)
-            .Select(x => new NextRun(x.Snapshot.Room, x.Run, x.Start!.Value, x.Run.Goes(accountId), Going(x.Run), x.Run.Waits(accountId)))
-            .OrderBy(r => r.Going ? 0 : r.Waiting ? 1 : 2).ThenBy(r => r.StartsAt).FirstOrDefault();
+            .Select(x => Of(x.Snapshot, x.Run, x.Start!.Value, accountId))
+            .OrderBy(r => r.Run.Id == keep ? 0 : 1).ThenBy(r => r.Going ? 0 : r.Waiting ? 1 : r.Cant ? 3 : 2).ThenBy(r => r.StartsAt).FirstOrDefault();
+    // Every run of the account's rooms it joined, however far ahead: what becomes of any of them is told (Change).
+    public static NextRun[] Joined(IEnumerable<RoomSnapshot> snapshots, string accountId) => accountId.Length == 0 ? [] :
+        snapshots.SelectMany(s => (s.Runs ?? []).Where(r => r.Attendees?.Contains(accountId) == true).Select(r => (Snapshot: s, Run: r, Start: Readiness.Parse(r.StartsAt))))
+            .Where(x => x.Start is not null).Select(x => Of(x.Snapshot, x.Run, x.Start!.Value, accountId)).ToArray();
+    static NextRun Of(RoomSnapshot snapshot, PlannedRun run, DateTimeOffset start, string accountId)
+    {
+        var going = Going(run);
+        return new(snapshot.Room, run, start, run.Goes(accountId), going, run.Waits(accountId))
+        { Cant = run.Cant?.Contains(accountId) == true, Full = run.Waiting is not null && RunReadiness.Listed(snapshot, run.Dungeon)?.PartySize is > 0 and var size && going >= size };
+    }
 
     // How many go: the attendees with a place, not the ones waiting for one (they stay in Attendees).
     static int Going(PlannedRun run) => run.Attendees?.Count(run.Goes) ?? 0;
 
-    // "Fire Temple · in 1h 20m · 3 going · Evening", or "starting now" from a minute before the start.
+    // "Fire Temple · in 1h 20m · Evening", or "starting now" from a minute before the start. Who goes is RunPanel.Counts.
     public static string Line(NextRun run, DateTimeOffset now)
     {
         var left = run.StartsAt - now;
         var when = left <= TimeSpan.FromMinutes(1) ? Localizer.T("starting now") : Localizer.T("in {0}", Checklist.Remaining(left));
-        return $"{run.Run.Dungeon} · {when} · {Localizer.T("{0} going", run.Attendees)} · {run.Room.Name}";
+        return $"{run.Run.Dungeon} · {when} · {run.Room.Name}";
     }
 
     // Your cubes for the run at its own cost: "2 cubes at 80 Odyle each", "≈" when the Odyle clock brings another by the
@@ -53,7 +68,7 @@ public static class RunChip
         return string.Join("\n", lines);
     }
 
-    // What became of a run the account had joined and the card showed: cancelled, or moved. The server
+    // What became of a run the account had joined: cancelled, or moved. The server
     // deletes a cancelled run and one marked done alike, and takes Done only after the start, so a run
     // missing before its start was cancelled, as long as the account still sees the room and the room
     // still plans runs. Anything else (done, access lost, runs turned off) is no news of a cancellation (#122).
@@ -62,7 +77,9 @@ public static class RunChip
         if (before is not { Joined: true } || before.StartsAt <= now - Started) return null;
         if (snapshots.FirstOrDefault(s => s.Room.Id == before.Room.Id) is not { Runs: { } runs } room) return null;
         var still = runs.FirstOrDefault(r => r.Id == before.Run.Id);
-        if (still is null) return before.StartsAt <= now || room.Room.Features is { Runs: false } ? null : Localizer.T("{0} at {1:HH:mm} was cancelled", before.Run.Dungeon, before.StartsAt.ToLocalTime().DateTime);
+        // The day is named too unless the run was to start within a day, as the ones the card shows are.
+        if (still is null) return before.StartsAt <= now || room.Room.Features is { Runs: false } ? null : before.StartsAt - now <= Ahead
+            ? Localizer.T("{0} at {1:HH:mm} was cancelled", before.Run.Dungeon, before.StartsAt.ToLocalTime().DateTime) : Localizer.T("{0} on {1:ddd d MMM HH:mm} was cancelled", before.Run.Dungeon, before.StartsAt.ToLocalTime().DateTime);
         return Readiness.Parse(still.StartsAt) is { } start && start != before.StartsAt ? Localizer.T("{0} moved to {1:ddd HH:mm}", before.Run.Dungeon, start.ToLocalTime().DateTime) : null;
     }
 
