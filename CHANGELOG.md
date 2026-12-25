@@ -17,6 +17,11 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 - An answer to a run or a ticked task that fails after you disconnected or changed the account no longer leaves an error at the bottom of the card.
 - When the server does not answer in time, the run and the checklist say so in your language.
 
+## 1.8.3 · 2026-12-25
+
+### Changed
+- You can check where a download came from: every installer and ZIP now has a signed record that this project's own build on GitHub made it. **Download and updates** in the README shows the one command to run. Nothing changes in the app or in how it updates itself.
+
 ## 1.8.2 · 2026-12-25
 
 ### Changed
