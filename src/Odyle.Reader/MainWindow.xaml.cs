@@ -163,7 +163,7 @@ public partial class MainWindow : Window
             if (chosen == preferences.AcrylicOpacity) return;
             SetAcrylic(preferences.Acrylic, chosen, persist: false); acrylicSave.Stop(); acrylicSave.Start();
         };
-        settings.QuitButton.Click += Quit_Click;
+        settings.QuitButton.Click += Quit_Click; PartyList.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(PartyList_MouseUp), handledEventsToo: true);
         positionTimer.Tick += (_, _) => { positionTimer.Stop(); SavePosition(); };
         settings.LogButton.Click += (_, _) => { try { System.IO.Directory.CreateDirectory(Log.Folder); } catch (IOException) { } OpenLink(Log.Folder); };
         link.RetryTimer.Tick += async (_, _) => await Guarded("Reconnecting the saved account", async () =>
@@ -490,7 +490,7 @@ public partial class MainWindow : Window
     // list's items, and the tooltip open on one of them stays open (#84).
     private static void ShowRows(ItemsControl list, object[]? rows) { if (!SameRows(list.ItemsSource as object[], rows)) list.ItemsSource = rows; }
     // Rows are records, equal when they show the same; the rows inside a room or a frame compare one by one.
-    private static bool SameRows(object? a, object? b) => (a, b) switch
+    internal static bool SameRows(object? a, object? b) => (a, b) switch
     {
         (object[] x, object[] y) => x.Length == y.Length && x.Zip(y).All(pair => SameRows(pair.First, pair.Second)),
         (PartyRoom x, PartyRoom y) => x.Name == y.Name && x.Summary == y.Summary && Equals(x.SummaryBrush, y.SummaryBrush) && SameRows(x.Mates, y.Mates) && SameRows(x.Entries, y.Entries),
@@ -592,15 +592,16 @@ public partial class MainWindow : Window
         settings.NoRoomsLabel.Text = characters.Length == 0 ? T("No characters yet · start the reader and log into the game.") : rooms.Length == 0 ? T("No rooms yet · create or join one on the dashboard.") : "";
         settings.NoRoomsLabel.Visibility = settings.NoRoomsLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
-    // The other members' characters online, per room (PartyCard), the players the game put together framed.
+    // The other members' characters online, per room (PartyCard), the players the game put together framed. In a big room
+    // something of them changes with most of its news, so only the rows that changed are drawn anew (RowList, #128).
     private void RenderParty()
     {
         var groups = PartyCard.Rooms(Facts(), openMates).Select(r =>
         {
             var cards = r.Mates.Select(m => (Card: Mate(m.Row), m.Band)).ToArray();
-            return new PartyRoom(r.Name, cards.Select(c => c.Card).ToArray(), r.Summary, Brush(r.Ready ? "Mint" : "Muted"), CardEntries(GameBands.Nest(cards), top: true));
+            return new PartyRoom(r.Name, cards.Select(c => c.Card).ToArray(), r.Summary, Brush(r.Ready ? "Mint" : "Muted"), CardEntries(GameBands.Nest(cards), top: true)) { Id = r.Id };
         }).ToArray();
-        ShowRows(PartyList, groups);
+        if (!SameRows(PartyList.Rows, groups)) PartyList.Rows = groups;
         PartyPanel.Visibility = api is not null && rooms.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // A room listed with "0 online" says it already; the line is for when no room has anyone to list.
         PartyEmptyLabel.Visibility = groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -766,6 +767,14 @@ public partial class MainWindow : Window
         if (!openMates.Remove(key)) openMates.Add(key);
         RenderParty();
     }
+    // A row pressed with the mouse gives the keyboard back to the window once the button is up, so its mint outline goes: the
+    // outline is for who moves along the rows with the keyboard, and their row keeps it.
+    private void PartyList_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || Keyboard.FocusedElement is not Button row || !PartyList.IsAncestorOf(row) || PresentationSource.FromVisual(row)?.RootVisual is not UIElement root) return;
+        // Forgotten first: a window that gets the keyboard hands it on to what it remembers, which is the row.
+        FocusManager.SetFocusedElement(FocusManager.GetFocusScope(row), null); root.Focus();
+    }
     // ----- The players the game put together -----
     // Framed as on the dashboard's room page (GameBands.Nest): a party in a blue frame, a force in a
     // violet one around its parties, yours first. The party list labels each frame with an icon and
@@ -773,7 +782,7 @@ public partial class MainWindow : Window
     private MateBand Frame<TRow>(Nested<TRow> band, string count, string icon, string fill, object[] items, Thickness gap, Thickness pad)
     {
         var force = band.Kind == "force";
-        return new(GameBands.Label(band), count, icon, Brush(force ? "ForceBand" : "PartyBand"), Brush(force ? "ForceEdge" : "PartyEdge"), Brush(force ? "Force" + fill : "Party" + fill), items, gap, pad);
+        return new(GameBands.Label(band), count, icon, Brush(force ? "ForceBand" : "PartyBand"), Brush(force ? "ForceEdge" : "PartyEdge"), Brush(force ? "Force" + fill : "Party" + fill), items, gap, pad) { Id = band.Id };
     }
     private object[] CardEntries(IEnumerable<Nested<PartyMate>> nested, bool top) => nested.Select(n => n.IsBand
         ? Frame(n, GameBands.Players(n), n.Kind == "force" ? "\uEA18" : "\uE716", "Wash", CardEntries(n.Children!, top: false), new(0, top ? 5 : 4, 0, top ? 1 : 0), new(6, 0, 6, 6))

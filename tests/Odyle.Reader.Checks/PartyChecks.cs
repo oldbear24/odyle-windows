@@ -52,7 +52,7 @@ static partial class ReaderChecks
         // The party list shows other members' live and stale characters, never your own or offline ones.
         Field("accountId").SetValue(window, "u"); Field("rooms").SetValue(window, new[] { new Room("r1", "Evening", 40, "owner", true) });
         Field("snapshots").SetValue(window, new[] { PartySnapshot() }); Call(window, "RenderParty");
-        var party = (PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource;
+        var party = PartyRooms(window);
         Check(Control<StackPanel>(window, "PartyPanel").Visibility == Visibility.Visible && party.Length == 1 && party[0].Name == "Evening", "a connected account sees the party of its rooms");
         Check(party[0].Mates.Select(m => m.Name).SequenceEqual(new[] { "Lumina", "KaelenAlt" }), "only others' online characters are listed, live first");
         Check(party[0].Mates[0].Value == "180" && party[0].Mates[0].Cubes == "4 cubes" && party[0].Mates[1].Cubes == "5 cubes" && System.Text.RegularExpressions.Regex.IsMatch(party[0].Mates[1].Detail, @"^stale · seen \d+s ago · Kaelen · Lumiel$"), "each mate shows Odyle and cubes, and a stale one says when it was last seen: " + party[0].Mates[1].Detail);
@@ -60,11 +60,11 @@ static partial class ReaderChecks
         Check(party[0].Shown.SequenceEqual(party[0].Mates), "outside a band the list shows the cards alone");
         // A render that shows the same rows keeps the list's items, so a tooltip open on one stays open (#84).
         Call(window, "RenderParty");
-        Check(ReferenceEquals(party, Control<ItemsControl>(window, "PartyList").ItemsSource), "rendering the same party again keeps its rows");
+        Check(ReferenceEquals(party, Control<RowList>(window, "PartyList").Rows), "rendering the same party again keeps its rows");
         // The players the game put together (GameBands): your party framed inside your force's frame first,
         // with the force's other player, then another party's frame, each labelled with its players.
         Field("snapshots").SetValue(window, new[] { PartySnapshot(inGame: true) }); Call(window, "RenderParty");
-        var together = ((PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource)[0];
+        var together = PartyRooms(window)[0];
         Check(together.Mates.Select(m => m.Name).SequenceEqual(["Lumina", "Rin", "Tor", "Vex", "KaelenAlt"]) && together.Mates[0].Hint.EndsWith("live from the game\nIn your party in game\nIn your force in game", StringComparison.Ordinal) && together.Mates[2].Hint.EndsWith("game\nIn one party in game", StringComparison.Ordinal),
             "the party list puts the players of one party or force together, yours first, and the tooltips say so: " + string.Join(", ", together.Mates.Select(m => m.Name)));
         Check(together.Mates[0].Tag == "party" && together.Mates[1].Tag == "" && together.Mates[2].Tag == "", "your party's players are tagged; your force's others are not, its frame says it: " + string.Join(", ", together.Mates.Select(m => m.Name + "=" + m.Tag)));
@@ -303,7 +303,7 @@ static partial class ReaderChecks
         Check((string)number.ToolTip == "4 cubes · 0/40 · the usual 40 Odyle per cube" && (string)line.ToolTip == "Fire Temple · 80 Odyle per cube\nTestHero · 2 cubes now", "the tooltips say what each rests on: " + number.ToolTip + " / " + line.ToolTip);
         Show(hero, other, plans);
         Check(Now() == "4 cubes at 40 each|2 cubes at 80 Odyle each", "the same with the rooms the other way round: " + Now());
-        Check(((PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource).All(r => r.Summary == "Party · 4 cubes · lowest you"), "each room's own summary stays at the room's cost");
+        Check(PartyRooms(window).All(r => r.Summary == "Party · 4 cubes · lowest you"), "each room's own summary stays at the room's cost");
         // Compact mode names both the same way.
         Call(window, "SetCompact", true, false); Call(window, "RenderCompact");
         string Strip() => Control<TextBlock>(window, "CompactCubes").Text + "|" + string.Concat(Control<TextBlock>(window, "CompactRun").Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
@@ -330,7 +330,7 @@ static partial class ReaderChecks
         var planned = new PlannedRun("run9", "Fire Temple", RunAt(DateTimeOffset.UtcNow.AddMinutes(50)), "", "u", ["u", "k"]);
         var planServer = new FakeServer(); window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, planServer); Field("accountId").SetValue(window, "u");
         Field("snapshots").SetValue(window, new[] { Room(planned) }); Call(window, "RenderParty");
-        var partyRooms = (PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource;
+        var partyRooms = PartyRooms(window);
         Check(partyRooms is [{ Summary: "Party · 2 cubes · lowest Kaelen · 1 not live", Mates.Length: 1 }], "a room's party line counts your character with your mates': " + partyRooms.FirstOrDefault()?.Summary);
         Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Visible && System.Text.RegularExpressions.Regex.IsMatch(Control<TextBlock>(window, "RunChipLabel").Text, @"^Fire Temple · in (49|50)m · Evening$") && Control<TextBlock>(window, "RunCountsLabel").Text == "2 going · 2 ready" && (string)Control<Button>(window, "RunGoingButton").Content == "Going ✓", "the next run you go to, with its countdown: " + Control<TextBlock>(window, "RunChipLabel").Text);
         Call(window, "RunGoing_Click", Control<Button>(window, "RunGoingButton"), new RoutedEventArgs()); await Task.Delay(300);
@@ -360,7 +360,7 @@ static partial class ReaderChecks
         Check(System.Text.RegularExpressions.Regex.IsMatch(Placed(), @"^Map 2220 · \ds ago$") && Control<TextBlock>(window, "PlaceLabel").ToolTip as string == "Last place the game reported · arrived", "a place the server stored shows at once, an unnamed map by its id: " + Placed());
         Field("snapshots").SetValue(window, new[] { new RoomSnapshot(new Room("r1", "Evening", 40, "owner", true), [new RoomMember("m2", "k", "reporter", "Kaelen", [Member("c2", "k", "Kael", 85) with { Level = 45, ClassName = "Chanter", Location = new Place(1110, 1, 2, 3, null, "flight", Stamp(DateTimeOffset.UtcNow.AddSeconds(-70))) }], true)], DateTime.UtcNow.ToString("O")) });
         Call(window, "RenderParty");
-        Check(((PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource) is [{ Mates: [{ Detail: "Chanter · Lv 45", PlaceGap: " · ", Pin: "\uE707 ", Place: "Altgard · 1m ago", Hint: "Chanter · Lv 45 · Kaelen · live from the game" }] }], "a mate's place takes the server's: " + ((PartyRoom[])Control<ItemsControl>(window, "PartyList").ItemsSource)[0].Mates[0]);
+        Check(PartyRooms(window) is [{ Mates: [{ Detail: "Chanter · Lv 45", PlaceGap: " · ", Pin: "\uE707 ", Place: "Altgard · 1m ago", Hint: "Chanter · Lv 45 · Kaelen · live from the game" }] }], "a mate's place takes the server's: " + PartyRooms(window)[0].Mates[0]);
         // Live updates go unmentioned; a party fetched every 15 seconds says so.
         Check(Control<TextBlock>(window, "PartyModeLabel") is { Visibility: Visibility.Visible, Text: "refreshed every 15 s" }, "a party without live updates says it is refreshed every 15 seconds");
         Field("maps").SetValue(window, Array.Empty<GameMap>());

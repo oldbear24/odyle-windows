@@ -30,6 +30,7 @@ using Odyle.Reader;
 //   --names-screenshots <dir>   the card while a reading waits for a name: after a loading screen of two minutes (also in compact mode) and after a start in the middle of the game, in English and Czech (NamesScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
 //   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap a silent game and a character the server refuses, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
+//   --measure-tick <state>, --measure-seconds <state>  what the app costs each second, on a surface nobody sees (TickMeasure, docs/performance.md)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -62,6 +63,8 @@ static partial class ReaderChecks
                 if (args is ["--names-screenshots", var nameShots]) { await NamesScreenshots(nameShots); return; }
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
                 if (args is ["--steps-screenshots", var stepShots]) { await StepsScreenshots(stepShots); return; }
+                if (args is ["--measure-tick", var tick]) { await MeasureTick(tick); return; }
+                if (args is ["--measure-seconds", var state]) { await MeasureSeconds(state); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
                 if (args is ["--compact-probe"]) { probe = NewWindow(); CompactProbe(probe); return; }
                 if (args is ["--acrylic-probe", var shots]) { probe = NewWindow(); await AcrylicProbe(probe, shots); return; }
@@ -111,6 +114,7 @@ static partial class ReaderChecks
         Add("unnamed", UnnamedScenario);
         Add("publishing", PublishingScenario);
         Add("party-list", PartyListScenario);
+        Add("party-rows", PartyRowsScenario);
         Add("announcements", AnnouncementsScenario);
         Add("tray-and-characters", TrayAndCharactersScenario);
         Add("characters-by-cap", CharactersByCapScenario);

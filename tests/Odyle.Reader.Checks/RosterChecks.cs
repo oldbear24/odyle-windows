@@ -56,6 +56,7 @@ static partial class ReaderChecks
             Check(byCap.IsChecked == true && byOdyle.IsChecked == false && AltNames(window) == "Near TestHero Rich", "chosen, the natural cap soonest is first: " + AltNames(window));
             var rows = AltLabels(window);
             Check(rows.Length == 3 && rows.All(l => !l.Focusable) && UIElementAutomationPeer.CreatePeerForElement(rows[0]).GetName() == Alts(window)[0].Line && Alts(window)[0].Line.StartsWith("Near · play first · ≈ pool full in ", StringComparison.Ordinal), "a row for screen readers: " + AutomationProperties.GetName(rows[0]));
+            Check(Heard(UIElementAutomationPeer.CreatePeerForElement(Control<ItemsControl>(window, "AltList"))).ToArray() is var heard && heard.Contains(Alts(window)[0].Line) && !heard.Any(name => name.Contains("Odyle.", StringComparison.Ordinal)), "a screen reader hears each item as its row: " + string.Join(" | ", heard));
             // A screen reader selects it without a click.
             ((ISelectionItemProvider)UIElementAutomationPeer.CreatePeerForElement(byOdyle).GetPattern(PatternInterface.SelectionItem)).Select();
             Check(byOdyle.IsChecked == true && AltNames(window) == "Rich Near TestHero" && !PreferencesStore.Load().CharactersByCap, "chosen by a screen reader, it sorts and is saved: " + AltNames(window));
