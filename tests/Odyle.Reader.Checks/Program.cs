@@ -17,8 +17,8 @@ using Odyle.Reader;
 // files, so one regression never hides the checks after it; every failed check is reported, and the run ends
 // non-zero when any failed.
 //   (no arguments)         every offline scenario: what CI runs
-//   <url> <pair code>      the offline scenarios, then the online one against a live backend (the dashboard's
-//                          integration suite runs this and asserts the online scenario's last line)
+//   <url> <pair code>      only the online scenario, against a live backend (the dashboard's integration suite runs this,
+//                          gives it a minute and asserts its last line; the offline ones run on their own in CI)
 //   --only <a,b>           only the scenarios whose names contain one of these (with any of the above)
 //   --list                 the scenarios' names
 //   --screenshots <dir>    previews of the window (writes PNGs; see Screenshots)
@@ -45,7 +45,7 @@ static partial class ReaderChecks
         Fresh(scratch, "start"); Log.UseFolder(Path.Combine(scratch, "logs"));
         // Start with Windows writes to a Run key kept in memory, never to the real one.
         Autostart.Key = runKey; Autostart.Executable = @"C:\Odyle\Odyle.exe";
-        Register(args is [var url, var code] && !url.StartsWith("--", StringComparison.Ordinal) ? (url, code) : null);
+        if (args is [var url, var code] && !url.StartsWith("--", StringComparison.Ordinal)) { Register((url, code)); only ??= ["online"]; } else Register(null);
         if (args is ["--list"]) { foreach (var scenario in scenarios) Console.WriteLine(scenario.Name); return; }
         App.Headless = true; var app = new App(); app.InitializeComponent();
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
