@@ -37,11 +37,17 @@ public sealed record PartyMate : MateRow
 // The players of one party (blue) or force (violet) in the game, framed together (GameBands.Nest):
 // its label, player count and icon (the party list shows them), Items its rows and, in a force, its
 // parties' frames; Gap is the room around the frame, Pad the room inside it.
-public sealed record MateBand(string Label, string Count, string Icon, Brush Accent, Brush Edge, Brush Fill, object[] Items, Thickness Gap, Thickness Pad);
+public sealed record MateBand(string Label, string Count, string Icon, Brush Accent, Brush Edge, Brush Fill, object[] Items, Thickness Gap, Thickness Pad)
+{
+    // The game's id of the party or force.
+    public string Id { get; init; } = "";
+    public override string ToString() => string.Join(" · ", new[] { Label, Count }.Where(part => part.Length > 0));
+}
 // Summary is the room's party line (RunChip.PartyLine), mint while the party can do a cube. Shown is
 // what the list shows: the cards, with the players the game put together framed (Entries).
 public sealed record PartyRoom(string Name, PartyMate[] Mates, string Summary = "", Brush? SummaryBrush = null, object[]? Entries = null)
 {
+    public string Id { get; init; } = "";
     public string Header => Name.ToUpper(Culture);
     public string Online => T("{0} online", Mates.Length);
     // The party line only while others are online: "nobody live" beside "0 online" says nothing new.
@@ -55,6 +61,8 @@ public sealed class AltRow(RosterRow row, Brush mark) : INotifyPropertyChanged
     public RosterRow Row { get; private set; } = row;
     public Brush Mark { get; private set; } = mark;
     public event PropertyChangedEventHandler? PropertyChanged;
+    // What a screen reader calls the list's item.
+    public override string ToString() => Row.Line;
     private void Show(RosterRow row, Brush mark)
     {
         if (Row != row) { Row = row; PropertyChanged?.Invoke(this, new(nameof(Row))); }
@@ -89,15 +97,17 @@ public sealed class RowList : System.Windows.Controls.ItemsControl
         var row = new FrameworkElementFactory(typeof(System.Windows.Controls.ContentPresenter)); row.SetBinding(System.Windows.Controls.ContentPresenter.ContentProperty, new System.Windows.Data.Binding(nameof(Slot.Row)));
         var made = new DataTemplate(typeof(Slot)) { VisualTree = row }; made.Seal(); return made;
     }
-    // A row's place in the list: its element stays while Row changes to one of the same type.
+    // A row's place in the list: its element stays while Row changes to one of the same type. A screen reader calls the
+    // list's item by its text: the player's or the room's name, or the frame's label and how many it holds.
     public sealed class Slot(object row) : INotifyPropertyChanged
     {
         public object Row { get; private set; } = row;
         public event PropertyChangedEventHandler? PropertyChanged;
         internal void Show(object row) { if (MainWindow.SameRows(Row, row)) return; Row = row; PropertyChanged?.Invoke(this, new(nameof(Row))); }
+        public override string ToString() => Row switch { PartyMate mate => mate.Name, PartyRoom room => room.Name, _ => Row.ToString() ?? "" };
     }
-    // A row stays the same character's or room's, wherever it moves; a frame has no name of its own and is the next of its kind.
-    private static (Type, string) Of(object row) => (row.GetType(), row switch { PartyMate mate => mate.Key, PartyRoom room => room.Name, MateBand band => band.Icon, _ => "" });
+    // A row stays the same character's, room's, party's or force's, wherever it moves.
+    private static (Type, string) Of(object row) => (row.GetType(), row switch { PartyMate mate => mate.Key, PartyRoom room => room.Id, MateBand band => band.Icon + band.Id, _ => "" });
     private static void Bring(ObservableCollection<Slot> slots, IReadOnlyList<object> rows)
     {
         var keys = rows.Select(Of).ToArray(); var left = keys.ToList();
