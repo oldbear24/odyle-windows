@@ -1,4 +1,8 @@
+using System.IO;
+using System.Net;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -6,8 +10,8 @@ using System.Windows.Threading;
 using Odyle.Core;
 using Odyle.Reader;
 
-// Compact mode's options and the locked position in the window (#127). What is listed and what a note says are the Core
-// checks' (StripChecks).
+// Compact mode's options, the locked position and hidden names in the window (#127). What is listed, what a note says and
+// what a name turns into are the Core checks' (StripChecks, NameMaskChecks).
 static partial class ReaderChecks
 {
     static string[] StripNames(MainWindow window) => new[] { "CompactOwnPartyMates", "CompactOwnForceMates", "CompactMates" }.SelectMany(n => Flat(Control<ItemsControl>(window, n).ItemsSource)).Select(m => m.Name).ToArray();
@@ -69,6 +73,16 @@ static partial class ReaderChecks
         }
         finally { ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; window.Link.Api = null; }
     }
+    // A preferences file of an installed version, and one with values nobody offers.
+    static void StripPreferencesScenario()
+    {
+        Preferences Read(string json) { File.WriteAllText(PreferencesStore.FilePath, json); return PreferencesStore.Load(); }
+        Check(Read("""{"StayOnTop":true,"CompactMode":true,"CompactHotkey":"Ctrl+Alt+K"}""") is { StayOnTop: true, CompactHotkey: "Ctrl+Alt+K", Strip: null, LockPosition: false, HideNames: false }, "a file from before the options loads, and changes nothing");
+        Check(Read("""{"CompactMode":true,"Strip":{"Players":null}}""").Strip is { Column: false, Cubes: true, Tick: true, Run: true, Stale: true } part && part.Whose([new("r1", "A", 40, "", true)]) == "", "what a file leaves out is as before");
+        Check(Read("""{"CompactMode":true,"Strip":{"Players":"nobody's","Column":true},"HideNames":true,"LockPosition":true}""") is { CompactMode: true, HideNames: true, LockPosition: true, Strip.Column: true }, "a room nobody knows breaks nothing");
+        var window = new MainWindow(false); window.EndApp = (_, _) => { };
+        Check((string)((ComboBox)Settings(window).FindName("StripPlayersInput")).SelectedValue == "" && window.Names.On && ((CheckBox)Settings(window).FindName("HideNamesToggle")).IsChecked == true && ((CheckBox)Settings(window).FindName("LockToggle")).IsChecked == true, "the window starts with it"); _ = Retire(window);
+    }
     static void PositionLockScenario(MainWindow window)
     {
         var settings = Settings(window); var toggle = (CheckBox)settings.FindName("LockToggle"); var tray = TrayItem(window, "Lock"); bool Ticked() => (bool)tray.GetType().GetProperty("Checked")!.GetValue(tray)!;
@@ -80,4 +94,123 @@ static partial class ReaderChecks
         tray.GetType().GetMethod("PerformClick")!.Invoke(tray, null); Check(window.Drags(MouseButton.Left, MouseButtonState.Pressed) && toggle.IsChecked == false && !PreferencesStore.Load().LockPosition && Control<DockPanel>(window, "Header").ToolTip is null, "the tray menu unlocks it");
     }
 
+    // ----- Hidden names -----
+    // Made up so that none of them is part of anything Odyle says.
+    static readonly string[] secrets = ["Qvorimund", "Qvorinka", "Zlatobýl", "Zlatomíra", "Xerxibal", "Xerxilda", "Wuzmorda", "Wuzmordin", "Fjordulf", "Yggdraun", "Trpajzl", "Ubrmalt"];
+    static string? Leak(IEnumerable<string> texts) => texts.FirstOrDefault(t => secrets.Any(s => t.Contains(s, StringComparison.OrdinalIgnoreCase)));
+    // Every text of a window: what is written, tooltips, what a screen reader is told and the items of lists.
+    static IEnumerable<string> Texts(DependencyObject root)
+    {
+        foreach (var at in Visuals(root).Concat(Tree(root)).Distinct())
+        {
+            if (at is Window titled) yield return titled.Title;
+            if (at is TextBlock block) { yield return block.Text; yield return Shown(block); }
+            if (at is System.Windows.Documents.Run run) yield return run.Text;
+            if (at is ContentControl { Content: string content }) yield return content;
+            if (at is HeaderedContentControl { Header: string header }) yield return header;
+            if (at is TextBox box) yield return box.Text;
+            if (at is ItemsControl list) foreach (var item in list.Items) yield return item is LanguageChoice or RunCharacter ? item.ToString()! : item is DependencyObject ? "" : item.ToString() ?? "";
+            if (at is FrameworkElement element)
+            {
+                yield return element.ToolTip switch { string tip => tip, TextBlock tip => tip.Text + Shown(tip), _ => "" };
+                yield return AutomationProperties.GetName(element); yield return AutomationProperties.GetHelpText(element);
+            }
+        }
+    }
+    static RoomSnapshot[] SecretRooms()
+    {
+        GameGroup ours = new("p1", "f1");
+        RoomMember One(string user, string name, params Character[] characters) => new("m" + user, user, "reporter", name, characters, true);
+        var you = One("u", "Qvorimund", Player("c1", "u", "Qvorinka", 390, job: "Chanter") with { GameGroup = ours }, Player("c2", "u", "Zlatomíra", 250, "saved", "Cleric"));
+        return
+        [
+            new(new Room("r1", "Zlatobýl", 40, "owner", true, ["c1", "c2"]), [you, One("a", "Xerxibal", Player("a1", "a", "Xerxilda", 180) with { GameGroup = ours, Location = new Place(1110, 1, 2, 3, At: Stamp(DateTimeOffset.UtcNow.AddMinutes(-2))) }, Player("a2", "a", "Wuzmorda", 90, "stale")), One("b", "Wuzmordin", Player("b1", "b", "Wuzmordin", 60)), One("d", "Trpajzl", Player("d1", "d", "Trpajzl", 0, "unread"))],
+                Stamp(DateTimeOffset.UtcNow), [new PlannedRun("run9", "Fire Temple", Stamp(DateTimeOffset.UtcNow.AddMinutes(14.5)), "Fjordulf brings Xerxilda", "a", ["u", "a", "b", "d"], ["b"], new() { ["u"] = "c2" }, [])], [new("Fire Temple", 80, false, 5)], roles),
+            new(new Room("r2", "Fjordulf", 40, "reporter", true, ["c1"]), [you], Stamp(DateTimeOffset.UtcNow)),
+        ];
+    }
+    static async Task HiddenNamesScenario(MainWindow window)
+    {
+        var settings = Settings(window); var server = new FakeServer { Refusal = null }; var inert = new PacketCapture(); StripReads(window, inert);
+        window.Attribution.GameName = "Qvorinka"; window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "Qvorinka|2304"; Field("accountName").SetValue(window, "Qvorimund"); Field("maps").SetValue(window, new[] { new GameMap(1110, "Altgard") });
+        window.Reminders.Settings = NotificationSettings.Default with { Kinds = new(Cap: true) }; var heard = new List<string>();
+        void Heard(string what) { if (window.LastNotice is { } notice) heard.Add(notice.Title + "\n" + notice.Text); else Fail("nothing was told of " + what); window.LastNotice = null; }
+        // The game's data comes in, so the steps of reading name the character too.
+        inert.Looked = new(2, Connected: true); window.Attribution.ConnectionNamed = window.Attribution.ConnectionRead = true; Call(window, "FollowReader"); inert.CountersOf("wifi").Streams.Segments++; inert.CountersOf("wifi").Streams.Frames++; Call(window, "FollowReader");
+        async Task News(string json) => await (Task)Call(window, "OnNewsAsync", RealtimeTopics.Own + "u", RealtimeNews.Parse(JsonDocument.Parse(json).RootElement.Clone()))!;
+        IEnumerable<string> Tray()
+        {
+            Call(window, "TrayMenuOpening"); var icon = typeof(Tray).GetField("icon", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window.TrayIcon)!; yield return (string)icon.GetType().GetProperty("Text")!.GetValue(icon)!;
+            foreach (var item in new[] { TrayItem(window, "Status"), TrayItem(window, "Reader") }) yield return item.ToString()!;
+            foreach (var item in (System.Collections.IEnumerable)TrayItem(window, "Characters").GetType().GetProperty("DropDownItems")!.GetValue(TrayItem(window, "Characters"))!) yield return item.ToString()!;
+        }
+        // Every state the names come out in, with everything opened that opens.
+        IEnumerable<(string Where, string[] Texts)> Everywhere()
+        {
+            foreach (var compact in new[] { false, true })
+            {
+                ((HashSet<string>)Field("openMates").GetValue(window)!).UnionWith(["a1", "a2", "b1"]); Field("altsOpened").SetValue(window, true); ShowStrip(window, SecretRooms(), compact: compact); Call(window, "ShowConnected", true);
+                // Your characters as read since the rooms were, which the run then counts with, and the checklist beside the card.
+                Field("characters").SetValue(window, ((Character[])Field("characters").GetValue(window)!).Select(c => c with { LastReadingAt = Stamp(DateTimeOffset.UtcNow) }).ToArray()); Control<Border>(window, "TasksPanel").Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                Field("checklist").SetValue(window, new AccountTasks([new("t1", "u", "Give Xerxilda the key", "daily"), new("t2", "u", "Boss", "weekly", Character: "c1", CharacterName: "Qvorinka")], new(), Loaded: true, Problem: null)); Call(window, "RenderTasks");
+                if (!compact) { Field("openRun").SetValue(window, "run9"); Field("runCountedAt").SetValue(window, default(DateTimeOffset)); Call(window, "RenderRunChip"); }
+                using var hosted = Hosted(window); HostedCard.Settle(); yield return (compact ? "strip" : "card", [.. Texts(hosted.Source.RootVisual), window.TaskbarItemInfo?.Description ?? ""]);
+            }
+            Call(window, "SetCompact", false, false); Call(window, "FollowReader"); Call(window, "RenderSteps"); yield return ("Settings", [.. Texts(settings), .. settings.FindName("SharingList") is ItemsControl sharing ? sharing.Items.Cast<object>().Select(i => i.ToString()!) : []]);
+            yield return ("the tray", [.. Tray()]);
+        }
+        void Sweep(string when, bool hidden) { foreach (var (where, texts) in Everywhere()) Check(Leak(texts) is null == hidden, $"{when}, {where}: {(!hidden ? "" : Leak(texts)?.ReplaceLineEndings(" / "))}{(hidden ? "" : "no name shows, so the sweep finds nothing")}"); }
+        try
+        {
+            Call(window, "ShowAccount", "Qvorimund"); Field("preferences").SetValue(window, ((Preferences)Field("preferences").GetValue(window)!) with { DiscordStatus = true });
+            Sweep("shown", hidden: false);
+            var toggle = (CheckBox)settings.FindName("HideNamesToggle"); Click(toggle); Check(PreferencesStore.Load().HideNames && window.Names.On, "one switch, remembered"); Sweep("hidden", hidden: true);
+            // A player keeps the name in the mask whatever the order, and when the switch went off and on.
+            ShowStrip(window, SecretRooms()); var names = StripNames(window); Check(names.SequenceEqual(["Player 1", "Player 2", "Player 1 (2)"]), "the strip tells the players apart: " + string.Join(", ", names));
+            var other = SecretRooms(); other[0] = other[0] with { Members = [.. other[0].Members.Reverse()] }; Click(toggle); Click(toggle); ShowStrip(window, other); Check(StripNames(window).Order().SequenceEqual(names.Order()), "in another order they are the same: " + string.Join(", ", StripNames(window)));
+            Check(Shown(Control<TextBlock>(window, "HeroTitle")) == "Character 1 · Lumiel" && ((TextBlock)settings.FindName("AccountDetail")).Text == "Signed in via Discord.", "your own character and account: " + Shown(Control<TextBlock>(window, "HeroTitle")));
+            Check(ReferenceEquals(((TextBlock)settings.FindName("HideNamesNote")).Foreground, window.FindResource("Amber")) && ((TextBlock)settings.FindName("HideNamesNote")).Text.Contains("Discord status (it shows your character's name, portrait and armory link)"), "Settings say what it does not reach, in amber while the Discord status is on");
+            Check(window.Watch.Steps[2].Text == "Character 1", "the steps of reading: " + window.Watch.Steps[2].Text);
+            // Titles and lines for a character that is not saved, is read offline or has no Odyle yet, and the questions Odyle asks.
+            string Title() { Call(window, "RenderHero"); return Control<TextBlock>(window, "HeroTitle") is var title ? Shown(title) : ""; }
+            window.Attribution.DetectedKey = ""; var unsaved = Title(); window.Attribution.DetectedKey = "Qvorinka|2304"; var paired = window.Link.Api; window.Link.Api = null; window.Link.RetryAt = DateTimeOffset.UtcNow.AddSeconds(15); var offline = Title(); window.Link.Api = paired; window.Link.RetryAt = null;
+            var reading = window.Attribution.Latest; window.Attribution.Latest = null; window.Attribution.OdyleMissingKey = "Qvorinka|2304"; Call(window, "RenderHero"); var none = Control<TextBlock>(window, "ReadingLabel").Text; window.Attribution.Latest = reading; window.Attribution.OdyleMissingKey = ""; Call(window, "RenderHero");
+            Check((unsaved, offline, none) == ("Character 1 · not saved", "Character 1 · offline", "No Odyle on Character 1 yet · it may unlock at level 22."), "the card's own lines: " + (unsaved, offline, none));
+            var asked = new[] { (string)Call(window, "QuitQuestion", "Qvorinka")!, (string)Call(window, "PairQuestion", "party.example")! }; Check(Leak(asked) is null && asked[0].StartsWith("Quit Odyle? It stops reading Character 1,", StringComparison.Ordinal) && asked[1].EndsWith("This replaces this PC's current pairing.", StringComparison.Ordinal), "the questions: " + string.Join(" / ", asked));
+            Field("gamePresent").SetValue(window, true); Check(((DiscordActivity?)Call(window, "PresenceNow"))?.Details == "Qvorinka · 390 Odyle", "and that is so: Discord goes on with the character: " + ((DiscordActivity?)Call(window, "PresenceNow"))?.Details);
+            // Every notification that names somebody or holds words somebody wrote.
+            Call(window, "SetCompact", false, false); ClearNotice(window); Call(window, "CheckReminders"); Heard("a planned run");
+            var waited = SecretRooms(); waited[0] = waited[0] with { Runs = [waited[0].Runs![0] with { Waiting = ["u"] }] }; Call(window, "TellSeats", waited, SecretRooms()); Heard("a place");
+            var at = Stamp(DateTimeOffset.UtcNow.AddMinutes(5));
+            foreach (var (what, json) in new[]
+            {
+                ("a call", $$"""{"invites":[{"runId":"x","roomId":"r1","room":"Zlatobýl","dungeon":"Fire Temple","startsAt":"{{at}}","by":"Xerxibal","now":true}]}"""), ("an invitation of a stranger", $$"""{"invites":[{"runId":"y","roomId":"r9","room":"Trpajzl","dungeon":"Fire Temple","startsAt":"{{at}}","by":"Yggdraun"}]}"""),
+                ("a ready party", """{"partyReady":[{"runId":"x","roomId":"r1","room":"Zlatobýl","dungeon":"Fire Temple","of":5}]}"""), ("the cap", """{"capAlerts":[{"characterId":"c2","characterName":"Zlatomíra","state":"full","base":840,"cap":840,"settled":true,"tick":15}]}"""),
+                ("enough", """{"affordAlerts":[{"characterId":"c2","characterName":"Zlatomíra","value":90,"dungeons":[{"name":"Fire Temple","cost":80}]}]}"""), ("short", $$"""{"shortAlerts":[{"runId":"x","roomId":"r1","room":"Zlatobýl","dungeon":"Fire Temple","startsAt":"{{at}}","characterId":"c1","characterName":"Qvorinka","cost":80,"expected":60,"missing":20}]}"""),
+                ("entries", $$"""{"entryAlerts":[{"server":"Lumiel","region":"GLOBAL_EU","resetAt":"{{at}}","entries":[{"name":"ludra","left":2,"characterId":"c1","characterName":"Qvorinka"}]}]}"""), ("the operators' warning", """{"announcement":{"text":"Yggdraun looks after the server.","level":"warning"}}"""),
+            }) { await News(json); Heard(what); }
+            Field("checklist").SetValue(window, new AccountTasks([new("t1", "u", "Give Xerxilda the key", "daily")], new(DateTimeOffset.UtcNow.AddHours(1).Hour), Loaded: true, FetchedAt: DateTimeOffset.UtcNow)); await (Task)Call(window, "TaskRemindersAsync")!; Heard("open tasks");
+            Check(Leak(heard) is null && heard.Count == 11 && heard[0].Contains("Room 1") && !heard[0].Contains("brings"), "no notification names anybody, and a run's note is left out: " + Leak(heard) + " / " + string.Join(" / ", heard).ReplaceLineEndings(" "));
+            Check(heard[2].StartsWith("Player 1 calls the party to Fire Temple\nRoom 1", StringComparison.Ordinal), "somebody known by the name alone is the same player: " + heard[2]);
+            // The operators' message: hidden until asked for, then without the names Odyle knows, and hidden again with the next.
+            var bar = Control<Border>(window, "AnnouncementBar"); var text = Control<TextBlock>(window, "AnnouncementText"); var show = Control<Button>(window, "AnnouncementShow");
+            Check(bar.Visibility == Visibility.Visible && text.Text == "Message from the server's operators · it may name somebody, so it waits here." && show.Visibility == Visibility.Visible, "the message waits: " + text.Text);
+            using (var hosted = Hosted(window)) { HostedCard.Settle(); Check(text.ActualHeight > 25 && show.TranslatePoint(new Point(0, show.ActualHeight), bar).Y <= bar.ActualHeight && show.TranslatePoint(new Point(0, 0), bar).Y >= 0, $"it fits the card with its button: {text.ActualHeight:0} in {bar.ActualHeight:0}"); }
+            Call(window, "ShowAnnouncement", new Announcement("Xerxilda's room is closed.", "info")); show.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Check(text.Text == "Player 1's room is closed." && show.Visibility == Visibility.Collapsed, "asked for, it is read: " + text.Text);
+            Field("readerPaused").SetValue(window, true); Call(window, "ShowAnnouncement", new Announcement("Yggdraun checks the patch.", "info")); Call(window, "RenderHero");
+            Check(bar.Visibility == Visibility.Visible && Control<TextBlock>(window, "ReadingLabel").Text == "Paused by the server · reading resumes by itself when the operators allow it again.", "a pause does not say why, but offers it: " + Control<TextBlock>(window, "ReadingLabel").Text);
+            Field("readerPaused").SetValue(window, false); Call(window, "ShowAnnouncement", new object[] { null! });
+            // Lines that say a name: a character no server is known for, a server's own words, and one that was there before the switch.
+            Click(toggle); Call(window, "Status", "Detected Qvorinka, but its server (9999) is not supported yet. Its Odyle is not saved."); Click(toggle); Check(Control<TextBlock>(window, "StatusLabel").Text.StartsWith("Detected Character 1, but", StringComparison.Ordinal), "a line from before the switch: " + Control<TextBlock>(window, "StatusLabel").Text);
+            Call(window, "Status", "");
+            window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.SessionId = "s"; server.CharacterRefusal = "Yggdraun plays Fjordulf already."; window.Attribution.DetectedKey = "";
+            await (Task)Call(window, "SaveDetectedCharacterAsync", inert, new GameIdentity(7, "Trpajzl", 2304, "Lumiel", "GLOBAL_EU"))!; Call(window, "FollowReader"); Call(window, "RenderSteps");
+            var refused = Texts((DependencyObject)window.Content).Concat(Texts(settings)).ToArray(); Check(Leak(refused) is null && Control<TextBlock>(window, "StatusLabel").Text == "Could not save the detected character: Server returned 400.", "words of the server Odyle does not know: " + Leak(refused) + " " + Control<TextBlock>(window, "StatusLabel").Text);
+            // The log while they are hidden, and the copied report with lines from before, also of an earlier run.
+            Log.Info("Decoder: own character Ubrmalt, server 2304 (Lumiel, GLOBAL_EU), class 25."); Log.Info("Notification: Ubrmalt caps soon"); Log.Info("Announcement from the server: Ubrmalt\nlooks after Ubrmalt."); Log.Info("Took over Ubrmalt (390 Odyle) from before the restart."); Log.Info("Xerxildina místnost");
+            var report = (string)Call(window, "DiagnosticsReport")!; Check(Leak([report]) is null && report.Contains("Decoder: own character [name], server 2304") && report.Contains("Notification: [left out, names are hidden]"), "the copied report: " + Leak(report.Split('\n')));
+            Click(toggle); Check(((string)Call(window, "DiagnosticsReport")!).Contains("own character Ubrmalt") && Shown(Control<TextBlock>(window, "HeroTitle")).StartsWith("Qvorinka", StringComparison.Ordinal), "switched off, the names are back");
+        }
+        finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; window.Link.Api = null; window.Link.SessionId = ""; ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop(); }
+    }
 }

@@ -102,6 +102,8 @@
     <Border x:Name="AnnouncementBar" Visibility="Collapsed" CornerRadius="10" BorderThickness="1" Padding="9,5,3,5" Margin="0,0,0,8">
      <DockPanel>
       <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="✕" FontSize="10" Padding="5,0" VerticalAlignment="Top" Click="HideAnnouncement_Click" ToolTip="Hide until the message changes"/>
+      <!-- Only while names are hidden: the message may hold one -->
+      <Button x:Name="AnnouncementShow" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Show" Foreground="{StaticResource Mint}" Padding="6,1" VerticalAlignment="Center" Visibility="Collapsed" Click="ShowAnnouncement_Click" ToolTip="Shows this message here, with the names Odyle knows still hidden"/>
       <TextBlock x:Name="AnnouncementText" TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"/>
      </DockPanel>
     </Border>

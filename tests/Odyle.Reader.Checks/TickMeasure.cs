@@ -17,7 +17,8 @@ using Odyle.Reader;
 // What the app costs while it stays open beside the game (#128; the results are in docs/performance.md). Measured with
 // made-up players on a surface nobody sees: no window opens, nothing is captured, played, told or sent.
 //   --measure-tick <state>    a few hundred seconds one after another in one state (tray, idle, party or compact, or growth for
-//                             bigger rooms): the time and the garbage of one, by part, and of one realtime message
+//                             bigger rooms): the time and the garbage of one, by part, and of one realtime message;
+//                             "+names" hides the names, "+column" puts compact mode's players under each other
 //   --measure-seconds <state> 50 real seconds in one state (also "-quiet", without readings and messages) with the messages such
 //                             rooms send: the process's CPU, its garbage and collections, and the longest the window's thread
 //                             was busy at once
@@ -38,10 +39,10 @@ static partial class ReaderChecks
         public void Stopped() => stopped = "x5";
         // The second as the window runs it, and what a player with the Discord status on adds (Discord itself is never told here).
         public readonly Action Tick; public readonly (string Name, Action Run)[] Parts;
-        public bool Compact => State == "compact";
+        public bool Compact => State.StartsWith("compact", StringComparison.Ordinal);
         public TickBench(string state, int players)
         {
-            State = state; Players = players; Window = NewWindow(); clock = (DispatcherTimer)Field("clock").GetValue(Window)!; clock.Stop();
+            State = state; Players = players; Window = NewWindow(); Window.Names.On = state.Contains("+names", StringComparison.Ordinal); if (state.Contains("+column", StringComparison.Ordinal)) Set("preferences", new Preferences(Strip: new(Column: true))); clock = (DispatcherTimer)Field("clock").GetValue(Window)!; clock.Stop();
             Action Part(string name) { var method = typeof(MainWindow).GetMethod(name, Own)!; return method.ReturnType == typeof(void) ? method.CreateDelegate<Action>(Window) : () => method.Invoke(Window, null); }
             var second = Part("Tick"); var status = typeof(MainWindow).GetMethod("PresenceNow", Own)!.CreateDelegate<Func<DiscordActivity?>>(Window);
             Tick = () => { second(); _ = status(); };

@@ -23,6 +23,8 @@ public static class Localizer
     }
     public static string T(string text) => Language == "cs" && Czech.Texts.TryGetValue(text, out var found) ? found : text;
     public static string T(string text, params object?[] args) => string.Format(Culture, T(text), args);
+    // Whether Odyle knows the sentence (a server message with its translation), whatever the language.
+    public static bool Known(string text) => Czech.Texts.ContainsKey(text);
     // Plurals are keyed by both English forms joined with '|'. English has one and other,
     // Czech one (1), few (2–4) and other (0, 5 and more); {0} is the count.
     public static string Tn(long count, string one, string other, params object?[] args)
