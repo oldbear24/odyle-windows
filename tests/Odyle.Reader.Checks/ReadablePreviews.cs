@@ -81,7 +81,7 @@ static partial class ReaderChecks
                 foreach (var (theme, name) in new[] { (nightTheme, "contrast-dark"), (paperTheme, "contrast-light") })
                 {
                     Call(window, "UseContrast", theme); Call(window, "SetStayOnTop", true, false); Picture(window, At(name + "-all")); Compact(name + "-compact"); Call(window, "SetStayOnTop", false, false);
-                    var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "RenderSteps"); Picture(settings, At(name + "-settings"));
+                    var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "FollowReader"); Call(window, "RenderSteps"); Picture(settings, At(name + "-settings"));
                     var news = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), $"{Updater.Current.Major}.{Updater.Current.Minor}.{Updater.Current.Build}") { Background = window.Background }; Picture(news, At(name + "-news"), tallest: 500); news.Close();
                 }
                 Call(window, "UseContrast", new object[] { null! });

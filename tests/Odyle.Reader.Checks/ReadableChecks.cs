@@ -101,7 +101,7 @@ static partial class ReaderChecks
         {
             Call(window, "SetCompact", true, false); Call(window, "RenderCompact"); Lay(window); foreach (var (scene, over) in new[] { (white, "white"), (black, "black") }) look($"compact mode, {name}, over {over}", window, scene, 3); Call(window, "SetCompact", false, false);
         }
-        var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "RenderSteps"); foreach (var note in new[] { "HotkeyProblemLabel", "AcrylicNoteLabel", "DiscordNoteLabel", "ServerNoticeLabel", "LanguageRestartPanel", "InstallUpdateButton", "RetryButton" }) ((UIElement)settings.FindName(note)).Visibility = Visibility.Visible;
+        var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "FollowReader"); Call(window, "RenderSteps"); foreach (var note in new[] { "HotkeyProblemLabel", "AcrylicNoteLabel", "DiscordNoteLabel", "ServerNoticeLabel", "LanguageRestartPanel", "InstallUpdateButton", "RetryButton" }) ((UIElement)settings.FindName(note)).Visibility = Visibility.Visible;
         foreach (var note in new[] { "HotkeyProblemLabel", "AcrylicNoteLabel", "DiscordNoteLabel", "ServerNoticeLabel" }) ((TextBlock)settings.FindName(note)).Text = "A note.";
         foreach (var paired in new[] { true, false }) { Call(window, "ShowConnected", paired); ((Expander)settings.FindName("ServerOptions")).IsExpanded = true; Lay(settings); look(paired ? "Settings" : "Settings, not paired", settings, black, 50); }
         var news = new WhatsNewWindow(Changelog.Parse("# Changelog\n\n## 9.9.9 · 2026-12-25\n\n### New\n- **Bold** and plain.\n\n### Fixed\n- One.\n\n## 9.9.8 · 2026-12-24\n\n### Changed\n- Two.\n"), "9.9.9"); Lay(news); look("What's new", news, black, 12); news.Close();
@@ -193,7 +193,15 @@ static partial class ReaderChecks
         Check(Help("ValueLabel") == "natural 320 · items 70", "the ring's two numbers: " + Help("ValueLabel"));
         Check(Help("RefillCountdown").Length > 0 && Help("RefillCountdown") == Control<Border>(window, "NextTile").ToolTip as string && Help("RefillCountdown").Contains("full", StringComparison.Ordinal), "the clock's whole line: " + Help("RefillCountdown"));
         Call(window, "SetCompact", true, false); Call(window, "RenderCompact"); Check(Help("CompactValue") == "TestHero · Lumiel · Live · double-click for the full card\nIn your party in game\nIn your force in game", "whose chip it is: " + Help("CompactValue"));
-        Call(window, "SetCompact", false, false); Empty(window); Call(window, "RenderHero"); Check(Help("ValueLabel") == "" && Help("RefillCountdown") == "", "nothing once there is nothing: " + Help("ValueLabel") + Help("RefillCountdown"));
+        Call(window, "SetCompact", false, false);
+        // The items of every list are called by what they show, never by the name of a type.
+        var settings = Settings(window); OpenAll(window, tasks: true); Call(window, "FollowReader"); Call(window, "RenderSteps"); Call(window, "RenderRooms"); Lay(settings); Lay(window); Call(window, "SetCompact", true, false); Call(window, "RenderCompact"); Lay(window);
+        void Hears(ItemsControl list, params string[] texts) { var heard = Heard(UIElementAutomationPeer.CreatePeerForElement(list)).ToArray(); Check(texts.All(heard.Contains) && !heard.Any(n => n.Contains("Odyle.Core.", StringComparison.Ordinal) || n.Contains("Odyle.Reader.", StringComparison.Ordinal) || n.Contains(" { ", StringComparison.Ordinal)), $"{list.Name}: " + string.Join(" | ", heard)); }
+        Hears(Control<ItemsControl>(window, "CompactOwnPartyMates"), "Lumina · 180 · live from the game · In your party in game · In your force in game"); Hears(Control<ItemsControl>(window, "CompactMates"), "Kaelen · 235 · last value; their reader stopped reporting"); Call(window, "SetCompact", false, false); Lay(window);
+        Hears(Control<ItemsControl>(window, "RunPlayers"), ((RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource)[1].Row.Spoken); Hears(Control<ItemsControl>(window, "TaskGroups"), "DAILY · 1 / 3", "Daily dungeon run", "WEEKLY · 1 / 2", "Guild boss");
+        Hears((ItemsControl)settings.FindName("StepList"), window.Watch.Steps[0].Spoken); Hears((ItemsControl)settings.FindName("SharingList"), "Kaelina · Lumiel · Shared in The evening expedition");
+        foreach (var (choice, text) in new[] { ("SizeInput", "115 %"), ("LanguageInput", "Čeština"), ("CompactHotkeyInput", "Off") }) { var items = ((ComboBox)settings.FindName(choice)).Items.Cast<object>().Select(i => new ListBoxItem { Content = i }).Select(i => UIElementAutomationPeer.CreatePeerForElement(i).GetName()).ToArray(); Check(items.Contains(text) && !items.Any(i => i.Contains('{')), $"{choice}: " + string.Join(" | ", items)); }
+        Empty(window); Call(window, "RenderHero"); Check(Help("ValueLabel") == "" && Help("RefillCountdown") == "", "nothing once there is nothing: " + Help("ValueLabel") + Help("RefillCountdown"));
     }
 
     // ----- Size -----
@@ -261,7 +269,7 @@ static partial class ReaderChecks
                 Call(own, "SetSize", percent, false); FillCard(own); if (!Seen(own, "RunDetails")) OpenAll(own, tasks: true);
                 var size = Lay(own); var cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 550 * percent / 100.0) < 1.5, $"{language}, {percent} %: the card is {size}, cut off: {string.Join("; ", cut)}");
                 Call(own, "SetCompact", true, false); Call(own, "RenderCompact"); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %: compact mode is {size}, cut off: {string.Join("; ", cut)}"); Call(own, "SetCompact", false, false);
-                var its = Settings(own); its.MaxHeight = double.PositiveInfinity; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %: Settings, cut off: {string.Join("; ", cut)}");
+                Call(own, "FollowReader"); Call(own, "RenderSteps"); Call(own, "RenderRooms"); var its = Settings(own); its.MaxHeight = double.PositiveInfinity; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %: Settings, cut off: {string.Join("; ", cut)}");
             }
             Empty(own); await Retire(own);
         }

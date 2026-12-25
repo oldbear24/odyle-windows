@@ -13,7 +13,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 - **A card taller than your screen scrolls.** With a run, your characters and a big party open, the bottom of the card could end up below the screen. Now everything between the top row and the footer scrolls together. A list in it scrolls first, and at its end the card goes on.
 - You can see where the keyboard is on the switches, lists and sliders in **Settings** and on the checklist.
 - Very long tooltips have several lines instead of one that leaves the screen.
-- Screen readers now also read what only the tooltips of the ring, the **Next +15** tile and compact mode's own chip said.
+- Screen readers now also read what only the tooltips of the ring, the **Next +15** tile and compact mode's own chip said, and call the entries of the lists by their text.
 
 ### Fixed
 - In Czech, the reader's tile no longer cuts off “Poslouchá” and “Pozastaveno”.

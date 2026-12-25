@@ -11,9 +11,10 @@ using static Odyle.Core.Localizer;
 namespace Odyle.Reader;
 // The rows the window's lists show (W#90: moved out of MainWindow.xaml.cs): records equal when they show the same,
 // so a render that changes nothing keeps a list's items (MainWindow.ShowRows).
-public sealed record CharacterSharing(string Title, string Rooms);
-public sealed record LanguageChoice(string Code, string Name);
-public sealed record SizeChoice(int Percent, string Name);
+// What their ToString says is what a screen reader calls the list's item: the text on it, not the row's type.
+public sealed record CharacterSharing(string Title, string Rooms) { public override string ToString() => $"{Title} · {Rooms}"; }
+public sealed record LanguageChoice(string Code, string Name) { public override string ToString() => Name; }
+public sealed record SizeChoice(int Percent, string Name) { public override string ToString() => Name; }
 // Gap is the room above the row and Pad the room around it (the frames' nesting, GameBands.Nest); Edge is the
 // chip's edge in compact mode (variant C's floating chips): blue in a party, violet in a force, else faint.
 public sealed record CompactMate(string Name, string Value, string Cubes, Brush Dot, string Hint)
@@ -21,6 +22,8 @@ public sealed record CompactMate(string Name, string Value, string Cubes, Brush 
     public Thickness Gap { get; init; }
     public Thickness Pad { get; init; }
     public Brush? Edge { get; init; }
+    // The name, the Odyle and what the dot, the edge and the tooltip say.
+    public override string ToString() => $"{Name} · {Value} · {(Hint.StartsWith(Name + " · ", StringComparison.Ordinal) ? Hint[(Name.Length + 3)..] : Hint).Replace("\n", " · ", StringComparison.Ordinal)}";
 }
 // A party row (PartyCard) in its colours: the state's dot, the ring (Bar) and the tag after the name; its place follows
 // the detail with a map pin.
@@ -128,12 +131,14 @@ public sealed class RowList : System.Windows.Controls.ItemsControl
 public sealed record RunPlayer(RunRow Row, Brush Dot, Brush Ink)
 {
     public string Character => Row.Character.Length > 0 ? "  " + Row.Character : "";
+    public override string ToString() => Row.Spoken;
 }
 // A step between the game and the party (ReaderWatch) in Settings → Troubleshooting, in its state's colour; Spoken is the
 // whole step for screen readers.
 public sealed record StepRow(string Name, string Text, string Help, Brush Dot, Brush Ink, string Spoken)
 {
     public Visibility HelpVisibility => Help.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public override string ToString() => Spoken;
 }
 // The daily or weekly list; Reset counts down while the window is open.
 public sealed class TaskGroup(string cadence, TaskItem[] tasks) : INotifyPropertyChanged
@@ -148,6 +153,7 @@ public sealed class TaskGroup(string cadence, TaskItem[] tasks) : INotifyPropert
     public Visibility EmptyVisibility => tasks.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     public string Reset { get => reset; set => Set(ref reset, value, nameof(Reset)); }
     public string ResetAt { get => resetAt; set => Set(ref resetAt, value, nameof(ResetAt)); }
+    public override string ToString() => Header + " · " + Progress.Trim();
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Set(ref string field, string value, string name) { if (field == value) return; field = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name)); }
 }
