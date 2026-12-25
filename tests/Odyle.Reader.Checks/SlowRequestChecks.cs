@@ -233,6 +233,12 @@ static partial class ReaderChecks
             // Names stop while she plays on: the reading was hers and no other character entered, so it stays hers.
             await Load(); Later(300); await Load(); Later(300); await Raise(capture, "Candidate", Changed(285)); await Until(() => server.Sent.Count == 2, 100);
             Check(await Beat() is { Reader: "reading", Live: "a" } && server.Sent.SequenceEqual(["a 300", "a 285"]) && Logs() == before, "without a new character her reading stays hers: " + string.Join(", ", server.Sent));
+            // Half an hour after a teleport the game left unnamed a normal one, with a snapshot: that old load does not count.
+            await Name(Ayla); server.Sent.Clear(); Later(10); await Load(); Later(1800); await Enter(280);
+            for (var second = 0; second < 6; second++) { Later(1); Check(Card() == "Waiting for the game to name the character." && State() != "Not saved", "an old unnamed load does not hurry a normal teleport: " + State() + " / " + Card()); }
+            Check(await Beat() is { Reader: "reading", Live: "a" } && server.Ended == 0 && Logs() == before, "and she stays live: " + server.Beats[^1] + " / " + server.Ended);
+            await Name(Ayla); await Until(() => server.Sent.Count == 1, 100); Check(server.Sent.SequenceEqual(["a 280"]) && await Beat() is { Reader: "reading", Live: "a" } && server.Ended == 0, "named a moment later, as ever: " + string.Join(", ", server.Sent));
+            server.Sent.InsertRange(0, ["a 300"]);
             // Then somebody enters the world in the same game, unnamed: her last value stops being live after two minutes.
             await Name(Ayla); await Enter(510); Later(119.5);
             Check(await Beat() is { Reader: "reading", Live: "a" } && Card() == "Waiting for the game to name the character.", "for two minutes it is a loading screen");

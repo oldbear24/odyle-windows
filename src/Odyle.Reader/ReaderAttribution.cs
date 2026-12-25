@@ -38,7 +38,7 @@ namespace Odyle.Reader;
 // every world load was followed by a name: until then the game is on a loading screen (Loading), and the reading may be
 // the next character's however long that takes.
 // Unnamed: the game does not say who plays, or this build no longer understands it (a patch): a reading has waited for a
-// name for two minutes since the first world load after the last one. Later loads do not restart that; a name
+// name for two minutes since the first world load after the last one, or since it lost its owner when that was later. Later loads do not restart that; a name
 // ends it (heardAt, also one not handled yet), and so does the game closing. A switch to a character it cannot name does not.
 //
 // The publish delay (the window's timer) runs while a reading waits for its owner; when it runs out the
@@ -119,7 +119,13 @@ internal sealed class ReaderAttribution
         // it can never be saved to the previous character. Updates keep the owner of their snapshot; one read
         // without any snapshot waits for an owner the same way. After a resync the lost bytes may have held a
         // switch, so the next reading waits the same way.
-        if ((observation.Source == CandidateSource.Snapshot || IdentityDue) && !duplicate) { IdentityDue = false; OwnerKey = ""; NameDue = true; OdyleMissingDue = false; PendingSince = HeldAt = at; delay.Stop(); delay.Start(); }
+        if ((observation.Source == CandidateSource.Snapshot || IdentityDue) && !duplicate)
+        {
+            // An earlier world load the game left unnamed did not matter while the reading had its owner: the two minutes of
+            // a reading that waits (Unnamed) count from here.
+            if (OwnerKey.Length > 0 && LoadingSince > heardAt) LoadingSince = at;
+            IdentityDue = false; OwnerKey = ""; NameDue = true; OdyleMissingDue = false; PendingSince = HeldAt = at; delay.Stop(); delay.Start();
+        }
         else if (OwnerKey.Length == 0 && !delay.IsEnabled) { PendingSince = at; delay.Start(); }
         return true;
     }

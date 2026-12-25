@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
@@ -188,20 +189,27 @@ static partial class ReaderChecks
         var start = DateTimeOffset.UtcNow.AddMinutes(50); var room = RunRoom(start, ["l", "u"], []); var server = new RunServer { Room = () => room }; ShowRun(window, server);
         new WindowInteropHelper(window).EnsureHandle(); using var hosted = new HostedCard(window); var card = Control<Border>(window, "RootBorder"); var screen = new ScreenArea(0, 0, 1600, 1000);
         void Settled() { card.UpdateLayout(); Call(window, "Place", MainWindow.CardWidth, card.DesiredSize.Height, screen); }
+        // The presses are timed from the moment the card itself took for its move (MovedUnder), not from one read after it:
+        // held up between the two on a busy PC, a press meant for half a double-click later came after it.
+        int Moves()
+        {
+            var from = Environment.TickCount64; Settled(); var taken = (long?)typeof(MovedUnder).GetField("movedAt", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Field("movedUnder").GetValue(window));
+            Check(taken >= from && taken <= Environment.TickCount64, $"the card takes the time as it moves: {taken}, from {from}"); return unchecked((int)(taken ?? 0));
+        }
         var twice = (int)GetDoubleClickTime(); window.Left = 100; window.Top = 1000 - card.DesiredSize.Height; Settled(); var low = window.Top;
         var at = Aim(window, "RunToggle"); var time = Environment.TickCount;
-        Check(PressAt(window, at, time) == "RunToggle" && Seen(window, "RunDetails"), "a press where nothing moved opens the run"); Settled(); var moved = Environment.TickCount;
+        Check(PressAt(window, at, time) == "RunToggle" && Seen(window, "RunDetails"), "a press where nothing moved opens the run"); var moved = Moves();
         Check(window.Top < low && Under(window, at)?.Name == "RunCantButton", $"the card moved from {low} to {window.Top}, and under the pointer is now {Under(window, at)?.Name}");
-        Check(PressAt(window, at, moved) == "" && PressAt(window, at, time) == "" && PressAt(window, at, moved + twice / 2) == "" && server.Sent.Count == 0 && Seen(window, "RunDetails"), "the second press does nothing, however late it is handled: " + string.Join(" ", server.Sent));
+        Check(PressAt(window, at, moved) == "" && PressAt(window, at, time) == "" && PressAt(window, at, moved + twice / 2) == "" && PressAt(window, at, moved + twice - 1) == "" && server.Sent.Count == 0 && Seen(window, "RunDetails"), "the second press does nothing, however late it is handled: " + string.Join(" ", server.Sent));
         // The rest of the card too, and the open list; the keyboard goes on.
         var bring = Control<ComboBox>(window, "RunBringInput"); Check(Ignored(bring, moved) && Ignored(Control<Button>(window, "ReaderChip"), moved) && Ignored(Control<Button>(window, "NpcapLink"), moved), "nor on the list or any other button");
         bring.IsDropDownOpen = true; HostedCard.Settle(); Check(Ignored((ComboBoxItem)bring.ItemContainerGenerator.ContainerFromIndex(1), moved), "nor on a character of the open list"); bring.IsDropDownOpen = false;
-        var space = new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, moved, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent }; Control<Button>(window, "RunToggle").Focus(); Control<Button>(window, "RunToggle").RaiseEvent(space); Settled();
+        var space = new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, moved, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent }; Control<Button>(window, "RunToggle").Focus(); Control<Button>(window, "RunToggle").RaiseEvent(space); moved = Moves();
         Check(!Seen(window, "RunDetails") && window.Top == low, "the keyboard closes the run at once, and the card is back");
         // Closing moved it too. After the time of a double-click the mouse works again.
-        moved = Environment.TickCount; Check(PressAt(window, at, moved) == "" && !Seen(window, "RunDetails"), "a press right after closing does not open it again");
-        Check(PressAt(window, at, moved + twice + 50) == "RunToggle" && Seen(window, "RunDetails"), "a press after that time does"); Settled();
-        moved = Environment.TickCount; Check(PressAt(window, at, moved + twice + 50) == "RunCantButton", "and one on Can't come answers"); await Until(() => server.Sent.Count == 1, 200);
+        Check(PressAt(window, at, moved) == "" && PressAt(window, at, moved + twice - 1) == "" && !Seen(window, "RunDetails"), "a press right after closing does not open it again");
+        Check(PressAt(window, at, moved + twice) == "RunToggle" && Seen(window, "RunDetails"), "a press after that time does");
+        moved = Moves(); Check(PressAt(window, at, moved + twice) == "RunCantButton", "and one on Can't come answers"); await Until(() => server.Sent.Count == 1, 200);
         Check(server.Sent[0].Contains("\"cant\":true"), "as the player asked: " + server.Sent[0]);
     }
 
