@@ -1,0 +1,2597 @@
+{
+  "about": [
+    "Shared cases for run costs, the Odyle clock, run readiness, the waitlist and the planner (oldbear24/odyle-windows#129).",
+    "This file in oldbear24/odyle-dashboard, tests/run-vectors.json, is the authoritative copy; odyle-windows keeps the same bytes in tests/Odyle.Core.Checks. How to change it: docs/api.md, Shared test cases.",
+    "Expected values follow the rules in docs/api.md, worked out by hand; never paste what a client answers.",
+    "observed is what a reading said, estimated what the Odyle clock expects if nothing is spent. Times are UTC and nothing depends on the time of the run."
+  ],
+  "clients": {
+    "dashboard": "tests/unit/runvectors.test.mjs (src/catalog.js, clock.js, runready.js, runs.js, planner.js): every case.",
+    "server": "backend/odyle/runvectors_test.go (readiness.go, clock.go, capalerts.go): costs, clock, runs and promotions. Of a clock case it checks what cap alerts and run readiness use: it has no colour, no next tick and only the first fill. It makes no forecasts: planner.go only lists the runs.",
+    "windows": "tests/Odyle.Core.Checks/SharedCaseChecks.cs (RunReadiness.cs, OdyleClock.cs, RunChip.cs, Reminders.cs): costs, clock, runs and promotions. It takes waiting from the server instead of working it out, counts one player's cubes and not yet how many can claim one, and has no planner, so it runs no forecasts and none of the cases of a membership that will end: it only knows the cap the server answered.",
+    "skip": "A single case a client answers differently on purpose names it in skip, with the reason."
+  },
+  "costs": [
+    {
+      "name": "a listed dungeon's own cost wins over the room's",
+      "odylePerCube": 40,
+      "room": { "cost": 40 },
+      "catalog": [
+        { "name": "Fire Temple", "cost": 80, "partySize": 5, "category": "", "unconfirmed": true },
+        { "name": "Ice Cave", "cost": 60, "partySize": 5, "category": "", "unconfirmed": false }
+      ],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 80, "unconfirmed": true }
+    },
+    {
+      "name": "dungeon names match in any case and spacing",
+      "odylePerCube": 40,
+      "room": { "cost": 40 },
+      "catalog": [{ "name": "Fire Temple", "cost": 80, "partySize": 0, "category": "", "unconfirmed": false }],
+      "dungeon": "  fire   TEMPLE ",
+      "expect": { "cost": 80, "unconfirmed": false }
+    },
+    {
+      "name": "a listed dungeon without a cost of its own takes the server-wide one",
+      "odylePerCube": 40,
+      "room": { "cost": 40 },
+      "catalog": [{ "name": "Fire Temple", "cost": 0, "partySize": 5, "category": "", "unconfirmed": false }],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 40, "unconfirmed": false }
+    },
+    {
+      "name": "a dungeon the catalog does not list takes the server-wide cost",
+      "odylePerCube": 50,
+      "room": { "cost": 50 },
+      "catalog": [{ "name": "Ice Cave", "cost": 80, "partySize": 5, "category": "", "unconfirmed": true }],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 50, "unconfirmed": false }
+    },
+    {
+      "name": "an empty catalog leaves the server-wide cost",
+      "odylePerCube": 45,
+      "room": { "cost": 45 },
+      "catalog": [],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 45, "unconfirmed": false }
+    },
+    {
+      "name": "conflicting costs: of a dungeon listed twice the first entry counts",
+      "odylePerCube": 40,
+      "room": { "cost": 40 },
+      "catalog": [
+        { "name": "Fire Temple", "cost": 80, "partySize": 0, "category": "", "unconfirmed": false },
+        { "name": "fire temple", "cost": 60, "partySize": 0, "category": "", "unconfirmed": false }
+      ],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 80, "unconfirmed": false }
+    },
+    {
+      "name": "conflicting costs: the room's cost wins over an Odyle per cube the client holds from another answer",
+      "skip": { "server": "It has one server-wide cost only and sends it as the cost of every room." },
+      "odylePerCube": 40,
+      "room": { "cost": 45 },
+      "catalog": [],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 45, "unconfirmed": false }
+    }
+  ],
+  "clock": [
+    {
+      "name": "two ticks since the reading",
+      "why": "07:00 and 10:00 add 15 each; the 330 left take 22 ticks: 4 today, 8 on the 11th, 8 on the 12th and 2 on the 13th.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 250,
+        "parts": { "base": 200, "bonus": 50 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 06:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 200,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 230,
+          "total": 280,
+          "projected": true,
+          "full": false,
+          "next": "2026-12-10T13:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-13T04:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "regeneration boundary: a second before the tick nothing has come yet",
+      "now": "2026-12-10T12:59:59.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 200,
+        "parts": { "base": 200, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 10:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 200,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 200,
+          "total": 200,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T13:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-13T10:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "regeneration boundary: at the tick it has come",
+      "now": "2026-12-10T13:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 200,
+        "parts": { "base": 200, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 10:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 200,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 215,
+          "total": 215,
+          "projected": true,
+          "full": false,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-13T10:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "regeneration boundary: a reading at the very tick already holds it",
+      "now": "2026-12-10T13:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 200,
+        "parts": { "base": 200, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 13:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 200,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 200,
+          "total": 200,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-13T13:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "ticks go on across midnight and the new year",
+      "now": "2027-01-01T05:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 100,
+        "parts": { "base": 100, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-31 22:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 100,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 130,
+          "total": 130,
+          "projected": true,
+          "full": false,
+          "next": "2027-01-01T07:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2027-01-04T19:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "cap overflow: the pool stops at its cap and items add on top",
+      "why": "The ticks of 10:00 and 13:00 would make 580.",
+      "now": "2026-12-10T14:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 650,
+        "parts": { "base": 550, "bonus": 100 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 09:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 550,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 560,
+          "total": 660,
+          "projected": true,
+          "full": true,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [],
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "membership ended: a pool above its cap stays and gains nothing",
+      "why": "The server has already switched the account: the answered cap is the one without the membership.",
+      "now": "2026-12-10T14:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 700,
+        "parts": { "base": 700, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 09:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 700,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 700,
+          "total": 700,
+          "projected": false,
+          "full": true,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [],
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "an open cap: the estimate counts to the smaller one and says when each is reached",
+      "now": "2026-12-10T14:30:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 830,
+        "parts": { "base": 530, "bonus": 300 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 14:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 530,
+        "answeredCap": 0
+      },
+      "expect": {
+        "cap": 560,
+        "settled": false,
+        "tick": 15,
+        "estimated": {
+          "base": 530,
+          "total": 830,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [
+            { "cap": 560, "at": "2026-12-10T19:00:00.000Z" },
+            { "cap": 840, "at": "2026-12-13T04:00:00.000Z" }
+          ],
+          "level": "soon"
+        }
+      }
+    },
+    {
+      "name": "cap overflow with an open cap: the estimate stops at the smaller one",
+      "now": "2026-12-10T14:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 555,
+        "parts": { "base": 555, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 09:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 555,
+        "answeredCap": 0
+      },
+      "expect": {
+        "cap": 560,
+        "settled": false,
+        "tick": 15,
+        "estimated": {
+          "base": 560,
+          "total": 560,
+          "projected": true,
+          "full": true,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [{ "cap": 840, "at": "2026-12-12T22:00:00.000Z" }],
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "a pool that held exactly the smaller cap leaves the cap open",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 100,
+        "parts": { "base": 100, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 12:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 560,
+        "answeredCap": 0
+      },
+      "expect": {
+        "cap": 560,
+        "settled": false,
+        "tick": 15,
+        "estimated": {
+          "base": 100,
+          "total": 100,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T13:00:00.000Z",
+          "fills": [
+            { "cap": 560, "at": "2026-12-14T07:00:00.000Z" },
+            { "cap": 840, "at": "2026-12-16T16:00:00.000Z" }
+          ],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "a pool that held more than the smaller cap settles the larger one",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 500,
+        "parts": { "base": 500, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 12:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 600,
+        "answeredCap": 0
+      },
+      "expect": {
+        "cap": 840,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 500,
+          "total": 500,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T13:00:00.000Z",
+          "fills": [{ "cap": 840, "at": "2026-12-13T07:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "a character's own tick size wins over the server's",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 200,
+        "parts": { "base": 200, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 06:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 20,
+        "naturalMax": 200,
+        "answeredCap": 840
+      },
+      "expect": {
+        "cap": 840,
+        "settled": true,
+        "tick": 20,
+        "estimated": {
+          "base": 240,
+          "total": 240,
+          "projected": true,
+          "full": false,
+          "next": "2026-12-10T13:00:00.000Z",
+          "fills": [{ "cap": 840, "at": "2026-12-14T04:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "other rules of the server: hours, tick and caps",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [0, 12], "tick": 30, "caps": [600, 900], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 110,
+        "parts": { "base": 100, "bonus": 10 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-09 23:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 100,
+        "answeredCap": 900
+      },
+      "expect": {
+        "cap": 900,
+        "settled": true,
+        "tick": 30,
+        "estimated": {
+          "base": 160,
+          "total": 170,
+          "projected": true,
+          "full": false,
+          "next": "2026-12-11T00:00:00.000Z",
+          "fills": [{ "cap": 900, "at": "2026-12-23T00:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "full exactly an hour ahead is full",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 545,
+        "parts": { "base": 545, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 545,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 545,
+          "total": 545,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T13:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-10T13:00:00.000Z" }],
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "full exactly two days ahead is soon",
+      "now": "2026-12-10T13:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 320,
+        "parts": { "base": 320, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 13:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 320,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 320,
+          "total": 320,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-12T13:00:00.000Z" }],
+          "level": "soon"
+        }
+      }
+    },
+    {
+      "name": "full one tick past two days is not soon yet",
+      "now": "2026-12-10T13:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 305,
+        "parts": { "base": 305, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 13:00:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 305,
+        "answeredCap": 560
+      },
+      "expect": {
+        "cap": 560,
+        "settled": true,
+        "tick": 15,
+        "estimated": {
+          "base": 305,
+          "total": 305,
+          "projected": false,
+          "full": false,
+          "next": "2026-12-10T16:00:00.000Z",
+          "fills": [{ "cap": 560, "at": "2026-12-12T16:00:00.000Z" }],
+          "level": ""
+        }
+      }
+    },
+    {
+      "name": "a paused clock estimates nothing",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": true },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 250,
+        "parts": { "base": 200, "bonus": 50 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 06:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 200,
+        "answeredCap": 560
+      },
+      "expect": null
+    },
+    {
+      "name": "missing reading: without the game's two numbers nothing is estimated",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 250,
+        "parts": null,
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 06:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 200,
+        "answeredCap": 560
+      },
+      "expect": null
+    },
+    {
+      "name": "missing reading: a character never read has no estimate",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 0,
+        "parts": null,
+        "confirmed": false,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 0,
+        "answeredCap": 560
+      },
+      "expect": null
+    }
+  ],
+  "runs": [
+    {
+      "name": "a run counts at its dungeon's cost, what is held now and what the clock expects at the start",
+      "why": "Anna gets the 13:00 tick, Ben and Cleo those of 10:00 and 13:00.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "anna",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 160,
+                "parts": { "base": 100, "bonus": 60 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 100,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 70,
+                "parts": { "base": 70, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 09:30:00.000Z",
+                "lastSeenAt": "2026-12-10 09:31:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 70,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "cleo",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "c1",
+                "characterName": "C1",
+                "value": 30,
+                "parts": { "base": 30, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 08:00:00.000Z",
+                "lastSeenAt": "2026-12-10 08:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 30,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [{ "name": "Fire Temple", "cost": 80, "partySize": 5, "category": "", "unconfirmed": false }],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["anna", "ben", "cleo"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 80,
+        "account": "going",
+        "party": ["anna", "ben", "cleo"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 160, "cubes": 2 },
+            "estimated": { "value": 175, "cubes": 2, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 70, "cubes": 0 },
+            "estimated": { "value": 100, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "cleo",
+            "character": "c1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 30, "cubes": 0 },
+            "estimated": { "value": 60, "cubes": 0, "claims": false }
+          }
+        ],
+        "claim": 2,
+        "of": 3
+      }
+    },
+    {
+      "name": "a waiting player: the party is the first who answered, and only it counts",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "eve",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 90,
+                "parts": { "base": 90, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 90,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 20,
+                "parts": { "base": 20, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 20,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "cleo",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "c1",
+                "characterName": "C1",
+                "value": 30,
+                "parts": { "base": 30, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 30,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "dora",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "d1",
+                "characterName": "D1",
+                "value": 40,
+                "parts": { "base": 40, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 40,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "eve",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "e1",
+                "characterName": "E1",
+                "value": 400,
+                "parts": { "base": 400, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 400,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [{ "name": "Fire Temple", "cost": 0, "partySize": 4, "category": "", "unconfirmed": false }],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:00:00.000Z",
+            "attendees": ["dora", "anna", "ben", "cleo", "eve"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "waiting",
+        "party": ["dora", "anna", "ben", "cleo"],
+        "waiting": ["eve"],
+        "rows": [
+          {
+            "user": "dora",
+            "character": "d1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 40, "cubes": 1 },
+            "estimated": { "value": 55, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 90, "cubes": 2 },
+            "estimated": { "value": 105, "cubes": 2, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 20, "cubes": 0 },
+            "estimated": { "value": 35, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "cleo",
+            "character": "c1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 30, "cubes": 0 },
+            "estimated": { "value": 45, "cubes": 1, "claims": true }
+          }
+        ],
+        "claim": 3,
+        "of": 4
+      }
+    },
+    {
+      "name": "several alts: the pick, else the best live one, else the best saved one, a tie to the first listed",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "cleo",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 90,
+                "parts": { "base": 90, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 90,
+                "answeredCap": 560
+              },
+              {
+                "id": "a2",
+                "characterName": "A2",
+                "value": 120,
+                "parts": { "base": 100, "bonus": 20 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 100,
+                "answeredCap": 560
+              },
+              {
+                "id": "a3",
+                "characterName": "A3",
+                "value": 500,
+                "parts": { "base": 500, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 06:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 500,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 60,
+                "parts": { "base": 60, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 60,
+                "answeredCap": 560
+              },
+              {
+                "id": "b2",
+                "characterName": "B2",
+                "value": 200,
+                "parts": { "base": 150, "bonus": 50 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 150,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "cleo",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "c1",
+                "characterName": "C1",
+                "value": 300,
+                "parts": { "base": 300, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 300,
+                "answeredCap": 560
+              },
+              {
+                "id": "c2",
+                "characterName": "C2",
+                "value": 45,
+                "parts": { "base": 45, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 45,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "dora",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "d1",
+                "characterName": "D1",
+                "value": 100,
+                "parts": { "base": 80, "bonus": 20 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 80,
+                "answeredCap": 560
+              },
+              {
+                "id": "d2",
+                "characterName": "D2",
+                "value": 100,
+                "parts": { "base": 100, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 100,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 12:30:00.000Z",
+            "attendees": ["anna", "ben", "cleo", "dora"],
+            "picks": { "cleo": "c2" }
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben", "cleo", "dora"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a2",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 120, "cubes": 3 },
+            "estimated": { "value": 120, "cubes": 3, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b2",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 200, "cubes": 5 },
+            "estimated": { "value": 200, "cubes": 5, "claims": true }
+          },
+          {
+            "user": "cleo",
+            "character": "c2",
+            "picked": true,
+            "state": "live",
+            "observed": { "value": 45, "cubes": 1 },
+            "estimated": { "value": 45, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "dora",
+            "character": "d1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 100, "cubes": 2 },
+            "estimated": { "value": 100, "cubes": 2, "claims": true }
+          }
+        ],
+        "claim": 4,
+        "of": 4
+      }
+    },
+    {
+      "name": "a stale player: from 45 seconds, or once invalidated, and offline from 90, the saved value counts",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 50,
+                "parts": { "base": 50, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:15.001Z",
+                "regenTick": 0,
+                "naturalMax": 50,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 35,
+                "parts": { "base": 35, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:15.000Z",
+                "regenTick": 0,
+                "naturalMax": 35,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "cleo",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "c1",
+                "characterName": "C1",
+                "value": 90,
+                "parts": { "base": 90, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:58:30.001Z",
+                "regenTick": 0,
+                "naturalMax": 90,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "dora",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "d1",
+                "characterName": "D1",
+                "value": 90,
+                "parts": { "base": 90, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:58:30.000Z",
+                "regenTick": 0,
+                "naturalMax": 90,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "eve",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "e1",
+                "characterName": "E1",
+                "value": 90,
+                "parts": { "base": 90, "bonus": 0 },
+                "confirmed": true,
+                "valid": false,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 90,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 12:30:00.000Z",
+            "attendees": ["anna", "ben", "cleo", "dora", "eve"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben", "cleo", "dora", "eve"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 50, "cubes": 1 },
+            "estimated": { "value": 50, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "stale",
+            "observed": { "value": 35, "cubes": 0 },
+            "estimated": { "value": 35, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "cleo",
+            "character": "c1",
+            "picked": false,
+            "state": "stale",
+            "observed": { "value": 90, "cubes": 2 },
+            "estimated": { "value": 90, "cubes": 2, "claims": true }
+          },
+          {
+            "user": "dora",
+            "character": "d1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 90, "cubes": 2 },
+            "estimated": { "value": 90, "cubes": 2, "claims": true }
+          },
+          {
+            "user": "eve",
+            "character": "e1",
+            "picked": false,
+            "state": "stale",
+            "observed": { "value": 90, "cubes": 2 },
+            "estimated": { "value": 90, "cubes": 2, "claims": true }
+          }
+        ],
+        "claim": 4,
+        "of": 5
+      }
+    },
+    {
+      "name": "a missing reading: nobody to count, and nothing to estimate from",
+      "why": "Anna shares no character, Ben one never read, Cleo one whose app did not send the two numbers; Dora gets two ticks.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          { "user": "anna", "role": "reporter", "characters": [] },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 0,
+                "parts": null,
+                "confirmed": false,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 0,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "cleo",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "c1",
+                "characterName": "C1",
+                "value": 35,
+                "parts": null,
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 08:00:00.000Z",
+                "lastSeenAt": "2026-12-10 08:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 35,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "dora",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "d1",
+                "characterName": "D1",
+                "value": 35,
+                "parts": { "base": 35, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 08:00:00.000Z",
+                "lastSeenAt": "2026-12-10 08:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 35,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["anna", "ben", "cleo", "dora"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben", "cleo", "dora"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": null,
+            "picked": false,
+            "state": "unknown",
+            "observed": { "value": null, "cubes": 0 },
+            "estimated": { "value": null, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "ben",
+            "character": null,
+            "picked": false,
+            "state": "unknown",
+            "observed": { "value": null, "cubes": 0 },
+            "estimated": { "value": null, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "cleo",
+            "character": "c1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 35, "cubes": 0 },
+            "estimated": { "value": 35, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "dora",
+            "character": "d1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 35, "cubes": 0 },
+            "estimated": { "value": 65, "cubes": 1, "claims": true }
+          }
+        ],
+        "claim": 1,
+        "of": 4
+      }
+    },
+    {
+      "name": "a missing reading: a pick nobody has read yet is still the one brought",
+      "skip": {
+        "windows": "It names no character for such a pick (\"A picked character without a reading is not counted\", its docs/api.md); it holds no cube either way."
+      },
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 0,
+                "parts": null,
+                "confirmed": false,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 0,
+                "answeredCap": 560
+              },
+              {
+                "id": "b2",
+                "characterName": "B2",
+                "value": 100,
+                "parts": { "base": 100, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 100,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["ben"],
+            "picks": { "ben": "b1" }
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["ben"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": true,
+            "state": "unknown",
+            "observed": { "value": 0, "cubes": 0 },
+            "estimated": { "value": 0, "cubes": 0, "claims": false }
+          }
+        ],
+        "claim": 0,
+        "of": 1
+      }
+    },
+    {
+      "name": "conflicting costs: the first entry's, not the second's or the room's",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "anna",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 240,
+                "parts": { "base": 240, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 240,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [
+          { "name": "Fire Temple", "cost": 80, "partySize": 0, "category": "", "unconfirmed": false },
+          { "name": "FIRE TEMPLE", "cost": 60, "partySize": 0, "category": "", "unconfirmed": false }
+        ],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "fire  temple",
+            "startsAt": "2026-12-10 12:30:00.000Z",
+            "attendees": ["anna"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 80,
+        "account": "going",
+        "party": ["anna"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 240, "cubes": 3 },
+            "estimated": { "value": 240, "cubes": 3, "claims": true }
+          }
+        ],
+        "claim": 1,
+        "of": 1
+      }
+    },
+    {
+      "name": "regeneration boundary: a run starting at a tick has it",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 40,
+                "parts": { "base": 40, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 40,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 25,
+                "parts": { "base": 25, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 25,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 13:00:00.000Z",
+            "attendees": ["anna", "ben"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 40, "cubes": 1 },
+            "estimated": { "value": 55, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 25, "cubes": 0 },
+            "estimated": { "value": 40, "cubes": 1, "claims": true }
+          }
+        ],
+        "claim": 2,
+        "of": 2
+      }
+    },
+    {
+      "name": "regeneration boundary: a run starting a minute before the tick does not",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 40,
+                "parts": { "base": 40, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 40,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 25,
+                "parts": { "base": 25, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 25,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 12:59:00.000Z",
+            "attendees": ["anna", "ben"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 40, "cubes": 1 },
+            "estimated": { "value": 40, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 25, "cubes": 0 },
+            "estimated": { "value": 25, "cubes": 0, "claims": false }
+          }
+        ],
+        "claim": 1,
+        "of": 2
+      }
+    },
+    {
+      "name": "cap overflow: ticks above the cap bring no cube",
+      "why": "Three ticks would make 675 for Anna and 670 for Ben, eight cubes; Cleo's pool is above its cap since her membership ended.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "anna",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 630,
+                "parts": { "base": 555, "bonus": 75 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 06:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 555,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 625,
+                "parts": { "base": 550, "bonus": 75 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 06:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 550,
+                "answeredCap": 0
+              }
+            ]
+          },
+          {
+            "user": "cleo",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "c1",
+                "characterName": "C1",
+                "value": 710,
+                "parts": { "base": 700, "bonus": 10 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 700,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [{ "name": "Fire Temple", "cost": 80, "partySize": 0, "category": "", "unconfirmed": false }],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["anna", "ben", "cleo"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 80,
+        "account": "going",
+        "party": ["anna", "ben", "cleo"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 630, "cubes": 7 },
+            "estimated": { "value": 635, "cubes": 7, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 625, "cubes": 7 },
+            "estimated": { "value": 635, "cubes": 7, "claims": true }
+          },
+          {
+            "user": "cleo",
+            "character": "c1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 710, "cubes": 8 },
+            "estimated": { "value": 710, "cubes": 8, "claims": true }
+          }
+        ],
+        "claim": 3,
+        "of": 3
+      }
+    },
+    {
+      "name": "a cap settled at the larger one lets the ticks through",
+      "why": "Dora's account has the membership; Eve's readings held 600.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "dora",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "dora",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "d1",
+                "characterName": "D1",
+                "value": 625,
+                "parts": { "base": 550, "bonus": 75 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 06:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 550,
+                "answeredCap": 840
+              }
+            ]
+          },
+          {
+            "user": "eve",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "e1",
+                "characterName": "E1",
+                "value": 625,
+                "parts": { "base": 550, "bonus": 75 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 06:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 600,
+                "answeredCap": 0
+              }
+            ]
+          }
+        ],
+        "catalog": [{ "name": "Fire Temple", "cost": 80, "partySize": 0, "category": "", "unconfirmed": false }],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["dora", "eve"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 80,
+        "account": "going",
+        "party": ["dora", "eve"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "dora",
+            "character": "d1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 625, "cubes": 7 },
+            "estimated": { "value": 670, "cubes": 8, "claims": true }
+          },
+          {
+            "user": "eve",
+            "character": "e1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 625, "cubes": 7 },
+            "estimated": { "value": 670, "cubes": 8, "claims": true }
+          }
+        ],
+        "claim": 2,
+        "of": 2
+      }
+    },
+    {
+      "name": "a run that has started counts what a live character holds and estimates the others until now",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "anna",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 30,
+                "parts": { "base": 30, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 30,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 30,
+                "parts": { "base": 30, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 06:00:00.000Z",
+                "lastSeenAt": "2026-12-10 06:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 30,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 11:50:00.000Z",
+            "attendees": ["anna", "ben"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 30, "cubes": 0 },
+            "estimated": { "value": 30, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 30, "cubes": 0 },
+            "estimated": { "value": 60, "cubes": 1, "claims": true }
+          }
+        ],
+        "claim": 1,
+        "of": 2
+      }
+    },
+    {
+      "name": "a paused clock counts the saved values alone",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": true },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 45,
+                "parts": { "base": 45, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 45,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 35,
+                "parts": { "base": 35, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 08:00:00.000Z",
+                "lastSeenAt": "2026-12-10 08:00:00.000Z",
+                "regenTick": 0,
+                "naturalMax": 35,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["anna", "ben"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 45, "cubes": 1 },
+            "estimated": { "value": 45, "cubes": 1, "claims": true }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "offline",
+            "observed": { "value": 35, "cubes": 0 },
+            "estimated": { "value": 35, "cubes": 0, "claims": false }
+          }
+        ],
+        "claim": 1,
+        "of": 2
+      }
+    },
+    {
+      "name": "a character's own tick size counts at the start too",
+      "now": "2026-12-10T12:00:00.000Z",
+      "account": "ben",
+      "odylePerCube": 40,
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "snapshot": {
+        "room": { "id": "r1", "name": "Evening", "cost": 40 },
+        "members": [
+          {
+            "user": "anna",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "a1",
+                "characterName": "A1",
+                "value": 20,
+                "parts": { "base": 20, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 0,
+                "naturalMax": 20,
+                "answeredCap": 560
+              }
+            ]
+          },
+          {
+            "user": "ben",
+            "role": "reporter",
+            "characters": [
+              {
+                "id": "b1",
+                "characterName": "B1",
+                "value": 20,
+                "parts": { "base": 20, "bonus": 0 },
+                "confirmed": true,
+                "valid": true,
+                "source": "packet",
+                "lastReadingAt": "2026-12-10 11:00:00.000Z",
+                "lastSeenAt": "2026-12-10 11:59:55.000Z",
+                "regenTick": 20,
+                "naturalMax": 20,
+                "answeredCap": 560
+              }
+            ]
+          }
+        ],
+        "catalog": [],
+        "runs": [
+          {
+            "id": "run1",
+            "dungeon": "Fire Temple",
+            "startsAt": "2026-12-10 14:30:00.000Z",
+            "attendees": ["anna", "ben"],
+            "picks": {}
+          }
+        ]
+      },
+      "expect": {
+        "cost": 40,
+        "account": "going",
+        "party": ["anna", "ben"],
+        "waiting": [],
+        "rows": [
+          {
+            "user": "anna",
+            "character": "a1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 20, "cubes": 0 },
+            "estimated": { "value": 35, "cubes": 0, "claims": false }
+          },
+          {
+            "user": "ben",
+            "character": "b1",
+            "picked": false,
+            "state": "live",
+            "observed": { "value": 20, "cubes": 0 },
+            "estimated": { "value": 40, "cubes": 1, "claims": true }
+          }
+        ],
+        "claim": 1,
+        "of": 2
+      }
+    }
+  ],
+  "promotions": [
+    {
+      "name": "promotion: someone of the party leaves and the first who waits gets the place",
+      "now": "2026-12-10T12:00:00.000Z",
+      "startsAt": "2026-12-10 14:30:00.000Z",
+      "before": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora"], "waiting": ["eve", "finn"] }
+      },
+      "after": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "cleo", "dora", "eve"], "waiting": ["finn"] }
+      },
+      "promoted": ["eve"]
+    },
+    {
+      "name": "someone who waits leaves: nobody is promoted",
+      "now": "2026-12-10T12:00:00.000Z",
+      "startsAt": "2026-12-10 14:30:00.000Z",
+      "before": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora"], "waiting": ["eve", "finn"] }
+      },
+      "after": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "ben", "cleo", "dora", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora"], "waiting": ["finn"] }
+      },
+      "promoted": []
+    },
+    {
+      "name": "promotion: who leaves and joins again waits behind the others",
+      "now": "2026-12-10T12:00:00.000Z",
+      "startsAt": "2026-12-10 14:30:00.000Z",
+      "before": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora"], "waiting": ["eve", "finn"] }
+      },
+      "after": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "cleo", "dora", "eve", "finn", "ben"],
+        "expect": { "party": ["anna", "cleo", "dora", "eve"], "waiting": ["finn", "ben"] }
+      },
+      "promoted": ["eve"]
+    },
+    {
+      "name": "promotion: a larger party size opens places in the order of the answers",
+      "now": "2026-12-10T12:00:00.000Z",
+      "startsAt": "2026-12-10 14:30:00.000Z",
+      "before": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora"], "waiting": ["eve", "finn"] }
+      },
+      "after": {
+        "dungeon": "Fire Temple",
+        "partySize": 5,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora", "eve"], "waiting": ["finn"] }
+      },
+      "promoted": ["eve"]
+    },
+    {
+      "name": "promotion: a dungeon without a party size takes everyone",
+      "now": "2026-12-10T12:00:00.000Z",
+      "startsAt": "2026-12-10 14:30:00.000Z",
+      "before": {
+        "dungeon": "Fire Temple",
+        "partySize": 4,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora"], "waiting": ["eve", "finn"] }
+      },
+      "after": {
+        "dungeon": "Ice Cave",
+        "partySize": 0,
+        "attendees": ["anna", "ben", "cleo", "dora", "eve", "finn"],
+        "expect": { "party": ["anna", "ben", "cleo", "dora", "eve", "finn"], "waiting": [] }
+      },
+      "promoted": ["eve", "finn"]
+    }
+  ],
+  "forecasts": [
+    {
+      "name": "conflicting costs: two runs at their own costs, from an estimated start",
+      "why": "Natural 60 now with the 10:00 tick, 75 at 14:30: 115 for 80 leaves 35 from items. Six ticks until 09:00 make 125, the run leaves 85 and the 10:00 tick makes 100. Spending 35 first leaves exactly 80 for the first run.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "",
+      "reserve": 0,
+      "runs": [
+        {
+          "id": "fire",
+          "startsAt": "2026-12-10 14:30:00.000Z",
+          "cost": 80,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": false
+        },
+        {
+          "id": "ice",
+          "startsAt": "2026-12-11 09:00:00.000Z",
+          "cost": 40,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": false
+        }
+      ],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 85,
+        "parts": { "base": 45, "bonus": 40 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 09:30:00.000Z",
+        "lastSeenAt": "",
+        "regenTick": 0,
+        "naturalMax": 45,
+        "answeredCap": 560
+      },
+      "target": "2026-12-11T12:00:00.000Z",
+      "expect": {
+        "counted": ["fire", "ice"],
+        "estimated": {
+          "total": 100,
+          "usable": 35,
+          "limit": "fire",
+          "unspent": { "balance": 100, "lost": 0, "shortfall": null },
+          "spent": { "balance": 65, "lost": 0 }
+        }
+      }
+    },
+    {
+      "name": "a waiting player keeps no Odyle for the run",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "",
+      "reserve": 0,
+      "runs": [
+        {
+          "id": "fire",
+          "startsAt": "2026-12-10 14:30:00.000Z",
+          "cost": 40,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": false
+        },
+        {
+          "id": "ice",
+          "startsAt": "2026-12-10 14:40:00.000Z",
+          "cost": 40,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": true
+        }
+      ],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 60,
+        "parts": { "base": 60, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 60,
+        "answeredCap": 560
+      },
+      "target": "2026-12-10T15:00:00.000Z",
+      "expect": {
+        "counted": ["fire"],
+        "estimated": {
+          "total": 60,
+          "usable": 35,
+          "limit": "fire",
+          "unspent": { "balance": 35, "lost": 0, "shortfall": null },
+          "spent": { "balance": 0, "lost": 0 }
+        }
+      }
+    },
+    {
+      "name": "cap overflow: what a full pool loses, and what spending first saves",
+      "why": "Eight ticks bring 120 and only 10 fit.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "",
+      "reserve": 500,
+      "runs": [],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 550,
+        "parts": { "base": 550, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 550,
+        "answeredCap": 560
+      },
+      "target": "2026-12-11T12:00:00.000Z",
+      "expect": {
+        "counted": [],
+        "estimated": {
+          "total": 550,
+          "usable": 170,
+          "limit": "reserve",
+          "unspent": { "balance": 560, "lost": 110, "shortfall": null },
+          "spent": { "balance": 500, "lost": 0 }
+        }
+      }
+    },
+    {
+      "name": "membership ending: the smaller cap holds from its end on",
+      "why": "The ticks of 13:00, 16:00 and 19:00 come under 840; the five after 20:00 are lost, also after spending 145, since 600 is still above 560.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "2026-12-10 20:00:00.000Z",
+      "reserve": 600,
+      "runs": [],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 700,
+        "parts": { "base": 700, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 700,
+        "answeredCap": 840
+      },
+      "target": "2026-12-11T12:00:00.000Z",
+      "expect": {
+        "counted": [],
+        "estimated": {
+          "total": 700,
+          "usable": 145,
+          "limit": "reserve",
+          "unspent": { "balance": 745, "lost": 75, "shortfall": null },
+          "spent": { "balance": 600, "lost": 75 }
+        }
+      }
+    },
+    {
+      "name": "membership ending at a tick: the cap changes first, so the tick is lost",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "2026-12-10 13:00:00.000Z",
+      "reserve": 0,
+      "runs": [],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 700,
+        "parts": { "base": 700, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 700,
+        "answeredCap": 840
+      },
+      "target": "2026-12-10T14:00:00.000Z",
+      "expect": {
+        "counted": [],
+        "estimated": {
+          "total": 700,
+          "usable": 700,
+          "limit": null,
+          "unspent": { "balance": 700, "lost": 15, "shortfall": null },
+          "spent": { "balance": 15, "lost": 0 }
+        }
+      }
+    },
+    {
+      "name": "too little for a run: nothing to spare, and how much is missing",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "",
+      "reserve": 0,
+      "runs": [
+        {
+          "id": "fire",
+          "startsAt": "2026-12-10 13:30:00.000Z",
+          "cost": 80,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": false
+        }
+      ],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 20,
+        "parts": { "base": 20, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 20,
+        "answeredCap": 560
+      },
+      "target": "2026-12-10T14:00:00.000Z",
+      "expect": {
+        "counted": ["fire"],
+        "estimated": {
+          "total": 20,
+          "usable": 0,
+          "limit": "fire",
+          "unspent": { "balance": 35, "lost": 0, "shortfall": { "by": "fire", "missing": 45 } },
+          "spent": { "balance": 35, "lost": 0 }
+        }
+      }
+    }
+  ]
+}
