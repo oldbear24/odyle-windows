@@ -6,9 +6,9 @@
     "observed is what a reading said, estimated what the Odyle clock expects if nothing is spent. Times are UTC and nothing depends on the time of the run."
   ],
   "clients": {
-    "dashboard": "tests/unit/runvectors.test.mjs (src/catalog.js, clock.js, runready.js, runs.js, planner.js): every case.",
-    "server": "backend/odyle/runvectors_test.go (readiness.go, clock.go, capalerts.go): costs, clock, runs and promotions. Of a clock case it checks what cap alerts and run readiness use: it has no colour, no next tick and only the first fill. It makes no forecasts: planner.go only lists the runs.",
-    "windows": "tests/Odyle.Core.Checks/SharedCaseChecks.cs (RunReadiness.cs, OdyleClock.cs, RunChip.cs, Reminders.cs): costs, clock, runs and promotions. It takes waiting from the server instead of working it out, counts one player's cubes and not yet how many can claim one, and has no planner, so it runs no forecasts and none of the cases of a membership that will end: it only knows the cap the server answered.",
+    "dashboard": "tests/unit/runvectors.test.mjs (src/catalog.js, clock.js, runready.js, runs.js, planner.js): every case. Two things the test works out itself: who is promoted, from the party after the change and those who waited before it, and the cost of a room (the listed one, else the room's, else the Odyle per cube), since the page keeps that rule inside src/app/room.js.",
+    "server": "backend/odyle/runvectors_test.go (readiness.go, clock.go, capalerts.go): costs, clock, runs and promotions. Of a clock case it checks what cap alerts and run readiness use: it has no colour, no next tick and only the first fill. Of a promotion it checks who has a place and who waits before and after, not promoted. It makes no forecasts: planner.go only lists the runs.",
+    "windows": "tests/Odyle.Core.Checks/SharedCaseChecks.cs (RunReadiness.cs, OdyleClock.cs, RunChip.cs, Reminders.cs): costs, clock, runs and promotions. It takes waiting from the server instead of working it out, counts one player's cubes but not yet who can claim one, so it reads neither a player's claims nor the party's claim (it checks of as the number going), and has no planner, so it runs no forecasts and none of the cases of a membership that will end: it only knows the cap the server answered.",
     "skip": "A single case a client answers differently on purpose names it in skip, with the reason."
   },
   "costs": [
@@ -38,6 +38,17 @@
       "catalog": [{ "name": "Fire Temple", "cost": 0, "partySize": 5, "category": "", "unconfirmed": false }],
       "dungeon": "Fire Temple",
       "expect": { "cost": 40, "unconfirmed": false }
+    },
+    {
+      "name": "a listed dungeon marked unconfirmed keeps the mark without a cost of its own",
+      "skip": {
+        "windows": "RunReadiness.Of drops the mark for an entry without its own cost; oldbear24/odyle-windows#126 changes that."
+      },
+      "odylePerCube": 40,
+      "room": { "cost": 40 },
+      "catalog": [{ "name": "Fire Temple", "cost": 0, "partySize": 5, "category": "", "unconfirmed": true }],
+      "dungeon": "Fire Temple",
+      "expect": { "cost": 40, "unconfirmed": true }
     },
     {
       "name": "a dungeon the catalog does not list takes the server-wide cost",
@@ -2590,6 +2601,92 @@
           "limit": "fire",
           "unspent": { "balance": 35, "lost": 0, "shortfall": { "by": "fire", "missing": 45 } },
           "spent": { "balance": 35, "lost": 0 }
+        }
+      }
+    },
+    {
+      "name": "regeneration boundary: a run at the moment of a tick is paid with it",
+      "why": "20 and the 13:00 tick are exactly the 35 the run takes; spending one first leaves 34.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "",
+      "reserve": 0,
+      "runs": [
+        {
+          "id": "fire",
+          "startsAt": "2026-12-10 13:00:00.000Z",
+          "cost": 35,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": false
+        }
+      ],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 20,
+        "parts": { "base": 20, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 20,
+        "answeredCap": 560
+      },
+      "target": "2026-12-10T14:00:00.000Z",
+      "expect": {
+        "counted": ["fire"],
+        "estimated": {
+          "total": 20,
+          "usable": 0,
+          "limit": "fire",
+          "unspent": { "balance": 0, "lost": 0, "shortfall": null },
+          "spent": { "balance": 0, "lost": 0 }
+        }
+      }
+    },
+    {
+      "name": "membership ending at a tick and a run: the cap changes first, then the tick, then the run",
+      "why": "Under 560 the tick is lost, so the run takes all 600. The tick before the cap, or after the run, would leave 15.",
+      "now": "2026-12-10T12:00:00.000Z",
+      "clock": { "tickHours": [1, 4, 7, 10, 13, 16, 19, 22], "tick": 15, "caps": [560, 840], "paused": false },
+      "membershipUntil": "2026-12-10 13:00:00.000Z",
+      "reserve": 0,
+      "runs": [
+        {
+          "id": "fire",
+          "startsAt": "2026-12-10 13:00:00.000Z",
+          "cost": 600,
+          "picked": true,
+          "characters": ["c1"],
+          "waiting": false
+        }
+      ],
+      "character": {
+        "id": "c1",
+        "characterName": "Ayla",
+        "value": 600,
+        "parts": { "base": 600, "bonus": 0 },
+        "confirmed": true,
+        "valid": true,
+        "source": "packet",
+        "lastReadingAt": "2026-12-10 11:00:00.000Z",
+        "lastSeenAt": "2026-12-10 11:59:55.000Z",
+        "regenTick": 0,
+        "naturalMax": 600,
+        "answeredCap": 840
+      },
+      "target": "2026-12-10T14:00:00.000Z",
+      "expect": {
+        "counted": ["fire"],
+        "estimated": {
+          "total": 600,
+          "usable": 0,
+          "limit": "fire",
+          "unspent": { "balance": 0, "lost": 15, "shortfall": null },
+          "spent": { "balance": 0, "lost": 15 }
         }
       }
     }
