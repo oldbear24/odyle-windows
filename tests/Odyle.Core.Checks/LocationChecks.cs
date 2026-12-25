@@ -77,6 +77,7 @@ static class LocationChecks
         Check(r.Observe(Fly(10), at) is null, r.Named("a", at) is null, r.Observe(Fly(10), at) is null, "no map without a world load");
         // A load waits for the name; the arrival before it refines it.
         Check(r.Observe(Load(1110, 1000), at) is null, r.Observe(Arrive(1020), at.AddSeconds(6)) is null, "a load waits for the name");
+        Check(r.Named("a", at.AddSeconds(-1)) is null, "a name said before the load, handled after a slow request, does not take it");
         Check(r.Named("a", at.AddSeconds(7)) is { CharacterId: "a", Map: 1110, X: 1020, Heading: 10, Source: GameLocation.Arrival }, "the named character gets the load, refined by its arrival");
         Check(r.Named("a", at.AddSeconds(60)) is null, "a repeated name sends nothing more");
         // Own effects follow the named character on its map, at most every five seconds and after 500 units.

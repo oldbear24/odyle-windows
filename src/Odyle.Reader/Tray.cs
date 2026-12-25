@@ -21,6 +21,7 @@ internal sealed class Tray : IDisposable
     internal readonly Forms.ToolStripMenuItem Pin = new(T("Stay on top")) { CheckOnClick = true }, Compact = new(T("Compact mode")) { CheckOnClick = true };
     // The last notification, kept for the checks (the tray icon is off there).
     internal (string Title, string Text)? LastNotice;
+    internal bool LastSound;
     private readonly Dictionary<string, System.Drawing.Icon> icons = [];
     private readonly Func<string, System.Windows.Media.Brush> brush;
     private readonly Dispatcher dispatcher;
@@ -58,12 +59,15 @@ internal sealed class Tray : IDisposable
         foreach (var row in rows) Characters.DropDownItems.Add(row, null, (_, _) => dispatcher.Invoke(open));
         Characters.Enabled = rows.Count > 0;
     }
-    // A tray notification (a toast on Windows 10 and 11); clicking it opens the window.
-    internal void Notify(string title, string text)
+    // A tray notification (a toast on Windows 10 and 11); clicking it opens the window. sound: Windows plays its own
+    // notification sound with it, so whatever keeps the notification away (Do not disturb, a full-screen game) keeps
+    // the sound away too; else the notification asks for none (TrayBalloon).
+    internal void Notify(string title, string text, bool sound)
     {
-        LastNotice = (title, text); Log.Info("Notification: " + title);
-        // Windows keeps 63 characters of a notification title and 255 of its text.
-        if (icon.Visible) icon.ShowBalloonTip(10000, title.Length > 63 ? title[..62] + "…" : title, text.Length > 255 ? text[..254] + "…" : text, Forms.ToolTipIcon.Info);
+        LastNotice = (title, text); LastSound = sound; Log.Info("Notification: " + title);
+        if (!icon.Visible) return;
+        title = TrayText.Cut(title, TrayText.TitleLimit); text = TrayText.Cut(text, TrayText.TextLimit);
+        if (sound || !TrayBalloon.ShowSilent(icon, title, text)) icon.ShowBalloonTip(10000, title, text, Forms.ToolTipIcon.Info);
     }
     public void Dispose() => icon.Dispose();
     private System.Drawing.Icon Drawn(string? dot)

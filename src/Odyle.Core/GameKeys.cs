@@ -136,7 +136,7 @@ public sealed class EntryCounts : IEquatable<EntryCounts>
     public bool Equals(EntryCounts? other) => other is not null && counts.AsSpan().SequenceEqual(other.counts);
     public override bool Equals(object? obj) => Equals(obj as EntryCounts);
     public override int GetHashCode() { var hash = new HashCode(); foreach (var count in counts) hash.Add(count); return hash.ToHashCode(); }
-    /// <summary>"nightmare 8+19, shugo 0+4": the known counts, for the log and the signature of what was sent.</summary>
+    /// <summary>"nightmare 8+19, shugo 0+4": the known counts, for the log and the signature of a refused set.</summary>
     public override string ToString() => string.Join(", ", ByName().Select(c => c.Key + " " + c.Value));
 }
 
@@ -153,11 +153,14 @@ public sealed record KeysObservation(EntryCounts Counts, CandidateSource Source)
 /// name (Named), or, unnamed after 30 seconds, go to the named character (Settle). Updates keep the
 /// owner of what they change; read without one, they go to the named character at once.
 /// A switch drops keys that belong to the character left, never a snapshot still waiting for its name.
+/// Unsent are the counts the game showed since they were last sent, changed or not: only those go to the server,
+/// which takes a weekly count it gets as read this week (POST /api/odyle/keys). An older one stays on the card.
 /// </summary>
 public sealed class KeyTracker
 {
     public static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30);
     public EntryCounts Counts { get; private set; } = EntryCounts.None;
+    public EntryCounts Unsent { get; private set; } = EntryCounts.None;
     /// <summary>The character the keys belong to; "" while undecided.</summary>
     public string Owner { get; private set; } = "";
     /// <summary>A snapshot's keys wait for the game to name their character.</summary>
@@ -174,17 +177,18 @@ public sealed class KeyTracker
             // The same snapshot seen on a second capture interface moments later changes nothing.
             if (snapshotAt is { } last && now - last < TimeSpan.FromSeconds(2) && before.Equals(observation.Counts)) return false;
             snapshotAt = now;
-            Counts = observation.Counts;
+            Counts = Unsent = observation.Counts;
             Owner = ""; SnapshotDue = true; PendingSince = now;
         }
-        else Counts = Counts.With(observation.Counts);
+        else { Counts = Counts.With(observation.Counts); Unsent = Unsent.With(observation.Counts); }
         return !before.Equals(Counts);
     }
-    /// <summary>The game named its character, saved as owner: keys without an owner are its own; keys of another
-    /// character that no snapshot replaced are dropped. True when the counts shown changed.</summary>
-    public bool Named(string owner)
+    /// <summary>The game named its character at said, saved as owner: keys without an owner are its own, except a
+    /// snapshot's that came after the name (they may be the next character's); keys of another character that no
+    /// snapshot replaced are dropped. True when the counts shown changed.</summary>
+    public bool Named(string owner, DateTimeOffset said)
     {
-        if (!Any) return false;
+        if (!Any || SnapshotDue && PendingSince > said) return false;
         if (Owner.Length == 0 || SnapshotDue) { Owner = owner; SnapshotDue = false; return false; }
         if (Owner == owner) return false;
         Clear(); return true;
@@ -201,30 +205,32 @@ public sealed class KeyTracker
         if (SnapshotDue || !Any) return false;
         Clear(); return true;
     }
-    public void Clear() { Counts = EntryCounts.None; Owner = ""; SnapshotDue = false; snapshotAt = null; }
+    /// <summary>The counts to send now: what the game shows from here on is unsent again.</summary>
+    public EntryCounts Take() { var taken = Unsent; Unsent = EntryCounts.None; return taken; }
+    /// <summary>Taken counts of owner that did not arrive: they are unsent again, under what the game showed since.</summary>
+    public void GiveBack(string owner, EntryCounts taken) { if (Owner == owner) Unsent = taken.With(Unsent); }
+    public void Clear() { Counts = Unsent = EntryCounts.None; Owner = ""; SnapshotDue = false; snapshotAt = null; }
 }
 
 /// <summary>
-/// What was sent to POST /api/odyle/keys on one connection: the same counts for the same session and
-/// character go once; a new session (a reconnect), another character or a change sends again. A 404 (a
-/// server from before key counts) stops them on this connection; a refused set (400) waits for the next
-/// change; other failures try again after Retry.Backoff, a 429 when the server allows it.
+/// When POST /api/odyle/keys may be asked on one connection; what goes are the counts the game showed since the
+/// last time (KeyTracker.Unsent). A 404 (a server from before key counts) stops them on this connection; a refused
+/// set (400) waits for a change, another character or a new session; other failures try again after Retry.Backoff,
+/// a 429 when the server allows it.
 /// </summary>
 public sealed class KeysReporter
 {
-    private string? sent;
+    private string? refused;
     private int failures;
     public bool Missing { get; private set; }
     public DateTimeOffset RetryAt { get; private set; } = DateTimeOffset.MinValue;
     public int Failures => failures;
     public static string Signature(string sessionId, string characterId, EntryCounts counts) => $"{sessionId}|{characterId}|{counts}";
     /// <summary>Whether that set may go now.</summary>
-    public bool Due(string signature, DateTimeOffset now) => !Missing && signature != sent && now >= RetryAt;
-    /// <summary>Whether that set waits to go (now or after a failure's wait).</summary>
-    public bool Waiting(string signature) => !Missing && signature != sent;
-    public void Sent(string signature) { sent = signature; failures = 0; RetryAt = DateTimeOffset.MinValue; }
+    public bool Due(string signature, DateTimeOffset now) => !Missing && signature != refused && now >= RetryAt;
+    public void Sent() { refused = null; failures = 0; RetryAt = DateTimeOffset.MinValue; }
     /// <summary>The server refused that set: it is not sent again, the next change is.</summary>
-    public void Refused(string signature) { sent = signature; failures = 0; RetryAt = DateTimeOffset.MinValue; }
+    public void Refused(string signature) { refused = signature; failures = 0; RetryAt = DateTimeOffset.MinValue; }
     /// <summary>True the first time: the caller logs it.</summary>
     public bool NotFound() { var first = !Missing; Missing = true; return first; }
     public void Busy(DateTimeOffset until) => RetryAt = until;

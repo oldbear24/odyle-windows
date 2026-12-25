@@ -88,6 +88,6 @@ public sealed record MembershipAlert(string State, string Until)
             return (today ? Localizer.T("Your membership ends today") : Localizer.T("Your membership ends tomorrow"), Localizer.T("The game's membership ends at {0}.", local?.ToString("HH:mm", Localizer.Culture) ?? ""));
         }
         var days = end is { } until ? Math.Max(1, (long)Math.Ceiling((until - now).TotalDays)) : 1;
-        return (Localizer.Tn(days, "Your membership ends in {0} day", "Your membership ends in {0} days"), Localizer.T("The game's membership ends {0}. Renew it in the game to keep its benefits.", local?.ToString(Localizer.Language == "cs" ? "ddd d. M. HH:mm" : "ddd d MMM HH:mm", Localizer.Culture) ?? ""));
+        return (Localizer.Tn(days, "Your membership ends in {0} day", "Your membership ends in {0} days"), Localizer.T("The game's membership ends {0}. Renew it in the game to keep its benefits.", Times.Date(Until)));
     }
 }

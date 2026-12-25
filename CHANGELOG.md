@@ -2,6 +2,21 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.11.0 · 2026-12-25
+
+### New
+- **Three more alerts in the tray**, for the ones you turn on in the dashboard under **Account & data → Notifications** (dashboard 3.15.0 or later): a character has enough Odyle for a dungeon you picked, your character may be short for a planned run, and weekly entries are left before the reset. What is a forecast says that it is an estimate.
+- A cap alert says when your membership ends before the pool is full, so the smaller cap is the one that counts.
+- **A sound with Odyle's notifications.** Turn it on in **Settings → Notifications**. It is this PC's choice and Windows' own notification sound, and **Do not disturb** silences it together with the notification.
+
+### Changed
+- Without that switch Odyle's notifications are silent, also where Windows played its sound with them until now.
+- Your entries go to the dashboard only when the game has just shown them, no longer again after every reconnect. So the dashboard knows which counts are from this week.
+
+### Fixed
+- When you switched characters while the server was answering slowly, the new character's Odyle and entries could be saved to the one you left, and the new one's got lost. Each reading now waits for its own character's name, also when saving a name is tried again later.
+- After a login Odyle could take the character you play for one that is not played here, until its Odyle changed. The card then showed a newer reading from another PC instead of the live one.
+
 ## 1.10.0 · 2026-12-25
 
 ### New

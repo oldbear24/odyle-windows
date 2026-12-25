@@ -7,6 +7,7 @@ run.Add("Packet", PacketChecks.Run);
 run.Add("Stream", StreamChecks.Run);
 run.Add("Keys", KeysChecks.Run);
 run.Add("Membership", MembershipChecks.Run);
+run.Add("ChosenAlerts", ChosenAlertChecks.Run);
 run.Add("Capture", CaptureChecks.Run);
 run.Add("Location", LocationChecks.Run);
 run.Add("Group", GroupChecks.Run);

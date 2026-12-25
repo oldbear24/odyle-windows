@@ -65,14 +65,18 @@ static partial class ReaderChecks
             Check(Numbers() == "2+4 | 6" && delay.IsEnabled && server.Requests.Count == 1, "a change shows at once and is timed: " + Numbers());
             await Until(() => server.Requests.Count == 2, 200);
             await Task.Delay(300);
-            Check(server.Requests.Count == 2 && server.Requests[1].Contains("\"shugo\":{\"base\":2,\"bonus\":4}"), "the burst went once, with the newest counts: " + string.Join(" | ", server.Requests));
-            // Paused readers send nothing; a new reader session sends the counts again.
+            Check(server.Requests.Count == 2 && server.Requests[1].EndsWith("\"keys\":{\"shugo\":{\"base\":2,\"bonus\":4}}}", StringComparison.Ordinal), "the burst went once, with the newest count and not the others: " + string.Join(" | ", server.Requests));
+            // Paused readers send nothing; a new reader session alone sends no old count, which the server would take as read now.
             Field("readerPaused").SetValue(window, true); window.Link.SessionId = "s2";
             await Send();
             Check(server.Requests.Count == 2, "nothing goes while the server pauses packet readers");
             Field("readerPaused").SetValue(window, false);
             await Send();
-            Check(server.Requests.Count == 3 && server.Requests[2].Contains("\"sessionId\":\"s2\""), "a new reader session sends the counts again");
+            Check(server.Requests.Count == 2 && Numbers() == "2+4 | 6", "a new reader session does not send the counts again: " + string.Join(" | ", server.Requests));
+            // The game shows the same numbers at the next world load: they go, unchanged as they are.
+            Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(2, 4), new KeyCount(6, 0)), CandidateSource.Snapshot));
+            await (Task)Call(window, "SaveDetectedCharacterAsync", inert, new GameIdentity(7, "Hero", 2304, "Lumiel", "GLOBAL_EU"))!; await Send();
+            Check(server.Requests.Count == 3 && server.Requests[2] == """{"sessionId":"s2","characterId":"c1","adapter":"global-reference-v2","keys":{"shugo":{"base":2,"bonus":4},"invasion":{"base":6,"bonus":0}}}""", "the same counts shown again go again, under the session of now: " + server.Requests[^1]);
             // A failure waits as Retry.Backoff says instead of trying again at once.
             server.Status = HttpStatusCode.BadGateway;
             Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(null, new KeyCount(5, 0)), CandidateSource.Update));
@@ -88,6 +92,9 @@ static partial class ReaderChecks
             Call(window, "OnKeys", inert, new KeysObservation(EntryCounts.Of(new KeyCount(1, 4), null), CandidateSource.Update));
             await Send();
             Check(server.Requests.Count == 5, "and nothing more is sent to that server");
+            // What never arrived is not lost: the next connection gets it, failed once and refused once as it was.
+            Field("connection").SetValue(window, new ConnectionState()); await Send();
+            Check(server.Requests.Count == 6 && server.Requests[5].EndsWith("\"keys\":{\"shugo\":{\"base\":1,\"bonus\":4},\"invasion\":{\"base\":5,\"bonus\":0}}}", StringComparison.Ordinal), "the counts that did not arrive go once a server takes them: " + server.Requests[^1]);
             // A switch drops the keys of the character left; the card hides the line.
             await (Task)Call(window, "CharacterChangedAsync", inert, 99UL)!;
             Check(!window.Keys.Any && line.Visibility == Visibility.Collapsed, "a character switch drops the keys of the character left");

@@ -26,6 +26,7 @@ using Odyle.Reader;
 //   --keys-screenshots <dir>    the live card without keys, with the Shugo keys only and with all six, in English and Czech (KeysScreenshots)
 //   --states-screenshots <dir>  compact mode in each state of its value and connection, and the run chip going, waiting and to join, in English and Czech (StatesScreenshots)
 //   --run-screenshots <dir>     the next run at its dungeon's own cost, closed, opened and answered, and in compact mode, in English and Czech (RunScreenshots, RunAnswerScreenshots)
+//   --notifications-screenshots <dir>  all of Settings with the sound of notifications off and on, in English and Czech (NotificationsScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
@@ -55,6 +56,7 @@ static partial class ReaderChecks
                 if (args is ["--keys-screenshots", var keyShots]) { await KeysScreenshots(keyShots); return; }
                 if (args is ["--states-screenshots", var stateShots]) { await StatesScreenshots(stateShots); return; }
                 if (args is ["--run-screenshots", var runShots]) { await RunScreenshots(runShots); return; }
+                if (args is ["--notifications-screenshots", var noticeShots]) { await NotificationsScreenshots(noticeShots); return; }
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
                 if (args is ["--compact-probe"]) { probe = NewWindow(); CompactProbe(probe); return; }
@@ -100,6 +102,8 @@ static partial class ReaderChecks
         Add("last-packets", LastPacketsScenario);
         AddStatic("attribution-state", AttributionStateScenario);
         Add("attribution", AttributionScenario);
+        Add("slow-request", SlowRequestScenario);
+        Add("in-play", InPlayScenario);
         Add("publishing", PublishingScenario);
         Add("party-list", PartyListScenario);
         Add("announcements", AnnouncementsScenario);

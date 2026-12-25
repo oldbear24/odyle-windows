@@ -28,13 +28,13 @@ static partial class ReaderChecks
         Check(state.OwnerKey == "Hero|2304" && !state.NameDue, "after 30 seconds it goes to the named character whose Odyle was read");
         Check(!state.Candidate(new PacketCandidate(400, OdyleDecoder.Version, CandidateSource.Snapshot), now.AddSeconds(1)) && state.Latest == snapshot && state.LatestAt == now.AddSeconds(1), "the same frame from a second interface only moves the reading's time on");
         state.GameId = 7;
-        Check(!state.Switched(7) && state.OwnerKey == "Hero|2304", "a second interface's report of the switch to the named character changes nothing");
-        Check(state.Switched(8) && state.GameKey == ReaderAttribution.UnknownOwner && state.Latest is null && state.OwnerKey == "" && state.GameId == 0, "a switch drops the reading the previous character owned");
+        Check(!state.Switched(7, now.AddSeconds(2)) && state.OwnerKey == "Hero|2304", "a second interface's report of the switch to the named character changes nothing");
+        Check(state.Switched(8, now.AddSeconds(3)) && state.Outdated(now.AddSeconds(2)) && !state.Outdated(now.AddSeconds(3)) && state.GameKey == ReaderAttribution.UnknownOwner && state.Latest is null && state.OwnerKey == "" && state.GameId == 0, "a switch drops the reading the previous character owned");
         var identity = new GameIdentity(8, "Alt", 2304, "Lumiel", "GLOBAL_EU"); var key = ReaderAttribution.KeyOf(identity);
         state.Candidate(new PacketCandidate(120, OdyleDecoder.Version, CandidateSource.Snapshot), now.AddSeconds(5));
         Check(key == "Alt|2304" && state.Name(key, "Alt") && !state.Name(key, "Alt") && state.GameName == "Alt" && state.Latest is { Total: 120 }, "naming another character keeps a reading nobody owns yet; naming it again changes nothing");
         Check(!state.NoteIdentity(capture, identity, key, now.AddSeconds(6)) && state.GameId == 8 && !state.NameDue && state.Named is { Identity.CharacterName: "Alt" }, "the identity is noted");
-        state.Claim(key);
+        state.Claim(key, now.AddSeconds(6));
         Check(state.OwnerKey == key && !delay.IsEnabled && state.NamedHasReading, "the waiting reading belongs to the character just named");
         state.DetectedKey = key;
         Check(state.OwnerSaved && state.OwnerSettled && state.NamedSaved, "a named, saved owner may be shown, handed over and followed");
@@ -45,9 +45,23 @@ static partial class ReaderChecks
         Check(!state.SnapshotWithoutOdyle(now.AddSeconds(30)) && state.OdyleMissingDue, "a later one waits for the game to name its character");
         Check(state.NoteIdentity(capture, identity, key, now.AddSeconds(31)) && state.OdyleMissingKey == key && !state.OdyleMissingDue, "and the next name says that character has no Odyle yet");
         // A resync: the next reading, even an update, waits for the name.
-        state.Resync(); delay.Stop();
+        state.Resync(now.AddSeconds(35)); delay.Stop();
         state.Candidate(new PacketCandidate(125, OdyleDecoder.Version, CandidateSource.Update), now.AddSeconds(40));
         Check(state.OwnerKey == "" && state.NameDue && !state.IdentityDue && !state.NamedHasReading && delay.IsEnabled, "after a resync the next update waits for the game's name");
+        // Two names said while a request ran: the first one takes nothing that came after it.
+        var held = new ReaderAttribution(delay); var bram = new GameIdentity(9, "Bram", 2304, "Lumiel", "GLOBAL_EU");
+        held.Candidate(new PacketCandidate(520, OdyleDecoder.Version, CandidateSource.Snapshot), now.AddSeconds(1));
+        held.Name(key, "Alt"); held.NoteIdentity(capture, identity, key, now); held.Claim(key, now);
+        Check(held.OwnerKey == "" && held.NameDue && delay.IsEnabled, "a snapshot read after the name waits for the next one");
+        held.NamedHasReading = true; held.NamesWaiting = 1; held.AttributePending(now.AddSeconds(60));
+        Check(held.OwnerKey == "", "also after 30 seconds, while a switch waits behind a slow request");
+        held.NamesWaiting = 0; held.AttributePending(now.AddSeconds(60));
+        Check(held.OwnerKey == key, "with none waiting, 30 seconds unnamed say it is the named character's");
+        held.Resync(now.AddSeconds(70)); held.NoteIdentity(capture, identity, key, now.AddSeconds(65));
+        Check(held.IdentityDue, "a name said before packets were lost does not vouch for what comes after them");
+        held.NoteIdentity(capture, identity, key, now.AddSeconds(75)); Check(!held.IdentityDue, "one said after does");
+        held.Latest = null; held.OwnerKey = ""; held.SnapshotWithoutOdyle(now.AddSeconds(90));
+        Check(!held.NoteIdentity(capture, identity, key, now.AddSeconds(80)) && held.OdyleMissingDue && held.NoteIdentity(capture, bram, "Bram|2304", now.AddSeconds(95)) && held.OdyleMissingKey == "Bram|2304", "nor is a snapshot without Odyle the character's that was named before it");
         // A new game connection drops an update nobody owns; two game clients stop everything until one closes.
         Check(state.DropUnowned() && state.Latest is null && !delay.IsEnabled, "a new connection drops an update the game never attributed");
         var before = resets;
@@ -161,7 +175,7 @@ static partial class ReaderChecks
         Check(Owner() == "TestHero|2304", "after 30 seconds an unnamed snapshot goes to the named character whose Odyle was read");
         // A resync may have lost a switch (the new character's snapshot and identity): the next reading,
         // even a live update, waits for the game's name and never falls back to the character named before.
-        window.Attribution.Resync();
+        window.Attribution.Resync(DateTimeOffset.UtcNow);
         Call(window, "OnCandidate", inert, new PacketCandidate(200, OdyleDecoder.Version, CandidateSource.Update) { Base = 0, Bonus = 200 });
         window.Attribution.PendingSince = DateTimeOffset.UtcNow.AddSeconds(-31); window.Attribution.AttributePending(DateTimeOffset.UtcNow);
         Check(Owner() == "" && !window.Attribution.NamedHasReading && Shown(Control<TextBlock>(window, "HeroTitle")) == "Detecting character…", "after a resync the next reading waits for the game's name instead of going to the character named before");

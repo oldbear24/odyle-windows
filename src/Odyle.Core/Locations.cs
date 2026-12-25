@@ -112,11 +112,12 @@ public sealed class LocationReporter
         if (last is { } sent && (now - lastAt < FlightEvery || Distance(sent, moved) < FlightDistance)) { Current = moved; return null; }
         return Report(moved, now);
     }
-    // The game named its character, saved as characterId; a world load waiting for that name is its position.
+    // The game named its character at now, saved as characterId; a world load waiting for that name is its position. One
+    // read after the name waits for the next name.
     public LocationReport? Named(string characterId, DateTimeOffset now)
     {
         if (owner != characterId) { owner = characterId; map = null; Current = last = null; }
-        if (pending is not { } load) return null;
+        if (pending is not { } load || pendingAt > now) return null;
         pending = null;
         // A load that waited too long came without a name: where the character is now is unknown.
         if (now - pendingAt > NameWait) { map = null; return null; }
