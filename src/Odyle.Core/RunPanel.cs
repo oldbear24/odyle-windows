@@ -93,8 +93,8 @@ public static class RunPanel
         if (pick.Character.Length > 0) picks[accountId] = pick.Character;
         return run with { Run = run.Run with { Picks = picks } };
     }
-    // A choice made on the card is kept until the server has it: through every refresh for a run you have not joined, and
-    // for one you joined until a snapshot says the same. A run no longer on the card takes it along.
-    public static RunPick? Keep(RunPick? pick, NextRun? run, string accountId) =>
-        pick?.RunId != run?.Run.Id || run is { Joined: true } && (run.Run.Picks?.GetValueOrDefault(accountId) ?? "") == pick?.Character ? null : pick;
+    // A choice made on the card is kept through every refresh while you have not joined the run. Once you have, the server's
+    // pick is the one, also when it was made on the dashboard: the card's own only shows while it is on its way (asked). A run
+    // no longer on the card takes it along.
+    public static RunPick? Keep(RunPick? pick, NextRun? run, bool asked) => pick?.RunId != run?.Run.Id || run is { Joined: true } && !asked ? null : pick;
 }

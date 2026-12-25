@@ -91,7 +91,7 @@ The answers to the next run on the card send `POST /api/odyle/plan` (`id` is the
 | **You bring**, on a run already joined | `{ roomId, id, going: true, character? }`, which keeps the place; without `character` the pick is dropped | the run has `picks` and two or more of the account's characters are shared in the room |
 | **Can't come** (✓ takes it back) | `{ roomId, id, cant }`; `true` also leaves the run | the run has `cant` (dashboard 0.30.0) |
 
-A character chosen for a run not joined yet is only kept in the app, through every refresh, until **Join** names it; one chosen for a joined run is sent at once and shown until a snapshot has it (`Odyle.Core.RunPanel.Keep`). An answer that ends after a disconnect, or after another account took over, changes and says nothing.
+A character chosen for a run not joined yet is only kept in the app, through every refresh, until **Join** names it; one chosen for a joined run is sent at once and shown while it is on its way, then the card shows the server's pick, also one made on the dashboard meanwhile (`Odyle.Core.RunPanel.Keep`). An answer that ends after a disconnect, or after another account took over, changes and says nothing.
 
 | Method / route | Answer and use |
 | --- | --- |

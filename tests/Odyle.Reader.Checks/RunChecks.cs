@@ -49,7 +49,7 @@ static partial class ReaderChecks
     static bool Seen(MainWindow window, string name) => Control<FrameworkElement>(window, name).Visibility == Visibility.Visible;
     static string Chosen(MainWindow window) => Control<ComboBox>(window, "RunBringInput").SelectedValue as string ?? "(none)";
 
-    static void RunOpenScenario(MainWindow window)
+    static async Task RunOpenScenario(MainWindow window)
     {
         var start = DateTimeOffset.UtcNow.AddMinutes(50); var room = RunRoom(start, ["l", "k", "n", "b", "e", "u"], ["u"]);
         ShowRun(window, new RunServer { Room = () => room });
@@ -74,8 +74,9 @@ static partial class ReaderChecks
             var more = room.Members[0] with { Characters = [.. room.Members[0].Characters, Player("c4", "u", "Fourth", 500)] };
             Fetched(window, room with { Members = [more, .. room.Members[1..]] });
             Check(bring.IsDropDownOpen && ReferenceEquals(listed, bring.ItemsSource), "a refresh changes nothing in an open list");
-            bring.IsDropDownOpen = false; HostedCard.Settle();
-            Check(((RunCharacter[])bring.ItemsSource).Length == 5, "closed, it has what came meanwhile");
+            // It says it closed once it faded out.
+            bring.IsDropDownOpen = false; await Until(() => ((RunCharacter[])bring.ItemsSource).Length == 5, 200);
+            Check(((RunCharacter[])bring.ItemsSource)[^1].Id == "c4" && Chosen(window) == "", "closed, it has what came meanwhile");
         }
         foreach (var name in new[] { "RunCantButton", "RunRoomButton", "RunBringInput" }) Check(Control<System.Windows.Controls.Control>(window, name) is { Focusable: true, IsTabStop: true } control && (AutomationProperties.GetName(control).Length > 0 || control is Button { Content: string { Length: > 2 } }), "the keyboard reaches " + name + ", and it has a name");
         // Open, it stays so through a refresh that changes nothing (the same rows) and one that brings a sooner run you go to.
@@ -156,6 +157,9 @@ static partial class ReaderChecks
         Check(server.Sent[^1] == """{"roomId":"r1","id":"run9","cant":true}""" && (string)cant.Content == "Can't come ✓" && (string)going.Content == "Join", "Can't come: " + server.Sent[^1] + " / " + cant.Content);
         Click(window, "RunCantButton"); await Until(() => server.Sent.Count == 6 && going.IsEnabled, 200);
         Check(server.Sent[^1] == """{"roomId":"r1","id":"run9","cant":false}""" && (string)cant.Content == "Can't come", "taken back: " + server.Sent[^1]);
+        // Chosen here but joined on the dashboard with another one: the server's pick shows, not the one chosen before.
+        bring.SelectedValue = "c2"; Fetched(window, RunRoom(start, ["l", "k", "b", "u"], [], picks: new() { ["u"] = "c1" }));
+        Check(Chosen(window) == "c1", "joined on the dashboard with another character: " + Chosen(window)); Fetched(window, room);
         // Refreshed, not answered: what the player sees selected was never sent by the card itself.
         Check(server.Sent.Count == 6, "no refresh sends an answer: " + string.Join(" ", server.Sent));
         // A server that does not answer: the app's own words, in Czech too, never .NET's; the choice waits for the next try.

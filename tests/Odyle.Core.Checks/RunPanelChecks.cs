@@ -107,13 +107,13 @@ static class RunPanelChecks
         Check(Open(Room(Run(90, ["u"]), members: [("u", own[..1])])).Choice is null, "one character is no choice");
         // Chosen for a run not joined: every refresh keeps it, and the answer names it. It counts for you at once.
         var pick = new RunPick("run1", "u2"); NextRun Next(RoomSnapshot room) => RunChip.Pick([room], "u", now)!; var before = Of(["k"]);
-        Check(RunPanel.Keep(pick, Next(before), "u") == pick, Open(before, pick).Choice?.Chosen == "u2", RunPanel.Brings(RunPanel.With(Next(before), pick, "u"), before, Facts(before)) == "u2", RunPanel.Brings(Next(before), before, Facts(before)) == "", "a choice outlives a refresh and goes with the answer");
-        // Joined: shown until the server says the same, then the server's counts, also when it changes there later.
+        Check(RunPanel.Keep(pick, Next(before), asked: false) == pick, Open(before, pick).Choice?.Chosen == "u2", RunPanel.Brings(RunPanel.With(Next(before), pick, "u"), before, Facts(before)) == "u2", RunPanel.Brings(Next(before), before, Facts(before)) == "", "a choice outlives a refresh and goes with the answer");
+        // Joined: shown while it is on its way, then the server's counts, also one picked on the dashboard meanwhile.
         var asked = Of(["k", "u"], "u1"); var done = Of(["k", "u"], "u2");
-        Check(RunPanel.Keep(pick, Next(asked), "u") == pick, Open(asked, pick).Players[1].Character == "u2", Open(asked).Players[1].Character == "u1", RunPanel.Keep(pick, Next(done), "u") is null, "a change of the pick shows while it is on its way and ends with the server's");
+        Check(RunPanel.Keep(pick, Next(asked), asked: true) == pick, Open(asked, pick).Players[1].Character == "u2", Open(asked).Players[1].Character == "u1", RunPanel.Keep(pick, Next(asked), asked: false) is null, "a change of the pick shows while it is on its way and ends with the server's");
         var best = new RunPick("run1", "");
-        Check(RunPanel.Keep(best, Next(done), "u") == best, Open(done, best).Choice?.Chosen == "", RunPanel.Keep(best, Next(Of(["k", "u"])), "u") is null, "back to your best one drops the pick");
-        Check(RunPanel.Keep(pick with { RunId = "other" }, Next(asked), "u") is null, RunPanel.Keep(pick, null, "u") is null, RunPanel.With(Next(asked), pick with { RunId = "other" }, "u").Run.Picks!["u"] == "u1", RunPanel.Keep(null, Next(asked), "u") is null, "a choice belongs to its run");
+        Check(Open(done, best).Choice?.Chosen == "", Open(done, best).Players[1].Character == "u1", "back to your best one");
+        Check(RunPanel.Keep(pick with { RunId = "other" }, Next(before), false) is null, RunPanel.Keep(pick, null, true) is null, RunPanel.With(Next(asked), pick with { RunId = "other" }, "u").Run.Picks!["u"] == "u1", RunPanel.Keep(null, Next(asked), true) is null, "a choice belongs to its run");
         // A character taken out of the room meanwhile is not sent: the server would refuse it.
         Check(RunPanel.Brings(RunPanel.With(Next(before), pick with { Character = "hidden" }, "u"), before, Facts(before)) == "", "one no longer shared is not named");
     }
