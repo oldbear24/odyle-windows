@@ -64,9 +64,11 @@ static class RunCardChecks
     static void Cubes()
     {
         var hero = new Character("c1", "u", "Ayla", "Lumiel", "GLOBAL_EU", 160, true, true, At(-1), At(0), "packet", Shared: true);
-        RoomSnapshot Of(int cost, string role = "reporter") => Room([Run("a", 50, ["u"])], role) with { Members = [new RoomMember("m", "u", role, "You", [hero])], Catalog = [new("Fire Temple", cost)] };
+        RoomSnapshot Of(int cost, string role = "reporter", bool shared = true) => Room([Run("a", 50, ["u"])], role) with { Members = [new RoomMember("m", "u", role, "You", [hero with { Shared = shared }])], Catalog = [new("Fire Temple", cost)] };
         RunCubes? Counted(CardFacts card) => RunCard.Cubes(RunCard.Follow(ShownRun.None, card).Next, card);
         Check(Counted(Facts(Of(80))) is { Cost: 80, Now: 2, Character.Id: "c1" }, Counted(Facts(Of(40))) is null, Counted(Facts(Of(0))) is null, "a dungeon's own cost counts, the card's own needs no second count");
+        Check(Counted(Facts(Of(80) with { Catalog = [new("Ice Cave", 80)] })) is null, Counted(Facts(Of(80) with { Catalog = null })) is null, Counted(Facts(Of(80)) with { PerCube = 80 }) is null, "a dungeon the catalog does not list, no catalog, and a server whose own cost is the same");
+        Check(Counted(Facts(Of(80, shared: false)) with { Characters = [hero] }) is { Cost: 80, Character: null } nobody && RunChip.CubesLine(nobody, "c1") == "80 Odyle per cube", "a character the run's room does not see is not counted, only the cost is named");
         Check(Counted(Facts(Of(80, "viewer"))) is null, RunCard.Cubes(null, Facts(Of(80))) is null, "a viewer brings nobody, and no run has none");
         Check(RunCard.Cubes(RunCard.Follow(ShownRun.None, Facts(Of(80))).Next, Facts()) is null, "nor a run whose room is gone");
         var card = Facts() with { Characters = [hero] };

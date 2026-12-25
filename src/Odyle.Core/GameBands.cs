@@ -64,6 +64,15 @@ public static class GameBands
     // keeps a band's rows together, so a band is a run of rows.
     public static Nested<T>[] Nest<T>(IReadOnlyList<(T Item, Band Band)> rows) =>
         Runs(rows, b => b.Force, "force", b => b.YourForce, inForce => Runs(inForce, b => b.Party, "party", b => b.YourParty, single => single.Select(r => new Nested<T>(r.Item)).ToArray()));
+    // What a frame is, and how many players it holds, you included in yours.
+    public static string Label<T>(Nested<T> band) => band.Kind == "force"
+        ? band.Yours ? Localizer.T("In your force in game") : Localizer.T("In one force in game")
+        : band.Yours ? Localizer.T("In your party in game") : Localizer.T("In one party in game");
+    public static string Players<T>(Nested<T> band) => Localizer.Tn(band.Rows + (band.Yours ? 1 : 0), "{0} player", "{0} players");
+    // The lines a row's tooltip ends with: which bands it is in, "" outside both.
+    public static string Hint(Band band) => string.Concat(
+        band.Party.Length > 0 ? "\n" + (band.YourParty ? Localizer.T("In your party in game") : Localizer.T("In one party in game")) : "",
+        band.Force.Length > 0 ? "\n" + (band.YourForce ? Localizer.T("In your force in game") : Localizer.T("In one force in game")) : "");
     private static Nested<T>[] Runs<T>(IReadOnlyList<(T Item, Band Band)> rows, Func<Band, string> key, string kind, Func<Band, bool> yours, Func<(T Item, Band Band)[], Nested<T>[]> inner)
     {
         var nested = new List<Nested<T>>();

@@ -26,6 +26,8 @@ run.Add("Clock", ClockChecks.Run);
 run.Add("Party", PartyChecks.Run);
 run.Add("RunCost", RunCostChecks.Run);
 run.Add("RunCard", RunCardChecks.Run);
+run.Add("Roster", RosterChecks.Run);
+run.Add("CompactCard", CompactCardChecks.Run);
 run.Add("Changelog", ChangelogChecks.Run);
 run.Add("Contract", ContractChecks.Run);
 run.Add("Release", ReleaseChecks.Run);

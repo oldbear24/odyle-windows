@@ -328,7 +328,8 @@ public partial class MainWindow : Window
     };
     private Brush Brush(string key) => (Brush)FindResource(key);
     private Character? CurrentCharacter => Array.Find(characters, c => c.Id == currentCharacterId);
-    // What the window knows now, for the classes that decide what the card shows (RunCard); made anew for each render.
+    // What the window knows now, for the classes that decide what the card shows (RunCard, ChecklistCard, Roster, PartyCard,
+    // CompactCard); made anew for each render.
     private CardFacts Facts() => new(DateTimeOffset.UtcNow, serverOffset)
     {
         Connected = api is not null, Offline = Offline, AccountId = accountId, Characters = characters, Character = CurrentCharacter,
@@ -430,12 +431,6 @@ public partial class MainWindow : Window
         HeroTitle.Inlines.Add(new System.Windows.Documents.Run(title[..at]));
         HeroTitle.Inlines.Add(new System.Windows.Documents.Run(title[at..]) { FontWeight = FontWeights.Normal, FontSize = 11, Foreground = Brush("Muted") });
     }
-    // A shorter countdown for compact mode's pill: hours and minutes, 1:12 (0:04 under an hour).
-    private static string Hours(TimeSpan left)
-    {
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        return $"{(int)left.TotalHours}:{left.Minutes:00}";
-    }
     // The tray menu as it opens: the reader's state, Start or Stop reader, whether the tasks show,
     // and the account's characters, the fullest first (equal ones: the longest unread first), each
     // with its value, cubes at the card's cost and when it was read; a row opens the card.
@@ -446,45 +441,22 @@ public partial class MainWindow : Window
         tray.Reader.Text = capture is not null ? T("Stop reader") : T("Start reader");
         tray.Reader.Enabled = capture is not null || api is not null || Offline;
         tray.Tasks.Checked = TasksShown; tray.Tasks.Enabled = !compactMode;
-        tray.ListCharacters(ListedCharacters().Select(c => $"{c.CharacterName} · {CharacterDetail(c)}").ToArray());
+        var card = Facts(); tray.ListCharacters(Roster.Listed(characters).Select(c => $"{c.CharacterName} · {Roster.Detail(c, card)}").ToArray());
     }
-    // The account's characters as the tray menu and the card list them: the fullest first (equal
-    // ones: the longest unread first), at most 20; each with its Odyle, cubes at the card's cost
-    // and when it was read.
-    private Character[] ListedCharacters() => characters.Where(c => c.CharacterName.Length > 0)
-        .OrderByDescending(c => c.Value).ThenBy(c => Readiness.Parse(c.LastReadingAt) ?? DateTimeOffset.MinValue).Take(20).ToArray();
-    private string CharacterDetail(Character c)
-    {
-        var read = Readiness.Parse(c.LastReadingAt) is { } at ? " · " + Age(at) : "";
-        return $"{c.Value.ToString("N0", Culture)} Odyle · {Tn(c.Value / odylePerCube, "{0} cube", "{0} cubes")}{read}";
-    }
-    // The card's "Your characters" (W#17): with two or more characters, a toggle under the reading
-    // that lists them. It opens on demand, and by itself while the game switches characters, until
-    // it names the next one (then it closes again, unless it was opened by hand).
+    // The card's "Your characters" (W#17): with two or more characters, a toggle under the reading that lists them
+    // (Roster). altsOpened: opened by hand, so it stays open once the game named the next character.
     private sealed record AltRow(string Name, string Detail, Brush Mark, string? Hint);
     private bool altsOpened;
     private void RenderAlts()
     {
-        var listed = (api is not null || Offline) ? ListedCharacters() : [];
-        var open = listed.Length > 1 && (altsOpened || (capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner));
-        AltToggle.Visibility = listed.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        AltToggle.Content = T("Your characters ({0})", listed.Length) + (open ? " ▴" : " ▾");
-        System.Windows.Automation.AutomationProperties.SetName(AltToggle, T("Your characters ({0})", listed.Length));
-        ShowRows(AltList, open ? listed.Select(c =>
-        {
-            // A natural pool near its cap colours the row as on the card.
-            var level = OdyleClock.Level(SavedClock(c), DateTimeOffset.UtcNow);
-            return new AltRow(c.CharacterName, CharacterDetail(c), CapBrush(level, "Faint"), level switch
-            {
-                CapLevel.Soon => T("{0} · natural pool full within two days", c.CharacterName),
-                CapLevel.Full => T("{0} · natural pool full, or full within the hour", c.CharacterName),
-                _ => null,
-            });
-        }).ToArray() : null);
-        AltList.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        var roster = Roster.Show(Facts(), altsOpened, switching: capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner);
+        AltToggle.Visibility = roster.Any ? Visibility.Visible : Visibility.Collapsed;
+        AltToggle.Content = roster.Toggle; System.Windows.Automation.AutomationProperties.SetName(AltToggle, roster.Title);
+        // A natural pool near its cap colours the row as on the card.
+        ShowRows(AltList, roster.Open ? roster.Rows.Select(r => new AltRow(r.Name, r.Detail, CapBrush(r.Level, "Faint"), r.Hint)).ToArray() : null);
+        AltList.Visibility = roster.Open ? Visibility.Visible : Visibility.Collapsed;
     }
     private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltList.Visibility != Visibility.Visible; RenderAlts(); }
-    private static string Age(DateTimeOffset moment) => Times.Age(moment, DateTimeOffset.UtcNow);
     // Every second, what changes with the time alone (#84): the pill's Sending or Stale while the reader runs, the
     // ages, the Odyle clock and the taskbar, the characters list while open, compact mode's rows and the countdowns.
     // Everything else renders when what it shows changes. Hidden in the tray, only what leaves the window goes on
@@ -603,26 +575,14 @@ public partial class MainWindow : Window
         settings.NoRoomsLabel.Text = characters.Length == 0 ? T("No characters yet · start the reader and log into the game.") : rooms.Length == 0 ? T("No rooms yet · create or join one on the dashboard.") : "";
         settings.NoRoomsLabel.Visibility = settings.NoRoomsLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
-    // Other members' characters that are live or recently stale, per room. Offline
-    // characters and your own are left out; your own is the card above.
+    // The other members' characters online, per room (PartyCard), the players the game put together framed.
     private void RenderParty()
     {
-        var now = DateTimeOffset.UtcNow + serverOffset;
-        // Each room with characters: its party line (your character included, same rules as the
-        // dashboard) and the other members' characters online, the players of one party or force
-        // in the game together (yours first).
-        var groups = snapshots.Select(s =>
-            {
-                var cost = s.Room.Cost > 0 ? s.Room.Cost : odylePerCube; var party = PartyReadiness.Party(PartyReadiness.Entries(s), now, cost);
-                var listed = s.Members.Where(m => m.User != accountId)
-                    .SelectMany(m => m.Characters.Where(c => c.Shared ?? true).Select(c => (Member: m, Character: c, State: Readiness.Of(c, now))))
-                    .Where(x => x.State is Presence.Live or Presence.Stale)
-                    .OrderBy(x => x.State).ThenByDescending(x => x.Character.Value).ToArray();
-                var (_, rows) = GameBands.Arrange(listed, x => (x.Member.User, x.State == Presence.Live ? x.Character.GameGroup : null), accountId, GameBands.Own([s], accountId, now));
-                var cards = rows.Select(r => (Card: Mate(r.Item.Member, r.Item.Character, r.Item.State, s.Room.Cost, now, r.Band), r.Band)).ToArray();
-                return (Party: party, Room: new PartyRoom(s.Room.Name, cards.Select(c => c.Card).ToArray(), RunChip.PartyLine(party, accountId), Brush(party.Cubes > 0 ? "Mint" : "Muted"), CardEntries(GameBands.Nest(cards), top: true)));
-            })
-            .Where(g => g.Party.Characters.Length > 0).Select(g => g.Room).ToArray();
+        var groups = PartyCard.Rooms(Facts(), openMates).Select(r =>
+        {
+            var cards = r.Mates.Select(m => (Card: Mate(m.Row), m.Band)).ToArray();
+            return new PartyRoom(r.Name, cards.Select(c => c.Card).ToArray(), r.Summary, Brush(r.Ready ? "Mint" : "Muted"), CardEntries(GameBands.Nest(cards), top: true));
+        }).ToArray();
         ShowRows(PartyList, groups);
         PartyPanel.Visibility = api is not null && rooms.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // A room listed with "0 online" says it already; the line is for when no room has anyone to list.
@@ -667,30 +627,7 @@ public partial class MainWindow : Window
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or InvalidOperationException or ObjectDisposedException) { Status(T(error.Message)); }
         finally { RunGoingButton.IsEnabled = true; }
     });
-    private PartyMate Mate(RoomMember member, Character c, Presence state, int cost, DateTimeOffset now, Band band)
-    {
-        cost = cost > 0 ? cost : odylePerCube;
-        var live = state == Presence.Live; var cubes = c.Value / cost;
-        var seen = !live && Readiness.Parse(c.LastSeenAt) is { } at ? " · " + T("seen {0}", Age(at)) : "";
-        // The class leads the detail, so a narrow row trims the server rather than the class. A place
-        // the player shares takes the server's place (the player's name stays in the tooltip).
-        var place = PlaceLine(c.Location);
-        var where = place.Length > 0 ? "" : c.CharacterName == member.DisplayName ? c.ServerLine : $"{member.DisplayName} · {c.Server}";
-        var detail = string.Join(" · ", new[] { c.ClassLine, where }.Where(part => part.Length > 0));
-        var key = c.Id.Length > 0 ? c.Id : member.User + "|" + c.CharacterName; var open = openMates.Contains(key);
-        return new PartyMate(c.CharacterName, live ? detail : T("stale") + seen + (detail.Length > 0 ? " · " + detail : ""),
-            c.Value.ToString("N0", Culture), Tn(cubes, "{0} cube", "{0} cubes"), Brush(live ? "Mint" : "Amber"),
-            (c.ClassLine.Length > 0 ? c.ClassLine + " · " : "") + (live ? T("{0} · live from the game", member.DisplayName) : T("{0} · last value; their reader stopped reporting", member.DisplayName)) + BandHint(band), place)
-        {
-            // The ring: the natural pool towards its cap, from the last saved reading (an estimate, as the card's for a saved character).
-            Key = key, Open = open, Progress = OdyleClock.NaturalPart(SavedClock(c)) * 100, Bar = Brush(live ? "Mint" : "StaleFill"),
-            // Your party's players, or how long ago a stale one was seen, after the name. Your force's other players go
-            // untagged: its violet frame says it once, where a tag on every row of a big force only repeated it.
-            Tag = !live ? (Readiness.Parse(c.LastSeenAt) is { } lastSeen ? Age(lastSeen) : T("stale")) : band.YourParty ? T("party") : "",
-            TagBrush = Brush(!live ? "Amber" : "PartyBand"),
-            ToNext = T("{0}/{1} to the next cube", c.Value % cost, cost), Toggle = open ? T("{0} · hide the details", c.CharacterName) : T("{0} · show the details", c.CharacterName),
-        };
-    }
+    private PartyMate Mate(MateRow row) => new(row, dot: Brush(row.Live ? "Mint" : "Amber"), bar: Brush(row.Live ? "Mint" : "StaleFill"), tagBrush: Brush(row.Live ? "PartyBand" : "Amber"));
     // A party row opens its details in place on a click and closes them on the next; nothing pops up. Which
     // bars are open is kept by character while the window runs.
     private readonly HashSet<string> openMates = [];
@@ -704,16 +641,13 @@ public partial class MainWindow : Window
     // Framed as on the dashboard's room page (GameBands.Nest): a party in a blue frame, a force in a
     // violet one around its parties, yours first. The party list labels each frame with an icon and
     // how many players it holds, you included; compact mode keeps them tight and unlabelled.
-    private static string BandLabel<TRow>(Nested<TRow> band) => band.Kind == "force"
-        ? band.Yours ? T("In your force in game") : T("In one force in game")
-        : band.Yours ? T("In your party in game") : T("In one party in game");
     private MateBand Frame<TRow>(Nested<TRow> band, string count, string icon, string fill, object[] items, Thickness gap, Thickness pad)
     {
         var force = band.Kind == "force";
-        return new(BandLabel(band), count, icon, Brush(force ? "ForceBand" : "PartyBand"), Brush(force ? "ForceEdge" : "PartyEdge"), Brush(force ? "Force" + fill : "Party" + fill), items, gap, pad);
+        return new(GameBands.Label(band), count, icon, Brush(force ? "ForceBand" : "PartyBand"), Brush(force ? "ForceEdge" : "PartyEdge"), Brush(force ? "Force" + fill : "Party" + fill), items, gap, pad);
     }
     private object[] CardEntries(IEnumerable<Nested<PartyMate>> nested, bool top) => nested.Select(n => n.IsBand
-        ? Frame(n, Tn(n.Rows + (n.Yours ? 1 : 0), "{0} player", "{0} players"), n.Kind == "force" ? "\uEA18" : "\uE716", "Wash", CardEntries(n.Children!, top: false), new(0, top ? 5 : 4, 0, top ? 1 : 0), new(6, 0, 6, 6))
+        ? Frame(n, GameBands.Players(n), n.Kind == "force" ? "\uEA18" : "\uE716", "Wash", CardEntries(n.Children!, top: false), new(0, top ? 5 : 4, 0, top ? 1 : 0), new(6, 0, 6, 6))
         : (object)n.Item!).ToArray();
     // Compact mode's frames reach into the window's margin: a party's 8 px, its text in line with the
     // rows outside; a force's too, a row right inside it set in by 5 px and a party inside it lining up.
@@ -722,7 +656,7 @@ public partial class MainWindow : Window
         : top ? (new(-8, gap, -4, 0), new(7, 1, 3, 1)) : (new(0, gap, 0, 0), new(4, 1, 0, 1));
     // The entries inside a frame of kind parent ("" for the list itself), after a row or a frame
     // ("" when first): a frame stands 3 px apart, rows 1 px.
-    private object[] CompactEntries(IEnumerable<Nested<CompactStrip.Mate>> nested, string parent, string before, Func<CompactStrip.Mate, CompactMate> row)
+    private object[] CompactEntries(IEnumerable<Nested<CompactRow>> nested, string parent, string before)
     {
         var entries = new List<object>();
         foreach (var n in nested)
@@ -731,24 +665,22 @@ public partial class MainWindow : Window
             if (n.IsBand)
             {
                 var (margin, pad) = CompactFrame(n.Kind, top: parent.Length == 0, gap);
-                entries.Add(Frame(n, "", "", "Tint", CompactEntries(n.Children!, n.Kind, "", row), margin, pad));
+                entries.Add(Frame(n, "", "", "Tint", CompactEntries(n.Children!, n.Kind, ""), margin, pad));
             }
-            else entries.Add(row(n.Item!) with { Gap = new(0, gap, 0, 0), Pad = parent == "force" ? new(5, 0, 1, 0) : default });
+            else entries.Add(Chip(n.Item!) with { Gap = new(0, gap, 0, 0), Pad = parent == "force" ? new(5, 0, 1, 0) : default });
             before = n.IsBand ? "frame" : "row";
         }
         return entries.ToArray();
     }
-    // A row's tooltip says which band it is in.
-    private static string BandHint(Band band) => string.Concat(
-        band.Party.Length > 0 ? "\n" + (band.YourParty ? T("In your party in game") : T("In one party in game")) : "",
-        band.Force.Length > 0 ? "\n" + (band.YourForce ? T("In your force in game") : T("In one force in game")) : "");
-    // Where a character was last seen (location sharing): the map and how long ago, or "" without a place.
-    private string PlaceLine(Place? place) => place is { Map: > 0 } p && Readiness.Parse(p.At) is { } at ? $"{Places.MapName(p.Map, maps)} · {Age(at)}" : "";
+    // Variant C draws no frame around floating chips: the chips of the players the game put with you carry the
+    // party's or force's colour on their edge.
+    private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleFill"), row.Hint)
+    { Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
     // The card's character's place, ticking with the clock: what your rooms see of it.
     private void RenderPlace()
     {
         var place = api is not null && CurrentCharacter is { Location: { } shared } ? shared : null;
-        var line = PlaceLine(place);
+        var line = Places.Line(place, maps, DateTimeOffset.UtcNow);
         PlaceText.Text = line; PlaceLabel.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var how = place is null ? "" : Places.SourceName(place.Source);
         PlaceLabel.ToolTip = line.Length == 0 ? null : how.Length > 0 ? T("Last place the game reported · {0}", how) : T("Last place the game reported");
@@ -792,7 +724,7 @@ public partial class MainWindow : Window
         var owned = reading is not null && attribution.OwnerSaved;
         if (api is not null && reading is { Base: { } natural, Bonus: { } items } && owned)
             return OdyleClock.Of(natural, items, attribution.LatestAt, DateTimeOffset.UtcNow, clockRules, character?.RegenTick, character?.NaturalMax, character?.AnsweredCap);
-        return api is not null && reading is null && character is not null ? SavedClock(character) : null;
+        return api is not null && reading is null && character is not null ? OdyleClock.Saved(character, DateTimeOffset.UtcNow, clockRules) : null;
     }
     // The taskbar button fills with the natural pool towards its cap: green, yellow two days before it
     // is full, red once it is or within the hour (the card's orange and red); its tooltip is the clock.
@@ -812,15 +744,12 @@ public partial class MainWindow : Window
         var tip = state is null ? "Odyle" : $"Odyle · {ValueLabel.Text} · {line}";
         if (bar.Description != tip) bar.Description = tip;
     }
-    // The Odyle clock of a saved character from its last reading (an estimate), or null.
-    private ClockState? SavedClock(Character c) => c is { Confirmed: true, Parts: { } parts } && Readiness.Parse(c.LastReadingAt) is { } saved
-        ? OdyleClock.Of(parts.Base, parts.Bonus, saved, DateTimeOffset.UtcNow, clockRules, c.RegenTick, c.NaturalMax, c.AnsweredCap) : null;
     private Brush CapBrush(CapLevel level, string otherwise) => Brush(level switch { CapLevel.Soon => "Orange", CapLevel.Full => "Red", _ => otherwise });
     private void RenderClock()
     {
         var character = CurrentCharacter;
         // A live reading needs no age; a saved value says how old it is.
-        AgeLabel.Text = (capture is null || attribution.Latest is null) && character is { Confirmed: true } && Readiness.Parse(character.LastReadingAt) is { } saved ? T("saved {0}", Age(saved)) : "";
+        AgeLabel.Text = (capture is null || attribution.Latest is null) && character is { Confirmed: true } && Readiness.Parse(character.LastReadingAt) is { } saved ? T("saved {0}", Times.Age(saved, DateTimeOffset.UtcNow)) : "";
         AgeLabel.Visibility = AgeLabel.Text.Length > 0 && (api is not null || Offline) ? Visibility.Visible : Visibility.Collapsed;
         // "saved 40s ago" says the state already: the word beside it would repeat it.
         StateCaps.Visibility = AgeLabel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -1464,82 +1393,37 @@ public partial class MainWindow : Window
     internal const double CardWidth = 310;
     private void CompactPanel_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (e.ClickCount == 2) SetCompact(false, persist: true); else Drag(e); }
     private void ToggleCompact() { SetCompact(!compactMode, persist: true); if (!IsVisible) ShowWindow(); }
-    // Your row (the card's character, value, cubes and state dot), then the other members'
-    // characters online in your rooms (CompactStrip.Mates), the players of one party or force in
-    // the game framed together, then a short note when needed.
+    // Compact mode as CompactCard decides it, beside what it repeats of the card as it is drawn: the value, the state's
+    // dot and colour, and the rings.
     private void RenderCompact()
     {
         if (!compactMode) return;
-        var now = DateTimeOffset.UtcNow + serverOffset; var connected = api is not null;
-        CompactName.Text = connected && CurrentCharacter is { } character ? character.CharacterName : heroTitle;
-        CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill;
-        // With a run on screen that costs something else, each count names its cost, as on the card.
-        CompactCubes.Text = !connected || heroValue is not { } value ? "" : runCubes is null ? Tn(value / odylePerCube, "{0} cube", "{0} cubes") : Tn(value / odylePerCube, "{0} cube at {1}", "{0} cubes at {1}", odylePerCube);
-        CompactCubes.Visibility = CompactCubes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        // A value that is not live says so in a word under the cubes, the card's own (saved, stale, offline, not
-        // saved…), so it never looks live. Without a pairing there is no value to name.
-        CompactState.Text = valueLive || !connected && !Offline ? "" : StateCaps.Text; CompactState.Foreground = StateCaps.Foreground;
-        CompactState.Visibility = CompactState.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var shown = CompactCard.Show(Facts(), new(heroTitle, heroValue, StateText.Text, valueLive, CardClock(), shownRun.Next, runCubes),
+            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: capture is not null && attribution.Latest is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect));
+        CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
-        var (mates, more, own) = connected ? CompactStrip.Mates(snapshots, accountId, now, odylePerCube) : ([], 0, Band.None);
-        CompactPanel.ToolTip = T("{0} · {1} · double-click for the full card", heroTitle, StateText.Text) + BandHint(own);
-        CompactMate Row(CompactStrip.Mate m) => new(m.Name, m.Value.ToString("N0", Culture), Tn(m.Cubes, "{0} cube", "{0} cubes"), Brush(m.Live ? "Mint" : "StaleFill"),
-            (m.Live ? T("{0} · live from the game", m.Player) : T("{0} · last value; their reader stopped reporting", m.Player)) + (PlaceLine(m.Location) is { Length: > 0 } place ? " · " + place : "") + BandHint(m.Band))
-        { Edge = Brush(m.Band.Party.Length > 0 ? "PartyChipEdge" : m.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
-        // Variant C: "+15 1:12:04" in your pill, and "RUN 2:10:00" under the chips, ticking with the clock.
-        var clock = connected ? CardClock() : null;
-        static void Line(TextBlock line, string lead, Brush accent, string rest)
+        CompactName.Text = shown.Name; CompactPanel.ToolTip = shown.Hint;
+        CompactCubes.Text = shown.Cubes; CompactCubes.Visibility = shown.Cubes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompactState.Text = shown.State; CompactState.Visibility = shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Variant C: "+15 1:12" in your pill, and "RUN 2:10:00" under the chips, ticking with the clock.
+        static void Count(TextBlock line, CompactCount? count, Brush accent)
         {
             line.Inlines.Clear();
-            if (lead.Length == 0) return;
-            line.Inlines.Add(new System.Windows.Documents.Run(lead) { Foreground = accent, FontWeight = FontWeights.Bold }); line.Inlines.Add(new System.Windows.Documents.Run(" " + rest));
+            if (count is null) return;
+            line.Inlines.Add(new System.Windows.Documents.Run(count.Lead) { Foreground = accent, FontWeight = FontWeights.Bold }); line.Inlines.Add(new System.Windows.Documents.Run(" " + count.Rest));
         }
-        Line(CompactRefill, clock is { Full: false, Next: not null } ? $"+{clock.Tick}" : "", CapBrush(OdyleClock.Level(clock, DateTimeOffset.UtcNow), "Mint"), clock?.Next is { } tick ? Hours(tick - DateTimeOffset.UtcNow) : "");
-        Line(CompactRun, shownRun.Next is { } planned && planned.StartsAt > now ? T("RUN") : "", Brush("Amber"), shownRun.Next is { } soon ? Times.Countdown(soon.StartsAt - now) + (runCubes is { } cubes ? " · " + RunChip.CubesLine(cubes, CurrentCharacter?.Id) : "") : "");
+        Count(CompactRefill, shown.Tick, CapBrush(shown.Level, "Mint")); CompactRefill.Visibility = shown.Tick is null ? Visibility.Collapsed : Visibility.Visible;
+        Count(CompactRun, shown.Run, Brush("Amber")); CompactClock.Visibility = shown.Run is null ? Visibility.Collapsed : Visibility.Visible;
         CompactRun.ToolTip = RunCubesLabel.ToolTip;
-        CompactRefill.Visibility = CompactRefill.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        CompactClock.Visibility = CompactRun.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        // Your force and party come first (GameBands.Arrange): your row goes into their frames, which
-        // take the divider's place, and the rest follow.
-        var rest = GameBands.Nest(mates.Select(m => (m, m.Band)).ToArray());
-        var ownForce = rest is [{ Kind: "force", Yours: true } force, ..] ? force : null;
-        if (ownForce is not null) rest = rest[1..];
-        var inForce = ownForce?.Children ?? [];
-        var ownParty = (ownForce is null ? rest : inForce) is [{ Kind: "party", Yours: true } party, ..] ? party : null;
-        if (ownParty is not null) { if (ownForce is null) rest = rest[1..]; else inForce = inForce[1..]; }
-        void Own(Border box, Nested<CompactStrip.Mate>? band, bool top)
-        {
-            // Variant C draws no frame around floating chips: the chips of the players the game put with you carry the
-            // party's or force's colour on their edge, and the frame's name stays in the tooltip.
-            _ = top; box.ToolTip = band is null ? null : BandLabel(band);
-        }
-        Own(CompactOwnForce, ownForce, top: true); Own(CompactOwnParty, ownParty, top: ownForce is null);
-        ShowRows(CompactOwnPartyMates, ownParty is null ? Array.Empty<object>() : CompactEntries(ownParty.Children!, "party", "row", Row));
-        ShowRows(CompactOwnForceMates, ownForce is null ? Array.Empty<object>() : CompactEntries(inForce, "force", ownParty is null ? "row" : "frame", Row));
-        ShowRows(CompactMates, CompactEntries(rest, "", ownForce is null && ownParty is null ? "" : "frame", Row));
-        CompactNote.Text = CompactTrouble() is { Length: > 0 } trouble ? trouble
-            : more > 0 ? T("+{0} more online", more)
-            // Nobody else online needs no chip: your pill alone says it.
-            : mates.Length == 0 && rooms.Length == 0 ? T("No rooms yet · create or join one on the dashboard.") : "";
-        CompactNote.Visibility = CompactNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        CompactDivider.Visibility = rest.Length > 0 && ownForce is null && ownParty is null ? Visibility.Visible : Visibility.Collapsed;
-    }
-    // What keeps compact mode from being up to date, "" when nothing does. Pairing is only asked for when there
-    // is none: a saved one is tried again by itself, and the note counts down to it as the card's footer does.
-    private string CompactTrouble()
-    {
-        var now = DateTimeOffset.UtcNow;
-        if (api is not { } current)
-        {
-            if (link.RetryAt is not { } at) return T("Open settings to pair with the dashboard.");
-            var retry = link.RetryProblem == "busy" ? T("Server busy · retrying in {0}.", Wait(at - now)) : T("Offline · retrying in {0}.", Wait(at - now));
-            return capture is not null && attribution.Latest is not null ? retry + "\n" + T("Read here, sent when the server is back.") : retry;
-        }
-        if (accountId.Length == 0) return T("Connecting to your account…");
-        if (readerPaused) return T("Paused by the server");
-        if (current.BusyUntil > now) return T("Server busy · retrying in {0}.", Wait(current.BusyUntil - now));
-        return link.NeedsReconnect ? T("Server unavailable · reconnecting.") : "";
+        // The chips of your party and force follow your row; what each is stays in its tooltip.
+        var (party, force) = (shown.OwnParty, shown.OwnForce);
+        CompactOwnForce.ToolTip = force is null ? null : GameBands.Label(force); CompactOwnParty.ToolTip = party is null ? null : GameBands.Label(party);
+        ShowRows(CompactOwnPartyMates, party is null ? Array.Empty<object>() : CompactEntries(party.Children!, "party", "row"));
+        ShowRows(CompactOwnForceMates, force is null ? Array.Empty<object>() : CompactEntries(shown.InForce, "force", party is null ? "row" : "frame"));
+        ShowRows(CompactMates, CompactEntries(shown.Rest, "", force is null && party is null ? "" : "frame"));
+        CompactNote.Text = shown.Note; CompactNote.Visibility = shown.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompactDivider.Visibility = shown.Divider ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ChooseHotkey(string hotkey)
     {

@@ -9,6 +9,12 @@ public static class Times
         var seconds = Math.Max(0, (long)(now - moment).TotalSeconds);
         return seconds < 60 ? Localizer.T("{0}s ago", seconds) : seconds < 3600 ? Localizer.T("{0}m ago", seconds / 60) : seconds < 86400 ? Localizer.T("{0}h ago", seconds / 3600) : Localizer.T("{0}d ago", seconds / 86400);
     }
+    // A shorter countdown for compact mode's pill: hours and minutes, 1:12 (0:04 under an hour).
+    public static string Hours(TimeSpan left)
+    {
+        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+        return $"{(int)left.TotalHours}:{left.Minutes:00}";
+    }
     // A countdown to the second for the card's HUD lines: 1:12:04, or 4:05 under an hour.
     public static string Countdown(TimeSpan left)
     {
