@@ -58,7 +58,8 @@ static partial class ReaderChecks
         state.NameDue = true;
         Check(!state.TakeOver(handed, now) && state.OwnerKey == "", "a hand-over is not taken after the game loaded a character");
         state.Reset();
-        Check(state.TakeOver(handed, now) && state.OwnerKey == "Hero|2304" && state.DetectedKey == "Hero|2304" && state.Latest is { Total: 390 }, "otherwise the handed-over character and its value are taken over");
+        state.ConnectionRead = false;
+        Check(state.TakeOver(handed, now) && state.OwnerKey == "Hero|2304" && state.DetectedKey == "Hero|2304" && state.Latest is { Total: 390 } && state.InPlay, "otherwise the handed-over character and its value are taken over, and it is played on");
         delay.Stop();
     }
     // The Discord status around a character switch (#121): the character before never stays while the game has not named
@@ -375,23 +376,23 @@ static partial class ReaderChecks
         Check(trayRows.Length == 2 && trayRows[0].StartsWith("Altie · ", StringComparison.Ordinal) && trayRows[0].Contains(" Odyle · ") && trayRows[1].StartsWith("TestHero · ", StringComparison.Ordinal), "the tray lists the characters, the fullest first: " + string.Join(" | ", trayRows));
         // The card's "Your characters" (W#17): closed until asked, then the tray's rows; it opens by
         // itself while the game switches characters and closes once the game names the next one.
-        var altToggle = Control<Button>(window, "AltToggle"); var alts = Control<ItemsControl>(window, "AltList");
+        var altToggle = Control<Button>(window, "AltToggle"); var alts = Control<ItemsControl>(window, "AltList"); var altPanel = Control<StackPanel>(window, "AltPanel");
         Call(window, "RenderHero");
-        Check(altToggle.Visibility == Visibility.Visible && alts.Visibility == Visibility.Collapsed && altToggle.Content as string == "Your characters (2) ▾", "with two characters the card offers them, closed: " + altToggle.Content);
+        Check(altToggle.Visibility == Visibility.Visible && altPanel.Visibility == Visibility.Collapsed && altToggle.Content as string == "Your characters (2) ▾", "with two characters the card offers them, closed: " + altToggle.Content);
         altToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        var altRows = (alts.ItemsSource?.Cast<object>() ?? []).Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)! + " · " + (string)r.GetType().GetProperty("Detail")!.GetValue(r)!).ToArray();
-        Check(alts.Visibility == Visibility.Visible && altRows.Length == 2 && altRows[0] == trayRows[0] && altRows[1] == trayRows[1], "opened, it lists them as the tray does: " + string.Join(" | ", altRows));
-        var altSource = alts.ItemsSource; Call(window, "RenderHero");
-        Check(ReferenceEquals(altSource, alts.ItemsSource), "rendering the card again keeps the characters' rows");
+        var altRows = Alts(window).Select(r => r.Line).ToArray();
+        Check(altPanel.Visibility == Visibility.Visible && altRows.Length == 2 && altRows[0] == trayRows[0] && altRows[1] == trayRows[1], "opened, it lists them as the tray does: " + string.Join(" | ", altRows));
+        var altItems = alts.Items.Cast<object>().ToArray(); Call(window, "RenderHero");
+        Check(altItems.Length == 2 && alts.Items.Cast<object>().SequenceEqual(altItems, ReferenceEqualityComparer.Instance), "rendering the card again keeps the characters' rows");
         // Hidden in the tray the card does not tick (#84); showing it renders it at once.
         Control<TextBlock>(window, "CaptureStatsLabel").Text = "hidden"; Call(window, "Tick");
         Check(Control<TextBlock>(window, "CaptureStatsLabel").Text == "hidden", "a hidden window's card does not tick");
         altToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         var namedKey = window.Attribution.GameKey!;
         window.Attribution.GameKey = "?"; Call(window, "RenderHero");
-        Check(alts.Visibility == Visibility.Visible && altToggle.Content as string == "Your characters (2) ▴", "while the game switches characters the list opens by itself");
+        Check(altPanel.Visibility == Visibility.Visible && altToggle.Content as string == "Your characters (2) ▴", "while the game switches characters the list opens by itself");
         window.Attribution.GameKey = "Altie|2304"; Call(window, "RenderHero");
-        Check(alts.Visibility == Visibility.Collapsed, "and closes once the game names the next character");
+        Check(altPanel.Visibility == Visibility.Collapsed, "and closes once the game names the next character");
         window.Attribution.GameKey = namedKey;
         // The tray icon carries the reader's state: a dot while it reads, none when stopped, each drawn once.
         var readerStates = typeof(MainWindow).GetNestedType("ReaderState", BindingFlags.NonPublic)!;

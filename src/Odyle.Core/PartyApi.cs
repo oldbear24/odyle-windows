@@ -88,7 +88,7 @@ public sealed record RoomSnapshot(Room Room, RoomMember[] Members, string Server
 // ShareTeammates: the account lets the app send its party and force members' names (an account switch on
 // the dashboard, on by default, #81); backends from before the switch leave it out, which means yes.
 public sealed record PublisherSession(string SessionId, long Sequence, bool? ReaderPaused = null, bool? ShareLocation = null, bool? PvpStats = null, bool? ShareTeammates = null, string? ServerVersion = null);
-public sealed record HeartbeatResponse(bool? ReaderPaused = null, bool? ShareLocation = null, bool? PvpStats = null, bool? ShareTeammates = null, string? ServerVersion = null);
+public sealed record HeartbeatResponse(bool? ReaderPaused = null, bool? ShareLocation = null, bool? PvpStats = null, bool? ShareTeammates = null, string? ServerVersion = null, string? ServerNow = null);
 // Shared is false when the account turned the names off: the server queued none. Older backends leave it
 // out, which means the names were taken.
 public sealed record TeammatesResponse(bool? Shared = null, int Queued = 0)

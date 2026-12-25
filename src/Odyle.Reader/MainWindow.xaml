@@ -239,16 +239,35 @@
      <Button x:Name="AltToggle" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="AltToggle_Click" Visibility="Collapsed" VerticalAlignment="Center" Margin="6,6,-4,0" Padding="4,1" FontSize="10.5" Foreground="{StaticResource Muted}"/>
      <TextBlock x:Name="PlaceLabel" FontSize="10.5" Foreground="{StaticResource Muted}" Margin="2,8,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"><Run Text="&#xE707; " FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"/><Run x:Name="PlaceText"/></TextBlock>
     </DockPanel>
-    <ItemsControl x:Name="AltList" Visibility="Collapsed" Focusable="False" Margin="2,1,0,0">
-     <ItemsControl.ItemTemplate>
-      <DataTemplate>
-       <DockPanel Margin="0,1,0,1" ToolTip="{Binding Hint}" Background="Transparent">
-        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="10" Foreground="{Binding Mark}" Margin="8,0,0,0"/>
-        <TextBlock Text="{Binding Name}" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
-       </DockPanel>
-      </DataTemplate>
-     </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <!-- Their order, then each with when its natural pool is full (coloured near its cap, as above; the most urgent one is
+         to be played first) and, under it, its natural Odyle and in blue what items added, its cubes and the reading's age -->
+    <StackPanel x:Name="AltPanel" Visibility="Collapsed" Margin="2,2,0,0">
+     <WrapPanel Margin="-4,0,0,3">
+      <RadioButton x:Name="AltByOdyle" GroupName="AltOrder" Style="{StaticResource ChoiceWord}" Content="Highest Odyle" Checked="AltOrder_Checked" ToolTip="Sort by the highest Odyle, on the card and in the tray"/>
+      <RadioButton x:Name="AltByCap" GroupName="AltOrder" Style="{StaticResource ChoiceWord}" Content="Natural cap soonest" Checked="AltOrder_Checked" Margin="4,0,0,0" ToolTip="Sort by whose natural pool is full first, on the card and in the tray; what comes in after that is lost"/>
+     </WrapPanel>
+     <!-- Focusable only while it scrolls, so that the arrow keys reach the characters below -->
+     <ScrollViewer x:Name="AltScroll" MaxHeight="264" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer.Style><Style TargetType="ScrollViewer"><Setter Property="Focusable" Value="False"/><Style.Triggers><Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible"><Setter Property="Focusable" Value="True"/><Setter Property="Padding" Value="0,0,6,0"/></Trigger></Style.Triggers></Style></ScrollViewer.Style>
+      <ItemsControl x:Name="AltList" Focusable="False">
+       <ItemsControl.ItemTemplate><DataTemplate>
+        <!-- A Label, so screen readers read the row, as a player of the run above -->
+        <Label Focusable="False" Padding="0,2" HorizontalContentAlignment="Stretch" Foreground="{StaticResource Text}" Background="Transparent" ToolTip="{Binding Row.Hint}" AutomationProperties.Name="{Binding Row.Line}">
+         <StackPanel>
+          <DockPanel>
+           <TextBlock DockPanel.Dock="Right" Text="{Binding Row.Time}" FontSize="10.5" Foreground="{Binding Mark}" Typography.NumeralAlignment="Tabular" Margin="8,0,0,0" VerticalAlignment="Center"/>
+           <TextBlock Text="{Binding Row.Name}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+          <DockPanel>
+           <TextBlock DockPanel.Dock="Right" Text="{Binding Row.Tag}" FontSize="10" Foreground="{Binding Mark}" Margin="8,0,0,0"/>
+           <TextBlock FontSize="10" Foreground="{StaticResource Faint}" TextTrimming="CharacterEllipsis"><Run Text="{Binding Row.Odyle, Mode=OneWay}"/><Run Text="{Binding Row.Items, Mode=OneWay}" Foreground="{StaticResource Bonus}"/><Run Text="{Binding Row.Rest, Mode=OneWay}"/></TextBlock>
+          </DockPanel>
+         </StackPanel>
+        </Label>
+       </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </ScrollViewer>
+    </StackPanel>
 
     <!-- Packet reader: the reader tile starts and stops it and tells what it does on pointing at it; this line only shows
          a problem (Npcap missing or restricted, a capture that failed), with the Npcap link. ReportButton stays for the

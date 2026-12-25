@@ -328,11 +328,20 @@ public partial class MainWindow : Window
     };
     private Brush Brush(string key) => (Brush)FindResource(key);
     private Character? CurrentCharacter => Array.Find(characters, c => c.Id == currentCharacterId);
+    // The reading the card shows: the one decoded last while the reader runs. The saved one shows instead, as without the
+    // reader, once the character is no longer played here and was read on another PC since.
+    private PacketCandidate? Reading => capture is null || ReadElsewhere ? null : attribution.Latest;
+    private bool ReadElsewhere => !attribution.InPlay && attribution.Latest is { } latest && Played(latest) is { } played && played.Superseded(CurrentCharacter!, serverOffset);
+    // What is sent again (a new session, traffic, a name) is not that older reading. A reading just decoded is always sent,
+    // and so is any while the server's time is not known: then the two cannot be compared.
+    private bool SendsAgain => attribution.Latest is not null && !(ReadElsewhere && serverOffset != default);
+    private LiveReading? Played(PacketCandidate reading) => attribution.OwnerSaved && CurrentCharacter is { } character ? new(character.Id, reading.Total, reading.Base, reading.Bonus, attribution.LatestAt) : null;
     // What the window knows now, for the classes that decide what the card shows (RunCard, ChecklistCard, Roster, PartyCard,
     // CompactCard); made anew for each render.
     private CardFacts Facts() => new(DateTimeOffset.UtcNow, serverOffset)
     {
         Connected = api is not null, Offline = Offline, AccountId = accountId, Characters = characters, Character = CurrentCharacter,
+        Live = Reading is { } reading ? Played(reading) : null, Pools = pools,
         Rooms = rooms, Snapshots = snapshots, PerCube = odylePerCube, Rules = clockRules, Maps = maps,
     };
     private void ShowConnected(bool connected)
@@ -432,8 +441,8 @@ public partial class MainWindow : Window
         HeroTitle.Inlines.Add(new System.Windows.Documents.Run(title[at..]) { FontWeight = FontWeights.Normal, FontSize = 11, Foreground = Brush("Muted") });
     }
     // The tray menu as it opens: the reader's state, Start or Stop reader, whether the tasks show,
-    // and the account's characters, the fullest first (equal ones: the longest unread first), each
-    // with its value, cubes at the card's cost and when it was read; a row opens the card.
+    // and the account's characters in the order chosen on the card, each as its row there says it (Roster); a row
+    // opens the card.
     private void TrayMenuOpening()
     {
         var state = PacketStateLabel.Text is { Length: > 0 } text ? text : T("Not connected");
@@ -441,22 +450,33 @@ public partial class MainWindow : Window
         tray.Reader.Text = capture is not null ? T("Stop reader") : T("Start reader");
         tray.Reader.Enabled = capture is not null || api is not null || Offline;
         tray.Tasks.Checked = TasksShown; tray.Tasks.Enabled = !compactMode;
-        var card = Facts(); tray.ListCharacters(Roster.Listed(characters).Select(c => $"{c.CharacterName} · {Roster.Detail(c, card)}").ToArray());
+        tray.ListCharacters(Roster.Rows(Facts(), preferences.CharactersByCap).Select(r => r.Line).ToArray());
     }
     // The card's "Your characters" (W#17): with two or more characters, a toggle under the reading that lists them
-    // (Roster). altsOpened: opened by hand, so it stays open once the game named the next character.
-    private sealed record AltRow(string Name, string Detail, Brush Mark, string? Hint);
+    // (Roster), in the order chosen above them. altsOpened: opened by hand, so it stays open once the game named the next
+    // character. The order only sorts the list: the character on the card is the one the game names (CurrentCharacter).
     private bool altsOpened;
+    private System.Collections.Generic.IReadOnlyDictionary<string, FullPool>? pools;
+    private readonly System.Collections.ObjectModel.ObservableCollection<AltRow> alts = [];
     private void RenderAlts()
     {
-        var roster = Roster.Show(Facts(), altsOpened, switching: capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner);
+        pools = Roster.Follow(pools, Facts());
+        var roster = Roster.Show(Facts(), preferences.CharactersByCap, altsOpened, switching: capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner);
         AltToggle.Visibility = roster.Any ? Visibility.Visible : Visibility.Collapsed;
-        AltToggle.Content = roster.Toggle; System.Windows.Automation.AutomationProperties.SetName(AltToggle, roster.Title);
-        // A natural pool near its cap colours the row as on the card.
-        ShowRows(AltList, roster.Open ? roster.Rows.Select(r => new AltRow(r.Name, r.Detail, CapBrush(r.Level, "Faint"), r.Hint)).ToArray() : null);
-        AltList.Visibility = roster.Open ? Visibility.Visible : Visibility.Collapsed;
+        AltToggle.Content = roster.Toggle; System.Windows.Automation.AutomationProperties.SetName(AltToggle, roster.Title); System.Windows.Automation.AutomationProperties.SetName(AltScroll, roster.Title);
+        AltByCap.IsChecked = preferences.CharactersByCap; AltByOdyle.IsChecked = !preferences.CharactersByCap;
+        // A natural pool near its cap colours when it is full, as on the card.
+        AltList.ItemsSource ??= alts; AltRow.Update(alts, roster.Rows, r => CapBrush(r.Level, "Muted"));
+        AltPanel.Visibility = roster.Open ? Visibility.Visible : Visibility.Collapsed;
     }
-    private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltList.Visibility != Visibility.Visible; RenderAlts(); }
+    private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltPanel.Visibility != Visibility.Visible; RenderAlts(); }
+    // Chosen by a click, a key or a screen reader; the window showing the kept choice changes nothing.
+    private void AltOrder_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender == AltByCap == preferences.CharactersByCap) return;
+        PreferencesStore.Save(preferences = preferences with { CharactersByCap = sender == AltByCap });
+        RenderAlts(); AltScroll.ScrollToTop();
+    }
     // Every second, what changes with the time alone (#84): the pill's Sending or Stale while the reader runs, the
     // ages, the Odyle clock and the taskbar, the characters list while open, compact mode's rows and the countdowns.
     // Everything else renders when what it shows changes. Hidden in the tray, only what leaves the window goes on
@@ -465,7 +485,8 @@ public partial class MainWindow : Window
     {
         if (IsVisible)
         {
-            if (capture is not null) { RenderPill(); if (AltList.Visibility == Visibility.Visible) RenderAlts(); }
+            if (capture is not null) RenderPill();
+            if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
             RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
         }
         RenderRunChip(); RenderDiscord();
@@ -489,7 +510,7 @@ public partial class MainWindow : Window
         var connected = api is not null; var offline = Offline;
         var character = CurrentCharacter;
         var cost = odylePerCube;
-        var reading = capture is not null ? attribution.Latest : null;
+        var reading = Reading;
         // A reading whose owner is not yet the shown character is displayed, but never under its name.
         var owned = reading is not null && attribution.OwnerSaved;
         int? value = reading?.Total ?? (character is { Confirmed: true } ? character.Value : null);
@@ -515,7 +536,7 @@ public partial class MainWindow : Window
         // The blue ring: what items added, of the most they can hold (the server's rules), for the value the card shows.
         BonusTrack.Value = value is null ? 0 : OdyleClock.BonusPart(items, clockRules) * 100;
         var split = (connected || offline) && natural is { } n && items is { } i ? T("natural {0:N0} · items {1:N0}", n, i) : "";
-        if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && (reading is null || owned)) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
+        if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && owned) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
         SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0);
         if (checklist.Loaded && CurrentCharacter?.Id != renderedTasksCharacter) RenderTasks();
         // A character your rooms cannot see: you might think the party sees you when it does not.
@@ -548,7 +569,7 @@ public partial class MainWindow : Window
     // The pill beside the value: what happens to the reading on the card. Sending turns Stale with the time.
     private void RenderPill()
     {
-        var character = CurrentCharacter; var reading = capture is not null ? attribution.Latest : null;
+        var character = CurrentCharacter; var reading = Reading;
         var owned = reading is not null && attribution.OwnerSaved;
         if (api is null) SetPill("Faint", "Muted", T("Offline"));
         else if (readerPaused) SetPill("Amber", "Amber", T("Paused"));
@@ -801,7 +822,7 @@ public partial class MainWindow : Window
     // one (an estimate then), with the operators' rules. Ticked every second with the age.
     private void RenderOdyleClock()
     {
-        var character = CurrentCharacter; var reading = capture is not null ? attribution.Latest : null;
+        var character = CurrentCharacter; var reading = Reading;
         var state = CardClock();
         var line = OdyleClock.Line(state, DateTimeOffset.UtcNow, reading is not null);
         // Orange two days before the natural pool is full, red once it is or within the hour.
@@ -832,7 +853,7 @@ public partial class MainWindow : Window
     // from its last saved one; null without either.
     private ClockState? CardClock()
     {
-        var character = CurrentCharacter; var reading = capture is not null ? attribution.Latest : null;
+        var character = CurrentCharacter; var reading = Reading;
         var owned = reading is not null && attribution.OwnerSaved;
         if (api is not null && reading is { Base: { } natural, Bonus: { } items } && owned)
             return OdyleClock.Of(natural, items, attribution.LatestAt, DateTimeOffset.UtcNow, clockRules, character?.RegenTick, character?.NaturalMax, character?.AnsweredCap);
@@ -861,7 +882,7 @@ public partial class MainWindow : Window
     {
         var character = CurrentCharacter;
         // A live reading needs no age; a saved value says how old it is.
-        AgeLabel.Text = (capture is null || attribution.Latest is null) && character is { Confirmed: true } && Readiness.Parse(character.LastReadingAt) is { } saved ? T("saved {0}", Times.Age(saved, DateTimeOffset.UtcNow)) : "";
+        AgeLabel.Text = Reading is null && character is { Confirmed: true } && Readiness.Parse(character.LastReadingAt) is { } saved ? T("saved {0}", Times.Age(saved, DateTimeOffset.UtcNow)) : "";
         AgeLabel.Visibility = AgeLabel.Text.Length > 0 && (api is not null || Offline) ? Visibility.Visible : Visibility.Collapsed;
         // "saved 40s ago" says the state already: the word beside it would repeat it.
         StateCaps.Visibility = AgeLabel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -1374,7 +1395,7 @@ public partial class MainWindow : Window
     private DiscordActivity? PresenceNow()
     {
         if (!preferences.DiscordStatus || api is null || capture is null || !gamePresent || !attribution.Playing || CurrentCharacter is not { } character) return null;
-        var reading = attribution.Latest;
+        var reading = Reading;
         if (reading is not null ? !attribution.OwnerSettled : !character.Confirmed) return null;
         return DiscordPresence.Dress(DiscordPresence.Activity(character.CharacterName, reading?.Total ?? character.Value, odylePerCube, CardClock(), shownRun.Next, DateTimeOffset.UtcNow + serverOffset, gameSince), api.Endpoint, character, UsesPaths());
     }
@@ -1477,6 +1498,7 @@ public partial class MainWindow : Window
         Card.Visibility = on ? Visibility.Collapsed : Visibility.Visible; CompactPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         CardColumn.Width = new GridLength(on ? CompactStrip.Width : CardWidth);
         TasksPanel.Visibility = !on && preferences.ShowTasks ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) RenderAlts();
         RenderBackdrop(); RenderCompact(); Log.Info(on ? "Switched to compact mode." : "Switched back to the full card.");
     }
     private void Compact_Click(object sender, RoutedEventArgs e) => SetCompact(true, persist: true);
@@ -1511,7 +1533,7 @@ public partial class MainWindow : Window
     {
         if (!compactMode) return;
         var shown = CompactCard.Show(Facts(), new(heroTitle, heroValue, StateText.Text, valueLive, CardClock(), shownRun.Next, nextRunCubes),
-            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: capture is not null && attribution.Latest is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect));
+            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: Reading is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect));
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
@@ -2140,7 +2162,7 @@ public partial class MainWindow : Window
             // A snapshot still waiting for its owner belongs to the character just named, and so do its key counts.
             attribution.Claim(key);
             if (attribution.DetectedKey == key && currentCharacterId.Length > 0) { keys.Named(currentCharacterId); RenderKeys(); ScheduleKeys(); }
-            if (attribution.Latest is not null) await PublishCoreAsync();
+            if (SendsAgain) await PublishCoreAsync();
             RenderHero();
         }
         catch (Exception error)
@@ -2494,7 +2516,7 @@ public partial class MainWindow : Window
     // The character the reader keeps live right now: named by the game, saved, its reading sent.
     private Handover? LiveHandover()
     {
-        if (api is null || capture is null || attribution.Latest is not { } reading || activeCharacterId.Length == 0 || !attribution.OwnerSettled
+        if (api is null || Reading is not { } reading || activeCharacterId.Length == 0 || !attribution.OwnerSettled
             || CurrentCharacter is not { } character || character.Id != activeCharacterId) return null;
         // Its party and force go along when the rosters that said them listed the character the game names now, or the game
         // has named none yet (a start that took them over from a restart before it).
@@ -2581,7 +2603,13 @@ public partial class MainWindow : Window
         activeCharacterId = ""; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue;
         Log.Info("Started a new publisher session."); NoteServerVersion(); Status(""); NoteReaderPause(session.ReaderPaused); NoteShareLocation(session.ShareLocation); NotePvpStats(session.PvpStats); NoteShareTeammates(session.ShareTeammates);
         if (readerPaused) await FollowReaderPauseAsync();
-        if (capture is not null && attribution.Latest is not null) await PublishCoreAsync();
+        // The character may have been played on another PC while this one had no connection.
+        if (attribution.Latest is not null && !attribution.InPlay)
+        {
+            try { var mine = await current.GetCharactersAsync(); if (api != current) return; characters = mine; }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { Log.Warn("The characters could not be read again: " + error.Message); }
+        }
+        if (capture is not null && SendsAgain) await PublishCoreAsync();
         // The key counts and the membership's end go again under the new session.
         ScheduleKeys();
         _ = SendMembershipAsync();
@@ -2602,10 +2630,11 @@ public partial class MainWindow : Window
             {
                 var bytes = running.GameBytes; var alive = bytes > lastGameBytes; lastGameBytes = bytes;
                 // Re-sends only after the reading went stale; otherwise the heartbeat below keeps it live.
-                if (alive) await PublishCoreAsync();
-                else if (activeCharacterId.Length > 0) { await InvalidateActiveAsync(); SetReaderState(ReaderState.Stale, T("No readable game packets for 20 seconds · the last value is kept but marked stale.")); RenderHero(); }
+                if (alive) { if (SendsAgain) await PublishCoreAsync(); }
+                else if (activeCharacterId.Length > 0) { await InvalidateActiveAsync(); SetReaderState(ReaderState.Stale, T("No readable game packets for 20 seconds · the last value read here is stale.")); RenderHero(); }
             }
             var answer = await api.HeartbeatAsync(link.SessionId, activeCharacterId.Length > 0 ? activeCharacterId : null, ReaderStatus(), gameVersion); link.LastTick = DateTimeOffset.UtcNow;
+            if (Readiness.Parse(answer.ServerNow) is { } server) serverOffset = server - link.LastTick;
             // A server updated while the app runs says so within one heartbeat.
             NoteServerVersion();
             // The pause switch reaches every paired app within one heartbeat, both ways.
