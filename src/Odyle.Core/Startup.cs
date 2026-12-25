@@ -87,15 +87,23 @@ public static class Placement
 // meanwhile, and only the player's place is remembered.
 public sealed class RestingPlace
 {
-    private (double Left, double Top)? given;
+    // Given: the player's place while pushed from it. Placed: where Fit put the window last.
+    private (double Left, double Top)? given, placed;
     public bool Pushed => given is not null;
     // Where a window at left and top belongs with that size.
     public (double Left, double Top) Fit(double left, double top, double width, double height, ScreenArea area)
     {
         var wanted = given ?? (left, top); var fit = Placement.Clamp(wanted.Left, wanted.Top, width, height, area);
-        given = fit == wanted ? null : wanted;
+        given = fit == wanted ? null : wanted; placed = fit;
         return fit;
     }
-    public void Moved() => given = null;
+    // The window is at left and top now: whether the player moved it there. Where it was put itself (to the pixel, which is
+    // less than a unit of it) is no move, as when it comes back from being minimized.
+    public bool Moved(double left, double top)
+    {
+        if (placed is { } at && Math.Abs(at.Left - left) < 1 && Math.Abs(at.Top - top) < 1) return false;
+        given = placed = null;
+        return true;
+    }
     public (double Left, double Top) Kept(double left, double top) => given ?? (left, top);
 }

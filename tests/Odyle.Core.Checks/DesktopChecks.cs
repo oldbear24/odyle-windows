@@ -31,7 +31,9 @@ static class DesktopChecks
         var rest = new RestingPlace(); var low = (100.0, 700.0);
         Check(rest.Fit(100, 700, 310, 300, screens[0]) == low && !rest.Pushed, rest.Fit(100, 700, 310, 500, screens[0]) == (100, 540), rest.Pushed && rest.Kept(100, 540) == low, "growing pushes it up, and its place is remembered");
         Check(rest.Fit(100, 540, 310, 600, screens[0]) == (100, 440), rest.Fit(100, 440, 310, 400, screens[0]) == (100, 640), rest.Fit(100, 640, 310, 300, screens[0]) == low && !rest.Pushed && rest.Kept(100, 700) == low, "it follows its size up and back down to where it was");
-        rest.Fit(100, 700, 310, 500, screens[0]); rest.Moved();
+        rest.Fit(100, 700, 310, 500, screens[0]);
+        Check(!rest.Moved(100, 540), !rest.Moved(100.4, 539.6) && rest.Pushed && rest.Kept(100, 540) == low, "coming back to where it was put is no move");
+        Check(rest.Moved(100, 200) && !rest.Pushed, "the player's is");
         Check(rest.Kept(100, 200) == (100, 200), rest.Fit(100, 200, 310, 300, screens[0]) == (100, 200), "moved meanwhile, it stays where the player put it");
         // Compact mode: the other members' characters online in your rooms, each once, live first; and its shortcuts.
         var moment = DateTimeOffset.Parse("2026-10-16T12:00:00Z"); string Ago(int seconds) => moment.AddSeconds(-seconds).ToString("yyyy-MM-dd HH:mm:ss.fffZ");

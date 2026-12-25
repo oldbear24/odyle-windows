@@ -7,8 +7,8 @@
   ],
   "clients": {
     "dashboard": "tests/unit/runvectors.test.mjs (src/catalog.js, clock.js, runready.js, runs.js, planner.js): every case. Two things the test works out itself: who is promoted, from the party after the change and those who waited before it, and the cost of a room (the listed one, else the room's, else the Odyle per cube), since the page keeps that rule inside src/app/room.js.",
-    "server": "backend/odyle/runvectors_test.go (readiness.go, clock.go, capalerts.go): costs, clock, runs and promotions. Of a clock case it checks what cap alerts and run readiness use: it has no colour, no next tick and only the first fill. Of a promotion it checks who has a place and who waits before and after, not promoted. It makes no forecasts: planner.go only lists the runs.",
-    "windows": "tests/Odyle.Core.Checks/SharedCaseChecks.cs (RunReadiness.cs, OdyleClock.cs, RunChip.cs, Reminders.cs): costs, clock, runs and promotions. It takes waiting from the server instead of working it out, counts one player's cubes but not yet who can claim one, so it reads neither a player's claims nor the party's claim (it checks of as the number going), and has no planner, so it runs no forecasts and none of the cases of a membership that will end: it only knows the cap the server answered.",
+    "server": "backend/odyle/runvectors_test.go (readiness.go, clock.go, capalerts.go, playeralerts.go): costs, clock, runs, promotions and forecasts. Of a clock case it checks what cap alerts and run readiness use: it has no colour, no next tick and only the first fill. Of a promotion it checks who has a place and who waits before and after, not promoted. It makes the planner's forecasts for the alert of a run a character may be short for (playeralerts.go): the runs that count, the balance before each and what is missing; what can be spent and what is lost the test works out from them.",
+    "windows": "tests/Odyle.Core.Checks/SharedCaseChecks.cs (RunReadiness.cs, OdyleClock.cs, RunChip.cs, Reminders.cs): costs, clock, runs and promotions. It takes waiting from the server instead of working it out, and has no planner, so it runs no forecasts and none of the cases of a membership that will end: it only knows the cap the server answered.",
     "skip": "A single case a client answers differently on purpose names it in skip, with the reason."
   },
   "costs": [
@@ -41,9 +41,6 @@
     },
     {
       "name": "a listed dungeon marked unconfirmed keeps the mark without a cost of its own",
-      "skip": {
-        "windows": "RunReadiness.Of drops the mark for an entry without its own cost; oldbear24/odyle-windows#126 changes that."
-      },
       "odylePerCube": 40,
       "room": { "cost": 40 },
       "catalog": [{ "name": "Fire Temple", "cost": 0, "partySize": 5, "category": "", "unconfirmed": true }],
@@ -1482,9 +1479,6 @@
     },
     {
       "name": "a missing reading: a pick nobody has read yet is still the one brought",
-      "skip": {
-        "windows": "It names no character for such a pick (\"A picked character without a reading is not counted\", its docs/api.md); it holds no cube either way."
-      },
       "now": "2026-12-10T12:00:00.000Z",
       "account": "ben",
       "odylePerCube": 40,

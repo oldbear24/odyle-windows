@@ -108,13 +108,14 @@ static partial class ReaderChecks
         Check(Equals(counted, Field("runCountedAt").GetValue(window)) && ReferenceEquals(players, Control<ItemsControl>(window, "RunPlayers").ItemsSource), "a second passing counts nobody again");
         Field("runCountedAt").SetValue(window, DateTimeOffset.UtcNow.AddSeconds(-31)); Call(window, "Tick");
         Check(!Equals(counted, Field("runCountedAt").GetValue(window)), "twice a minute it does, since a live player goes stale by the time alone");
-        // The start itself: from that second on nobody is ready or short, without waiting for a refresh.
-        var due = RunRoom(DateTimeOffset.UtcNow.AddSeconds(1.5), ["l", "k", "u"], []); Call(window, "ForgetRun"); Fetched(window, due); Click(window, "RunToggle");
-        Check(Text("RunCountsLabel").Text == "3/5 going · 2 ready" && ((RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource)[1].Row.Lacks == "short 8", "a second before the start: " + Text("RunCountsLabel").Text);
-        await Task.Delay(1700); Call(window, "Tick"); var begun = (RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource;
-        Check(Text("RunCountsLabel").Text == "3/5 going" && Text("RunCountsLabel").ToolTip is null && begun.All(p => p.Row is { Lacks: "", Ready: false }) && begun[1].Row.Odyle == "72" && !Seen(window, "RunEveryoneLabel"), "from the start on: " + Text("RunCountsLabel").Text);
+        // The start itself: from that second on nobody is ready or short, without waiting for a refresh. The server's clock
+        // goes past it here, since a start a moment ahead would depend on how fast the checks run.
+        var due = RunRoom(start, ["l", "k", "u"], []); Call(window, "ForgetRun"); Fetched(window, due); Click(window, "RunToggle");
+        Check(Text("RunCountsLabel").Text == "3/5 going · 2 ready" && ((RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource)[1].Row.Lacks == "short 8", "before the start: " + Text("RunCountsLabel").Text);
+        var offset = Field("serverOffset"); var kept = offset.GetValue(window); offset.SetValue(window, TimeSpan.FromMinutes(51)); Call(window, "Tick"); var begun = (RunPlayer[])Control<ItemsControl>(window, "RunPlayers").ItemsSource;
+        Check(Text("RunCountsLabel").Text == "3/5 going" && Text("RunCountsLabel").ToolTip is null && begun.All(p => p.Row is { Lacks: "", Ready: false }) && begun[1].Row.Odyle == "≈72" && !Seen(window, "RunEveryoneLabel"), "from the start on: " + Text("RunCountsLabel").Text);
         Check(((string)Control<ComboBox>(window, "RunBringInput").ToolTip).Contains("their Odyle now", StringComparison.Ordinal), "and in the list: " + Control<ComboBox>(window, "RunBringInput").ToolTip);
-        Call(window, "ForgetRun"); Fetched(window, room); Click(window, "RunToggle");
+        offset.SetValue(window, kept); Call(window, "ForgetRun"); Fetched(window, room); Click(window, "RunToggle");
         // Gone while open: cancelled, and nothing is left open for the next one.
         Fetched(window, room with { Runs = [] });
         Check(!Seen(window, "RunHead") && !Seen(window, "RunDetails") && Seen(window, "RunChipNotice") && Field("openRun").GetValue(window) is null, "a run cancelled while open closes with its notice");
@@ -152,6 +153,53 @@ static partial class ReaderChecks
         game.ConnectionNamed = true; game.GameName = "TestHero"; game.GameKey = game.DetectedKey = game.OwnerKey = "TestHero|2304";
         try { return ((DiscordActivity?)Call(window, "PresenceNow"))?.State; }
         finally { Field("capture").SetValue(window, null); Field("gamePresent").SetValue(window, false); game.Reset(); Call(window, "SetDiscordStatus", false, false); }
+    }
+
+    // Where something of the card is on the screen, near its left end; and a mouse press at a place of the screen: on what is
+    // there now, unless the card takes it away. Answers what was pressed, "" for nothing. The time is the message's.
+    static Point Aim(MainWindow window, string name)
+    {
+        var target = Control<FrameworkElement>(window, name); var at = target.TranslatePoint(new Point(30, target.ActualHeight / 2), Control<Border>(window, "RootBorder"));
+        return new(window.Left + at.X, window.Top + at.Y);
+    }
+    static ButtonBase? Under(MainWindow window, Point at)
+    {
+        var hit = Control<Border>(window, "RootBorder").InputHitTest(new Point(at.X - window.Left, at.Y - window.Top)) as DependencyObject;
+        while (hit is not null and not ButtonBase) hit = hit is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(hit) : LogicalTreeHelper.GetParent(hit);
+        return hit as ButtonBase;
+    }
+    static bool Ignored(UIElement on, int time)
+    {
+        var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, time, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent }; on.RaiseEvent(press);
+        return press.Handled;
+    }
+    static string PressAt(MainWindow window, Point at, int time)
+    {
+        if (Under(window, at) is not { IsEnabled: true } button || Ignored(button, time)) return "";
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); return button.Name;
+    }
+    // At the bottom edge the opened run pushes the card up by its own height, and Can't come lands where the row was: the
+    // second press of a double-click there answers nothing.
+    static async Task RunPressScenario(MainWindow window)
+    {
+        var start = DateTimeOffset.UtcNow.AddMinutes(50); var room = RunRoom(start, ["l", "u"], []); var server = new RunServer { Room = () => room }; ShowRun(window, server);
+        new WindowInteropHelper(window).EnsureHandle(); using var hosted = new HostedCard(window); var card = Control<Border>(window, "RootBorder"); var screen = new ScreenArea(0, 0, 1600, 1000);
+        void Settled() { card.UpdateLayout(); Call(window, "Place", MainWindow.CardWidth, card.DesiredSize.Height, screen); }
+        var twice = (int)GetDoubleClickTime(); window.Left = 100; window.Top = 1000 - card.DesiredSize.Height; Settled(); var low = window.Top;
+        var at = Aim(window, "RunToggle"); var time = Environment.TickCount;
+        Check(PressAt(window, at, time) == "RunToggle" && Seen(window, "RunDetails"), "a press where nothing moved opens the run"); Settled(); var moved = Environment.TickCount;
+        Check(window.Top < low && Under(window, at)?.Name == "RunCantButton", $"the card moved from {low} to {window.Top}, and under the pointer is now {Under(window, at)?.Name}");
+        Check(PressAt(window, at, moved) == "" && PressAt(window, at, time) == "" && PressAt(window, at, moved + twice / 2) == "" && server.Sent.Count == 0 && Seen(window, "RunDetails"), "the second press does nothing, however late it is handled: " + string.Join(" ", server.Sent));
+        // The rest of the card too, and the open list; the keyboard goes on.
+        var bring = Control<ComboBox>(window, "RunBringInput"); Check(Ignored(bring, moved) && Ignored(Control<Button>(window, "ReaderChip"), moved) && Ignored(Control<Button>(window, "NpcapLink"), moved), "nor on the list or any other button");
+        bring.IsDropDownOpen = true; HostedCard.Settle(); Check(Ignored((ComboBoxItem)bring.ItemContainerGenerator.ContainerFromIndex(1), moved), "nor on a character of the open list"); bring.IsDropDownOpen = false;
+        var space = new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, moved, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent }; Control<Button>(window, "RunToggle").Focus(); Control<Button>(window, "RunToggle").RaiseEvent(space); Settled();
+        Check(!Seen(window, "RunDetails") && window.Top == low, "the keyboard closes the run at once, and the card is back");
+        // Closing moved it too. After the time of a double-click the mouse works again.
+        moved = Environment.TickCount; Check(PressAt(window, at, moved) == "" && !Seen(window, "RunDetails"), "a press right after closing does not open it again");
+        Check(PressAt(window, at, moved + twice + 50) == "RunToggle" && Seen(window, "RunDetails"), "a press after that time does"); Settled();
+        moved = Environment.TickCount; Check(PressAt(window, at, moved + twice + 50) == "RunCantButton", "and one on Can't come answers"); await Until(() => server.Sent.Count == 1, 200);
+        Check(server.Sent[0].Contains("\"cant\":true"), "as the player asked: " + server.Sent[0]);
     }
 
     // The keyboard after an answer: back on what gave it, though that was disabled while the answer was on its way.
