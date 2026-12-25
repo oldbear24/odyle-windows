@@ -48,7 +48,7 @@ static class RunPanelChecks
         // Nobody going says nothing; nobody read is not "0 ready".
         Check(RunPanel.Counts(Party(Room(Run(90, [])))) == "", RunPanel.CountsHint(Party(Room(Run(90, [])))) == "", RunPanel.Counts(Party(Room(Run(90, ["k", "t"]), members: [("k", []), ("t", [Unread("t1")])]))) == "2/5 going", "nobody going, and nobody with a reading");
         Check(RunPanel.Counts(Party(Room(Run(90, ["k", "t"]), members: [("k", [C("k1", 10)]), ("t", [])]))) == "2/5 going · 0 ready", "one known to be short");
-        try { Localizer.Use("cs"); Check(RunPanel.Counts(party) == "jde 5/5 · čekají 2 · ≈3 připravení", "in Czech: " + RunPanel.Counts(party)); }
+        try { Localizer.Use("cs"); Check(RunPanel.Counts(party) == "jde 5/5 · čekají 2 · ≈3 připravení", string.Join("|", new[] { 1, 2, 4, 5 }.Select(n => RunPanel.Counts(party with { Size = 0, Waiting = [], Rows = Enumerable.Repeat(party.Rows[4], n).ToArray() }))) == "jde 1|jdou 2|jdou 4|jde 5", "in Czech: " + RunPanel.Counts(party)); }
         finally { Localizer.Use("en"); }
     }
 
@@ -102,7 +102,16 @@ static class RunPanelChecks
         Character[] own = [C("u1", 160), C("u2", 300, 300, 300), Unread("u3"), C("hidden", 900) with { Shared = false }];
         RoomSnapshot Of(string[] attendees, string? pick = null, string role = "reporter") => Room(Run(90, attendees, picks: pick is null ? [] : new() { ["u"] = pick }), role, members: [("u", own), ("k", [C("k1", 70)])]);
         var free = Open(Of(["k"]));
-        Check(free.Choice is { Chosen: "" } choice && choice.Characters.SequenceEqual([new("", "My best · u1"), new("u1", "u1 · 160"), new("u2", "u2 · ≈315"), new("u3", "u3 · no reading")]), "the characters shared in the room, with what they hold: " + string.Join(", ", free.Choice!.Characters.Select(c => c.Label)));
+        Check(free.Choice is { Chosen: "" } choice && choice.Characters.SequenceEqual([new("", "My best · u1", "160"), new("u1", "u1", "160"), new("u2", "u2", "≈330"), new("u3", "u3", "no reading")]), "the characters shared in the room, with their Odyle for the start: " + string.Join<RunCharacter>(", ", free.Choice!.Characters));
+        Check(free.Choice.Characters[2].ToString() == "u2 · ≈330", new RunCharacter("", "My best", "").ToString() == "My best", "in words for a screen reader");
+        // Whichever you choose, its row says the same number with the same mark, at any start and with a tick to come.
+        Character[] mixed = [C("u1", 160), C("u2", 300, 300, 300), C("u3", 70), C("u4", 10), Unread("u5")];
+        foreach (var start in new double[] { 20, 90, 300, -5 })
+            foreach (var id in new[] { "", "u1", "u2", "u3", "u4", "u5" })
+            {
+                var open = Open(Room(Run(start, ["u"], picks: id.Length > 0 ? new() { ["u"] = id } : []), members: [("u", mixed)]));
+                Check(open.Choice!.Characters.Single(c => c.Id == id).Odyle == open.Players[0].Odyle && open.Choice.Chosen == id, $"{(id.Length > 0 ? id : "your best")} at {start} min: {open.Choice.Characters.Single(c => c.Id == id).Odyle} in the list, {open.Players[0].Odyle} in the row");
+            }
         Check(Open(Of(["k", "u"], "u2")).Choice?.Chosen == "u2", Open(Of(["k", "u"], "hidden")).Choice?.Chosen == "", Open(Of(["k"], role: "viewer")).Choice is null, "the pick the server has, one the room no longer sees, and a viewer");
         Check(Open(Room(Run(90, ["u"]), members: [("u", own[..1])])).Choice is null, "one character is no choice");
         // Chosen for a run not joined: every refresh keeps it, and the answer names it. It counts for you at once.

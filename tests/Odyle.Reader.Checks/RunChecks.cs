@@ -71,6 +71,8 @@ static partial class ReaderChecks
             var bring = Control<ComboBox>(window, "RunBringInput"); var listed = bring.ItemsSource;
             var down = new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, 0, Key.Down) { RoutedEvent = Keyboard.PreviewKeyDownEvent }; bring.RaiseEvent(down);
             Check(down.Handled && bring.IsDropDownOpen && Chosen(window) == "", "the arrows open the list instead of choosing");
+            HostedCard.Settle(); var spoken = UIElementAutomationPeer.CreatePeerForElement(bring).GetChildren().Select(c => c.GetName()).Where(n => n.Length > 0).ToArray();
+            Check(spoken.SequenceEqual(((RunCharacter[])listed).Select(c => c.ToString())) && spoken[0].StartsWith("My best · TestHero · 390", StringComparison.Ordinal), "a screen reader hears each character with its Odyle: " + string.Join(" | ", spoken));
             var more = room.Members[0] with { Characters = [.. room.Members[0].Characters, Player("c4", "u", "Fourth", 500)] };
             Fetched(window, room with { Members = [more, .. room.Members[1..]] });
             Check(bring.IsDropDownOpen && ReferenceEquals(listed, bring.ItemsSource), "a refresh changes nothing in an open list");

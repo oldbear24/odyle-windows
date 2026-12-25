@@ -16,6 +16,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 - Every run you joined is watched now. When one is cancelled or moved, the card says so also while it shows another run.
 - An answer to a run or a ticked task that fails after you disconnected or changed the account no longer leaves an error at the bottom of the card.
 - When the server does not answer in time, the run and the checklist say so in your language.
+- The Czech party line counts players who are not live correctly: *2 nejsou živě*, *5 není živě*.
 
 ## 1.8.3 · 2026-12-25
 

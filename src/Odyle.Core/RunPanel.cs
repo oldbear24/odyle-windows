@@ -4,8 +4,12 @@ namespace Odyle.Core;
 // their Odyle at the start ("≈" for an estimate, a word when it is not known), what they are short of ("" when nothing),
 // whether they can open a cube, the tooltip, and the whole row in words for screen readers.
 public sealed record RunRow(string Name, string Character, Presence State, string Odyle, string Lacks, bool Ready, string Hint, string Spoken);
-// The character you bring: "" is your best one, as the server counts without a pick.
-public sealed record RunCharacter(string Id, string Label);
+// The character you bring, with its Odyle for the start as its row in the opened run says it: Id "" is your best one, as
+// the server counts without a pick. In words it is what a screen reader says of it in the list.
+public sealed record RunCharacter(string Id, string Name, string Odyle)
+{
+    public override string ToString() => Odyle.Length > 0 ? $"{Name} · {Odyle}" : Name;
+}
 public sealed record RunChoice(RunCharacter[] Characters, string Chosen);
 // A choice made on the card that the server does not have yet: for a run not joined it goes with the answer.
 public sealed record RunPick(string RunId, string Character);
@@ -21,7 +25,7 @@ public static class RunPanel
     // "3/5 going · 1 waiting · ≈2 ready"; "" while nobody goes. Without a reading of anyone it does not say how many are ready.
     public static string Counts(RunParty party) => party.Rows.Length == 0 ? "" : string.Join(" · ", new[]
     {
-        party.Size > 0 ? Localizer.T("{0}/{1} going", party.Rows.Length, party.Size) : Localizer.T("{0} going", party.Rows.Length),
+        party.Size > 0 ? Localizer.T("{0}/{1} going", party.Rows.Length, party.Size) : Localizer.Tn(party.Rows.Length, "{0} going", "{0} going"),
         party.Waiting.Length > 0 ? Localizer.Tn(party.Waiting.Length, "{0} waiting", "{0} waiting") : "",
         party.Known ? (party.Estimated ? "≈" : "") + Localizer.Tn(party.Ready, "{0} ready", "{0} ready") : "",
     }.Where(part => part.Length > 0));
@@ -44,17 +48,18 @@ public static class RunPanel
             party.Rows.Select(r => Row(r, card)).ToArray(),
             party.Waiting.Length > 0 ? Localizer.T("Waiting for a place: {0}", string.Join(", ", party.Waiting.Select(w => w.User == card.AccountId ? Localizer.T("you") : w.Name))) : "",
             RunReadiness.EveryoneFrom(party, card.ServerNow, card.Rules) is { } from && from > card.ServerNow ? Localizer.T("Everyone can open a cube from ≈ {0:ddd HH:mm}", from.ToLocalTime().DateTime) : "",
-            answers ? Choice(run, snapshot, card) : null, answers && run.Run.Cant is not null, run.Cant);
+            answers ? Choice(run, snapshot, party.Cost, card) : null, answers && run.Run.Cant is not null, run.Cant);
     }
 
+    // A character's Odyle for the start: what is read now when that is enough already, else what it is expected to hold then.
+    static string Odyle(Attendee a) => !a.Known ? Localizer.T("no reading") : About(a) + (a.HasNow ? a.Character!.Value : a.AtStart).ToString("N0", Localizer.Culture);
+    static string About(Attendee a) => a.Estimated ? "≈" : "";
     static RunRow Row(Attendee a, CardFacts card)
     {
         var name = a.User == card.AccountId ? Localizer.T("You") : a.Name; var c = a.Character;
         if (c is null) return new(name, "", Presence.Unknown, Localizer.T("no reading"), "", false, "", $"{name} · {Localizer.T("no reading")}");
-        var character = c.CharacterName == name ? "" : c.CharacterName; var about = a.Estimated ? "≈" : "";
-        // Live with enough: what is read now. Everyone else counts with what they hold at the start.
-        var odyle = !a.Known ? Localizer.T("no reading") : about + (a.HasNow ? c.Value : a.AtStart).ToString("N0", Localizer.Culture);
-        var missing = a.Lacks > 0 ? Localizer.T("short {0}", about + a.Lacks.ToString("N0", Localizer.Culture)) : "";
+        var character = c.CharacterName == name ? "" : c.CharacterName; var odyle = Odyle(a);
+        var missing = a.Lacks > 0 ? Localizer.T("short {0}", About(a) + a.Lacks.ToString("N0", Localizer.Culture)) : "";
         var hint = string.Join(" · ", new[]
         {
             c.ClassLine.Length > 0 ? $"{c.CharacterName} · {c.ClassLine}" : c.CharacterName, a.Picked ? Localizer.T("picked for this run") : "",
@@ -66,18 +71,13 @@ public static class RunPanel
     }
 
     // Your characters shared in the run's room, once there are two or more, for a server that takes a pick.
-    static RunChoice? Choice(NextRun run, RoomSnapshot snapshot, CardFacts card)
+    static RunChoice? Choice(NextRun run, RoomSnapshot snapshot, int cost, CardFacts card)
     {
         var own = RunReadiness.SharedBy(snapshot, card.AccountId, card.Characters);
         if (run.Run.Picks is null || own.Length < 2) return null;
-        var now = card.ServerNow; var best = RunReadiness.BroughtBy(own, null, now).Character;
-        string Holds(Character c) => Readiness.Of(c, now) switch
-        {
-            Presence.Unknown => Localizer.T("no reading"),
-            Presence.Live => c.Value.ToString("N0", Localizer.Culture),
-            _ => "≈" + RunReadiness.ValueAt(c, now, now, card.Rules).ToString("N0", Localizer.Culture),
-        };
-        return new([new("", best is null ? Localizer.T("My best") : Localizer.T("My best · {0}", best.CharacterName)), .. own.Select(c => new RunCharacter(c.Id, $"{c.CharacterName} · {Holds(c)}"))], Brings(run, own, card.AccountId));
+        var best = RunReadiness.BroughtBy(own, null, card.ServerNow).Character;
+        string Holds(Character c) => Odyle(RunReadiness.Bringing(card.AccountId, "", c, false, run.Run, card.ServerNow, card.Rules, cost));
+        return new([best is null ? new("", Localizer.T("My best"), "") : new("", Localizer.T("My best · {0}", best.CharacterName), Holds(best)), .. own.Select(c => new RunCharacter(c.Id, c.CharacterName, Holds(c)))], Brings(run, own, card.AccountId));
     }
 
     // The character an answer names: the one picked, "" for your best one, for one the room no longer sees and for a server

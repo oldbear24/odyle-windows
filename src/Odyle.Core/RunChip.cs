@@ -89,6 +89,6 @@ public static class RunChip
         if (party.Lowest is not { } lowest) return Localizer.T("Party · nobody live");
         var name = lowest.User == accountId ? Localizer.T("you") : lowest.DisplayName;
         var line = Localizer.T("Party · {0} · lowest {1}", Localizer.Tn(party.Cubes, "{0} cube", "{0} cubes"), name);
-        return party.Uncounted.Length > 0 ? line + " · " + Localizer.T("{0} not live", party.Uncounted.Length) : line;
+        return party.Uncounted.Length > 0 ? line + " · " + Localizer.Tn(party.Uncounted.Length, "{0} not live", "{0} not live") : line;
     }
 }

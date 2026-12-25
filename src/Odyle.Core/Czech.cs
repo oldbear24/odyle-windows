@@ -247,9 +247,9 @@ public static class Czech
         ["The game's membership ends at {0}."] = "Členství ve hře skončí v {0}.",
         ["The game's membership ends {0}. Renew it in the game to keep its benefits."] = "Členství ve hře skončí {0}. Prodluž si ho ve hře, ať ti zůstanou jeho výhody.",
         ["The Odyle clock now counts with the cap without the membership. Renewed it? Log in to the game with Odyle running and it reads the new end."] = "Hodiny Odyle teď počítají se stropem bez členství. Máš ho prodloužené? Přihlas se do hry se spuštěnou Odyle a ta si nový konec přečte.",
-        ["starting now"] = "právě začíná", ["in {0}"] = "za {0}", ["{0} going"] = "jde {0}", ["{0} at {1:HH:mm} was cancelled"] = "{0} v {1:HH:mm} byl zrušen",
+        ["starting now"] = "právě začíná", ["in {0}"] = "za {0}", ["{0} at {1:HH:mm} was cancelled"] = "{0} v {1:HH:mm} byl zrušen",
         ["{0} moved to {1:ddd HH:mm}"] = "{0} se přesunul na {1:ddd HH:mm}", ["Party · nobody live"] = "Parta · nikdo není živě", ["you"] = "ty",
-        ["Party · {0} · lowest {1}"] = "Parta · {0} · nejnižší {1}", ["{0} not live"] = "{0} není živě", ["Going ✓"] = "Jdu ✓", ["Join"] = "Přidat se",
+        ["Party · {0} · lowest {1}"] = "Parta · {0} · nejnižší {1}", ["Going ✓"] = "Jdu ✓", ["Join"] = "Přidat se",
         ["{0} on {1:ddd d MMM HH:mm} was cancelled"] = "{0} ({1:ddd d MMM HH:mm}) byl zrušen", ["Leave"] = "Odejít", ["The run is full · join to wait for a place"] = "Run je plný · přidej se a počkáš na místo",
         // The opened run (RunPanel)
         ["Member"] = "Člen", ["You"] = "Ty", ["{0}/{1} going"] = "jde {0}/{1}", ["{0} of {1} can open a cube at the start · {2} Odyle"] = "{0} z {1} si na začátku otevře kostku · {2} Odyle",
@@ -258,7 +258,7 @@ public static class Czech
         ["no reading"] = "bez hodnoty", ["short {0}"] = "chybí {0}", ["enough for a cube"] = "má na kostku",
         ["live from the game: {0} Odyle now"] = "živě ze hry: teď {0} Odyle", ["estimated from {0} Odyle read {1}"] = "odhad z {0} Odyle, přečteno {1}",
         ["You bring"] = "Bereš", ["My best"] = "Moje nejlepší", ["My best · {0}"] = "Moje nejlepší · {0}", ["The character you bring to this run"] = "Postava, kterou na tento run bereš",
-        ["The characters you share in the run's room"] = "Postavy, které v místnosti tohoto runu sdílíš",
+        ["The characters you share in the run's room, with their Odyle for the start of the run (≈ an estimate)"] = "Postavy, které v místnosti tohoto runu sdílíš, s jejich Odyle na začátek runu (≈ odhad)",
         ["Can't come"] = "Nemůžu", ["Can't come ✓"] = "Nemůžu ✓", ["Tell the room you can't come"] = "Dát místnosti vědět, že nemůžeš", ["You said you can't come · click to take it back"] = "Máš odpověď Nemůžu · kliknutím ji vezmeš zpět",
         ["Open room ↗"] = "Otevřít místnost ↗", ["Open the run's room on the dashboard"] = "Otevřít místnost tohoto runu na dashboardu",
         // What the server says to an answer
@@ -324,6 +324,7 @@ public static class Czech
     {
         ["{0} cube|{0} cubes"] = ["{0} kostka", "{0} kostky", "{0} kostek"],
         ["Your membership ends in {0} day|Your membership ends in {0} days"] = ["Členství ti končí za {0} den", "Členství ti končí za {0} dny", "Členství ti končí za {0} dní"],
+        ["{0} not live|{0} not live"] = ["{0} není živě", "{0} nejsou živě", "{0} není živě"], ["{0} going|{0} going"] = ["jde {0}", "jdou {0}", "jde {0}"],
         ["{0} waiting|{0} waiting"] = ["čeká {0}", "čekají {0}", "čeká {0}"], ["{0} ready|{0} ready"] = ["{0} připravený", "{0} připravení", "{0} připravených"],
         ["{0} player without a reading|{0} players without a reading"] = ["{0} hráč bez hodnoty", "{0} hráči bez hodnoty", "{0} hráčů bez hodnoty"],
         ["cube|cubes"] = ["kostka", "kostky", "kostek"],

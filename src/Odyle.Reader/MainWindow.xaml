@@ -216,7 +216,10 @@
        <TextBlock x:Name="RunEveryoneLabel" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
        <DockPanel x:Name="RunBringPanel" Margin="0,7,0,0">
         <TextBlock Text="You bring" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <ComboBox x:Name="RunBringInput" MinHeight="24" FontSize="11" SelectedValuePath="Id" DisplayMemberPath="Label" IsTextSearchEnabled="False" SelectionChanged="RunBring_SelectionChanged" DropDownClosed="RunBring_DropDownClosed" PreviewKeyDown="RunBring_PreviewKeyDown" PreviewMouseWheel="RunBring_PreviewMouseWheel" AutomationProperties.Name="The character you bring to this run" ToolTip="The characters you share in the run's room"/>
+        <ComboBox x:Name="RunBringInput" MinHeight="24" FontSize="11" SelectedValuePath="Id" IsTextSearchEnabled="False" SelectionChanged="RunBring_SelectionChanged" DropDownClosed="RunBring_DropDownClosed" PreviewKeyDown="RunBring_PreviewKeyDown" PreviewMouseWheel="RunBring_PreviewMouseWheel" AutomationProperties.Name="The character you bring to this run" ToolTip="The characters you share in the run's room, with their Odyle for the start of the run (≈ an estimate)">
+         <!-- As the players above: the name, and the Odyle for the start on the right -->
+         <ComboBox.ItemTemplate><DataTemplate><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Odyle}" Foreground="{StaticResource Muted}" Typography.NumeralAlignment="Tabular" Margin="10,0,0,0"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DockPanel></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
        </DockPanel>
        <WrapPanel Margin="0,7,0,0">
         <Button x:Name="RunCantButton" Style="{StaticResource Secondary}" MinHeight="22" Padding="10,2" FontSize="11" Margin="0,0,6,0" Click="RunCant_Click"/>

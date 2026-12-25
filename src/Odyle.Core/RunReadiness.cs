@@ -72,8 +72,13 @@ public static class RunReadiness
     static Attendee Attends(RoomSnapshot snapshot, PlannedRun run, string user, IReadOnlyCollection<Character> mine, DateTimeOffset now, ClockRules? rules, int cost)
     {
         var (character, picked) = BroughtBy(SharedBy(snapshot, user, mine), run.Picks?.GetValueOrDefault(user), now);
+        return Bringing(user, NameOf(snapshot, user), character, picked, run, now, rules, cost);
+    }
+    // The player as they would go with that character: how the opened run counts them, and each character you may choose.
+    public static Attendee Bringing(string user, string name, Character? character, bool picked, PlannedRun run, DateTimeOffset now, ClockRules? rules, int cost)
+    {
         var start = Readiness.Parse(run.StartsAt) is { } at && at > now ? at : now;
-        return new(user, NameOf(snapshot, user), character, picked, character is null ? Presence.Unknown : Readiness.Of(character, now), character is null ? 0 : ValueAt(character, start, now, rules), cost);
+        return new(user, name, character, picked, character is null ? Presence.Unknown : Readiness.Of(character, now), character is null ? 0 : ValueAt(character, start, now, rules), cost);
     }
     // A player's characters shared in the room, the account's own (mine) with their newer readings.
     public static Character[] SharedBy(RoomSnapshot snapshot, string user, IReadOnlyCollection<Character> mine) =>

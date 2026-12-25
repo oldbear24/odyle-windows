@@ -84,6 +84,8 @@ static class PartyChecks
         {
             Localizer.Use("cs");
             Check(RunChip.Line(next, now) == "Fire Temple · za 1 h 30 min · Evening", RunChip.PartyLine(mates, "u") == "Parta · 1 kostka · nejnižší Kaelen · 1 není živě", "the run and party lines in Czech");
+            string Away(int n) => RunChip.PartyLine(mates with { Uncounted = Enumerable.Range(0, n).Select(i => "p" + i).ToArray() }, "u").Split(" · ")[^1];
+            Check(new[] { 1, 2, 4, 5, 12, 22 }.Select(Away).SequenceEqual(["1 není živě", "2 nejsou živě", "4 nejsou živě", "5 není živě", "12 není živě", "22 není živě"]), "how many are not live in Czech: " + Away(4));
         }
         finally { Localizer.Use("en"); }
         // Class and level as the dashboard keeps them from PLAYNC (#25); older backends send neither.
