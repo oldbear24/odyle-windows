@@ -30,6 +30,10 @@ public sealed record NotificationSettings(NotificationChannels? Channels = null,
     // Warnings that the game's membership ends soon or ended show in this app's tray (the server skipped quiet hours).
     public bool MembershipInTray => Where.Tray && (What.Membership ?? true);
 
+    // The alerts the player chose (ChosenAlerts.cs) show in this app's tray: the server sends only those turned on, so
+    // only the channel counts here.
+    public bool ChosenInTray => Where.Tray;
+
     // Whether a moment falls in the quiet hours; an unknown time zone has none.
     public bool QuietAt(DateTimeOffset at)
     {

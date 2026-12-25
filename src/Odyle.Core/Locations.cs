@@ -80,7 +80,7 @@ public static class Places
     };
 }
 // Like a reading, a position belongs to the character the game names. A world load waits for the
-// name the game sends after the loading screen (6 to 10 seconds), so a switch never gives the next
+// name the game sends after the loading screen (2 to 11 seconds), so a switch never gives the next
 // character's position to the one before; one still unnamed after 30 seconds is dropped. Between
 // loads the named character's own effects (flights and other effects alike) follow it on its map, at
 // most every five seconds and only after it moved 500 units. Nothing arrives while it walks: the map shows the last known position.
@@ -90,13 +90,13 @@ public sealed class LocationReporter
     public const string Adapter = "global-location-v1";
     public static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30), FlightEvery = TimeSpan.FromSeconds(5);
     public const float FlightDistance = 500, ArrivalDistance = 1;
-    private GameLocation? pending; private DateTimeOffset pendingAt;
+    private GameLocation? pending; private TimeSpan pendingAt;
     private string? owner; private int? map;
-    private LocationReport? last; private DateTimeOffset lastAt;
+    private LocationReport? last; private TimeSpan lastAt;
     // The named character's newest position, sent or not: what goes out when sharing is switched on.
     public LocationReport? Current { get; private set; }
     // A position the decoder read; the report to send now, if any.
-    public LocationReport? Observe(GameLocation location, DateTimeOffset now)
+    public LocationReport? Observe(GameLocation location, TimeSpan now)
     {
         if (location.Source == GameLocation.Load) { pending = location; pendingAt = now; return null; }
         var waiting = pending is not null && now - pendingAt <= NameWait;
@@ -112,22 +112,23 @@ public sealed class LocationReporter
         if (last is { } sent && (now - lastAt < FlightEvery || Distance(sent, moved) < FlightDistance)) { Current = moved; return null; }
         return Report(moved, now);
     }
-    // The game named its character, saved as characterId; a world load waiting for that name is its position.
-    public LocationReport? Named(string characterId, DateTimeOffset now)
+    // The game named its character at said, saved as characterId; a world load waiting for that name is its position. One
+    // read after the name (Moments.Names; others: another name or switch waits) waits for the next name.
+    public LocationReport? Named(string characterId, TimeSpan said, bool others = false)
     {
         if (owner != characterId) { owner = characterId; map = null; Current = last = null; }
-        if (pending is not { } load) return null;
+        if (pending is not { } load || !Moments.Names(said, pendingAt, others)) return null;
         pending = null;
         // A load that waited too long came without a name: where the character is now is unknown.
-        if (now - pendingAt > NameWait) { map = null; return null; }
+        if (said - pendingAt > NameWait) { map = null; return null; }
         map = load.Map;
-        return Report(new(characterId, load.Map!.Value, load.X, load.Y, load.Z, load.Heading, load.Source), now);
+        return Report(new(characterId, load.Map!.Value, load.X, load.Y, load.Z, load.Heading, load.Source), said);
     }
     // The game switched characters: nothing goes to either until the game names the new one. A load
     // already waiting belongs to the new character.
     public void Switched() { owner = null; map = null; Current = last = null; }
     public void Reset() { pending = null; Switched(); }
-    private LocationReport Report(LocationReport report, DateTimeOffset now) { Current = last = report; lastAt = now; return report; }
+    private LocationReport Report(LocationReport report, TimeSpan now) { Current = last = report; lastAt = now; return report; }
     private static float Distance(GameLocation a, GameLocation b) => Distance(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
     private static float Distance(LocationReport a, GameLocation b) => Distance(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
     private static float Distance(LocationReport a, LocationReport b) => Distance(a.X - b.X, a.Y - b.Y, a.Z - b.Z);

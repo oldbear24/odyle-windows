@@ -342,8 +342,8 @@ public sealed class OdyleDecoder
         if (pvpRead && ReadPvp?.Invoke() != true) { pvpRead = false; pvp.Forget(); }
         if (frame[0] == 0x33 && frame[1] == 0x36)
         {
-            // The own-character identity may arrive after its stat snapshot and repeats every
-            // few minutes. A 3336 without a readable id or with a short tail changes nothing, and
+            // The own-character identity arrives after its stat snapshot and again after every
+            // world load. A 3336 without a readable id or with a short tail changes nothing, and
             // the same id again is a repeat. Another id is a switch even when the rest cannot be
             // read (a class or server this build does not know): the new character then stays
             // unnamed instead of its Odyle going to the previous one.

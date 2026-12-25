@@ -19,12 +19,13 @@ namespace Odyle.Reader;
 // see-through blurred background, its own background drawn over the blur at AcrylicOpacity percent.
 // CharactersByCap: your characters in the order their natural pools fill, on the card and in the tray (Roster), else
 // by the highest Odyle.
+// NotificationSound: Windows plays its notification sound with Odyle's notifications on this PC (on unless turned off).
 // Everything else is configured on the dashboard.
 public sealed record Preferences(bool StayOnTop = false, bool ShowTasks = false, string Language = "auto", double? Left = null, double? Top = null,
     bool RemindRuns = true, string[]? RemindedRuns = null, string NotifiedUpdate = "", bool AutostartOffered = false, bool RemindRunsMoved = false,
     bool CompactMode = false, string CompactHotkey = CompactStrip.DefaultHotkey, string SeenVersion = "", bool ConfirmQuit = true, string[]? RemindedResets = null, string HiddenAnnouncement = "",
     bool FadeInGame = false, bool FollowGame = false, bool DiscordStatus = false, bool Acrylic = false, int AcrylicOpacity = 70,
-    bool CharactersByCap = false);
+    bool CharactersByCap = false, bool NotificationSound = true);
 public static class PreferencesStore
 {
     // Checks point this at a temporary file so they never touch the user's preferences.

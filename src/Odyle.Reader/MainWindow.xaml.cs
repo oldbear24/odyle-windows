@@ -103,7 +103,7 @@ public partial class MainWindow : Window
     private ReaderState readerState = ReaderState.Stopped;
     private bool exit, quitting, busy, busyShown;
     // A detected character that could not be saved (offline, busy) is saved after the next heartbeat.
-    private (PacketCapture Capture, GameIdentity Identity)? pendingIdentity;
+    private (PacketCapture Capture, GameIdentity Identity, TimeSpan Said)? pendingIdentity;
     private string lastStatus = "", lastReaderLog = "";
     private readonly SemaphoreSlim operations = new(1, 1);
     private readonly DispatcherTimer publishDelay = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -154,6 +154,7 @@ public partial class MainWindow : Window
         settings.DiscordToggle.Click += (_, _) => SetDiscordStatus(settings.DiscordToggle.IsChecked == true, persist: true); discord.Changed += () => Dispatcher.BeginInvoke(RenderDiscordNote);
         gameFocusTimer.Tick += (_, _) => RenderFade(); MouseEnter += (_, _) => RenderFade(); MouseLeave += (_, _) => RenderFade();
         settings.NotificationsButton.Click += (_, _) => OpenDashboard("/account");
+        settings.NotificationSoundToggle.Click += (_, _) => PreferencesStore.Save(preferences = preferences with { NotificationSound = settings.NotificationSoundToggle.IsChecked == true });
         // The acrylic background: the toggle at once, the opacity as the slider moves, saved once it rests.
         settings.AcrylicToggle.Click += (_, _) => SetAcrylic(settings.AcrylicToggle.IsChecked == true, preferences.AcrylicOpacity, persist: true);
         acrylicSave.Tick += (_, _) => { acrylicSave.Stop(); SetAcrylic(preferences.Acrylic, preferences.AcrylicOpacity, persist: true); };
@@ -197,7 +198,7 @@ public partial class MainWindow : Window
         clock.Start();
         if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed;
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
-        preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; SetStayOnTop(preferences.StayOnTop, persist: false);
+        preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
         settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); RestorePosition();
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
@@ -489,7 +490,7 @@ public partial class MainWindow : Window
             if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
             RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
         }
-        RenderRunChip(); RenderDiscord();
+        RenderRunChip(); RenderDiscord(); FollowUnnamed();
     }
     // A list's rows are replaced only when they show something else: a render that changes nothing keeps the
     // list's items, and the tooltip open on one of them stays open (#84).
@@ -547,7 +548,8 @@ public partial class MainWindow : Window
             : !connected ? T("Open settings to pair with the dashboard.")
             // The operators' announcement, when there is one, says why; it moves into the card meanwhile.
             : readerPaused ? (announcement is { } reason ? T("Paused by the server · {0}", reason.Text) : T("Paused by the server · reading resumes by itself when the operators allow it again."))
-            : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character within a few minutes, or at once after a relog or channel change.") : T("Waiting for the game to name the character."))
+            : Unnamed ? T("Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps.")
+            : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character after a loading screen: a teleport, channel change or login.") : T("Waiting for the game to name the character."))
             : reading is not null ? (connection.AdapterOutdated ? OutdatedHint : publishFailure ?? "")
             // The game's snapshot of the named character has no Odyle record; it is thought to unlock at level 22.
             // Waiting for the snapshot needs no caption: the reader line says so.
@@ -573,7 +575,7 @@ public partial class MainWindow : Window
         var owned = reading is not null && attribution.OwnerSaved;
         if (api is null) SetPill("Faint", "Muted", T("Offline"));
         else if (readerPaused) SetPill("Amber", "Amber", T("Paused"));
-        else if (reading is not null && publishFailure is not null) SetPill("Rose", "Rose", T("Not saved"));
+        else if (reading is not null && (publishFailure is not null || Unnamed)) SetPill("Rose", "Rose", T("Not saved"));
         else if (owned && activeCharacterId.Length > 0) SetPill("Mint", "Mint", T("Live"), live: true);
         // A snapshot waits for the loading screen to end before the game names its character.
         else if (reading is not null) SetPill("Amber", "Amber", DateTimeOffset.UtcNow - attribution.LatestAt < TimeSpan.FromSeconds(attribution.NameDue ? 30 : 6) ? T("Sending") : T("Stale"));
@@ -999,7 +1001,7 @@ public partial class MainWindow : Window
         if (capture is null && (api is not null || Offline && link.Attempt <= 1)) await StartReaderAsync();
         if (capture is not null) await TakeOverAsync();
         // The character the game named while offline is saved and its reading sent now (not under this lock).
-        if (api is not null && pendingIdentity is { } named) { pendingIdentity = null; _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the character named offline", () => SaveDetectedCharacterAsync(named.Capture, named.Identity))); }
+        if (api is not null && pendingIdentity is { } named) { pendingIdentity = null; _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the character named offline", () => NamedAsync(named.Capture, named.Identity, named.Said))); }
     }
     private void ScheduleRestore(Exception error)
     {
@@ -1111,11 +1113,18 @@ public partial class MainWindow : Window
     {
         attribution.DetectedKey = ""; currentCharacterId = ""; activeCharacterId = ""; publishedTotal = -1;
         Log.Info("Connected to another server or account; the character the game named is saved there again.");
-        if (attribution.Named is { } named && named.Capture == capture) _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character on the new server", () => SaveDetectedCharacterAsync(named.Capture, named.Identity)));
+        var said = attribution.NamedAt;
+        if (attribution.Named is { } named && named.Capture == capture) _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character on the new server", () => NamedAsync(named.Capture, named.Identity, said)));
     }
     // After sleep the realtime connection may be dead without the server having closed it: it connects
     // again at once instead of after the six-minute silence (#82). Called on a system thread.
-    private void Resumed(object sender, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) realtime?.Reconnect("The PC woke from sleep."); }
+    // The game's connection may still be listed for a moment though it is dead, and its character may have been played on
+    // another PC meanwhile: it counts as in play once it is read again.
+    private void Resumed(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        realtime?.Reconnect("The PC woke from sleep."); Dispatcher.BeginInvoke(() => attribution.ConnectionRead = false);
+    }
     // Listens to the account's topic and its rooms'; rooms joined or left later change the
     // topics (RefreshPartyAsync).
     private void StartRealtime()
@@ -1177,6 +1186,13 @@ public partial class MainWindow : Window
         if (reminders.Settings.ReadyInTray) foreach (var party in news.PartyReady) { var (title, text) = party.Notice(); Notify(title, text); Log.Info($"Told that the party of run {party.RunId} is ready."); }
         if (reminders.Settings.MembershipInTray) foreach (var alert in news.MembershipAlerts) { var (title, text) = alert.Notice(DateTimeOffset.Now); Notify(title, text); Log.Info($"Told that the membership ends {alert.Until}: {alert.State}."); }
         if (reminders.Settings.CapInTray) foreach (var alert in news.CapAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told of the natural pool of {alert.CharacterId}: {alert.State}."); }
+        // The alerts the player chose (the server checked the settings and the quiet hours, and sends each once).
+        if (reminders.Settings.ChosenInTray)
+        {
+            foreach (var alert in news.AffordAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told that {alert.CharacterId} has enough for {alert.Dungeons.Length} dungeon(s)."); }
+            foreach (var alert in news.ShortAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told that {alert.CharacterId} may be short for the planned run {alert.RunId}."); }
+            foreach (var alert in news.EntryAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told of {alert.Entries.Length} unused weekly entries on {alert.Server}."); }
+        }
         if (news.Release is { } release && release > Updater.Current) { Log.Info($"The server says Odyle {release} is out; looking for it now."); await updates.CheckAsync(manual: false); }
         // Versions the operators hold back (#19): a downloaded one is dropped, and this build moves off one it runs.
         if (news.HeldBack is { } held) await updates.HeldBackAsync(held);
@@ -1321,7 +1337,7 @@ public partial class MainWindow : Window
         PreferencesStore.Save(preferences = preferences with { HiddenAnnouncement = hiddenAnnouncement });
     }
     // Tray notifications (toasts on Windows 10 and 11); clicking one opens the window.
-    private void Notify(string title, string text) => tray.Notify(title, text);
+    private void Notify(string title, string text) => tray.Notify(title, text, preferences.NotificationSound);
     // The account's notification settings from the rooms answer (TrayReminders.FollowAsync).
     private Task FollowNotificationsAsync(NotificationSettings? listed) => reminders.FollowAsync(listed, api);
     // Planned runs the account joined on the dashboard, reminded in the tray (TrayReminders.Runs).
@@ -1900,14 +1916,12 @@ public partial class MainWindow : Window
             if (kind == CaptureStatus.TwoClients) OnTwoClients();
             // One of two game clients closed: start over like a new connection, the next identity names the character.
             // Only the capture knows: while both run, either one's connections report their own statuses.
-            else if (!next.TwoClients && attribution.OneClientLeft()) { Log.Info("One game client is left; reading again."); RenderHero(); }
-            if (kind is CaptureStatus.Listening or CaptureStatus.Waiting or CaptureStatus.TwoClients) attribution.ConnectionRead = false;
+            else if (!next.TwoClients && attribution.OneClientLeft(Moments.Now)) { Log.Info("One game client is left; reading again."); RenderHero(); }
+            attribution.Reported(kind, Moments.Now);
             closedConnection = kind == CaptureStatus.Waiting && (closedConnection || readerState is ReaderState.Listening or ReaderState.Midstream or ReaderState.Live or ReaderState.Stale);
-            // The game closed: who plays next is not known until it names them.
-            if (kind == CaptureStatus.Waiting) attribution.ConnectionNamed = false;
             // A reading the game never attributed belongs to its connection; a new connection starts over.
             if (kind == CaptureStatus.Listening && attribution.DropUnowned()) RenderHero();
-            if (kind == CaptureStatus.Resyncing) attribution.Resync();
+            if (kind == CaptureStatus.Resyncing) attribution.Resync(Moments.Now);
             if (kind == CaptureStatus.Listening) _ = NoteGameVersionAsync();
             // A new game connection while a reading is live keeps the live line, and so do joining
             // one midstream while the character is known (taken over after a restart) and a resync.
@@ -1975,7 +1989,7 @@ public partial class MainWindow : Window
     private bool closedConnection;
     private void OnCandidate(PacketCapture source, PacketCandidate observation)
     {
-        if (capture != source || attribution.TwoClients || !attribution.Candidate(observation, DateTimeOffset.UtcNow)) return;
+        if (capture != source || attribution.TwoClients || !attribution.Candidate(observation, DateTimeOffset.UtcNow, Moments.Now)) return;
         if (!GameClosed && readerState is ReaderState.Waiting or ReaderState.Listening or ReaderState.Midstream) SetReaderState(ReaderState.Listening, T("Saving…"));
         RenderHero();
         if (attribution.OwnerKey.Length > 0) _ = PublishLatestAsync();
@@ -1984,7 +1998,7 @@ public partial class MainWindow : Window
     private void OnSnapshotWithoutOdyle(PacketCapture source)
     {
         if (capture != source || attribution.TwoClients) return;
-        if (attribution.SnapshotWithoutOdyle(DateTimeOffset.UtcNow))
+        if (attribution.SnapshotWithoutOdyle(Moments.Now))
         {
             SetReaderState(ReaderState.Listening, T("Listening to AION2"));
             _ = MarkNoOdyleAsync(); RenderHero(); return;
@@ -1994,16 +2008,38 @@ public partial class MainWindow : Window
     // What the heartbeat tells the backend's reader health about this PC's reader.
     private string ReaderStatus() =>
         readerPaused ? "paused" : attribution.TwoClients ? "two-clients" : capture is null ? (npcapTimer.IsEnabled ? "npcap" : "stopped")
-        : readerState switch { ReaderState.Waiting => "waiting", ReaderState.Midstream => "midstream", ReaderState.Problem => "problem", ReaderState.Live => "reading", _ => attribution.ConnectionRead ? "reading" : "listening" };
+        : readerState switch { ReaderState.Waiting => "waiting", ReaderState.Problem => "problem", _ when Unnamed => "listening", ReaderState.Midstream => "midstream", ReaderState.Live => "reading", _ => attribution.ConnectionRead ? "reading" : "listening" };
+    // The game loaded a character and has not said for two minutes who it is (ReaderAttribution.Unnamed): the reading is
+    // saved to nobody, never guessed. The card says so, the rooms no longer call the character's last value live, and the
+    // heartbeat reports "listening", which after ten minutes counts for the operators' alert (a game patch, most likely).
+    // It ends by itself with the next name. Looked at every second and before each heartbeat.
+    private bool Unnamed => capture is not null && attribution.Unnamed(Moments.Now);
+    private bool unnamedShown;
+    private TimeSpan unnamedLogged;
+    private void FollowUnnamed()
+    {
+        var unnamed = Unnamed;
+        if (unnamed) _ = InvalidateActiveAsync();
+        if (unnamed == unnamedShown) return;
+        unnamedShown = unnamed;
+        if (unnamed && unnamedLogged != attribution.LoadingSince)
+        {
+            unnamedLogged = attribution.LoadingSince;
+            Log.Warn("The game loaded a character but has not said which one for two minutes; what is read is not saved until it does.");
+        }
+        RenderHero();
+    }
     // Two game clients run on this PC: nothing is read or published until one closes, and the live reading turns
     // stale meanwhile.
     private void OnTwoClients()
     {
-        if (!attribution.TwoClientsStarted()) return;
+        if (!attribution.TwoClientsStarted(Moments.Now)) return;
+        // A name that could not be saved is not tried again either: it may be the other client's.
+        pendingIdentity = null;
         _ = InvalidateActiveAsync(); RenderHero();
     }
     // Runs when a reading has had no owner for the publish delay.
-    private void AttributePending() { if (capture is not null) attribution.AttributePending(DateTimeOffset.UtcNow); }
+    private void AttributePending() { if (capture is not null) attribution.AttributePending(Moments.Now); }
     private async Task PublishLatestAsync()
     {
         if (busy || !await operations.WaitAsync(0)) { publishDelay.Stop(); publishDelay.Start(); return; }
@@ -2017,10 +2053,11 @@ public partial class MainWindow : Window
         if (api is null || capture is null || attribution.Latest is not { } reading) return;
         if (attribution.OwnerKey.Length == 0)
         {
-            // Without any identity this run (a start after login) the game names the character when it
-            // repeats its identity every few minutes, or at once at a relog or channel change; after a
-            // snapshot it names it by itself once the loading screen ends. The card's caption says which.
-            SetReaderState(ReaderState.Listening, T("Listening to AION2")); RenderHero(); return;
+            // Without any identity this run (a start after login) the game names the character after the
+            // next loading screen (a teleport, channel change or login); after a snapshot it is on one
+            // already and names it once that ends. The card's caption says which.
+            if (!GameClosed) SetReaderState(ReaderState.Listening, T("Listening to AION2"));
+            RenderHero(); return;
         }
         if (attribution.OwnerKey != attribution.DetectedKey || CurrentCharacter is not Character character)
         {
@@ -2091,6 +2128,7 @@ public partial class MainWindow : Window
     private async Task CharacterChangedAsync(PacketCapture source, ulong character)
     {
         if (capture != source || attribution.TwoClients) return;
+        var said = Moments.Now; attribution.NamesWaiting++;
         await operations.WaitAsync();
         try
         {
@@ -2098,30 +2136,37 @@ public partial class MainWindow : Window
             // Once the game named the new character the second report changes nothing.
             // The game switched characters on this connection: until it names the new one, no reading may be
             // attributed to either character. Once it named the new one, a second interface's report changes nothing.
-            if (capture != source || !attribution.Switched(character)) return;
+            if (capture != source || !attribution.Switched(character, said)) return;
             locations.Switched(); if (keys.Switched()) RenderKeys();
             await InvalidateActiveAsync(); SetReaderState(ReaderState.Listening, T("Character changed · detecting the new character.")); RenderHero();
         }
-        finally { operations.Release(); }
+        finally { attribution.NamesWaiting--; operations.Release(); }
     }
-    private async Task SaveDetectedCharacterAsync(PacketCapture next, GameIdentity identity)
+    // The game named its character just now.
+    private Task SaveDetectedCharacterAsync(PacketCapture next, GameIdentity identity) => NamedAsync(next, identity, Moments.Now);
+    // said: when the game named it. This may run much later, after the requests that held the operations lock or as a
+    // name tried again, so it only takes what the game had sent by then (ReaderAttribution).
+    private async Task NamedAsync(PacketCapture next, GameIdentity identity, TimeSpan said)
     {
+        attribution.Heard(said);
         await operations.WaitAsync();
         try
         {
             if (capture != next || attribution.TwoClients || api is null && !Offline) return;
+            // A name tried again after the game went on to another character: following it would give it that one's readings.
+            if (attribution.Outdated(said)) { Log.Info($"{identity.CharacterName} was named before the character the game plays now and is not followed again."); return; }
             var key = ReaderAttribution.KeyOf(identity);
             // The game now plays a different character: a reading the previous one owns does not move over to it.
             if (attribution.Name(key, identity.CharacterName)) { locations.Switched(); await InvalidateActiveAsync(); }
-            groups.Named(identity.Id);
+            groups.Named(identity.Id, said);
             // A snapshot without Odyle that waited for a name belongs to this character, unless its Odyle was read already.
-            if (attribution.NoteIdentity(next, identity, key, DateTimeOffset.UtcNow)) SetReaderState(ReaderState.Listening, T("Listening to AION2"));
+            if (attribution.NoteIdentity(next, identity, key, said)) SetReaderState(ReaderState.Listening, T("Listening to AION2"));
             // Offline the character is followed as online, so a reading never moves to another one; only
             // saving it and sending its reading wait for the server (after the next connection or heartbeat).
             if (api is null)
             {
-                pendingIdentity = (next, identity);
-                attribution.Claim(key);
+                pendingIdentity = (next, identity, said);
+                attribution.Claim(key, said);
                 Log.Info($"Offline: {identity.CharacterName} is followed and saved once the server answers.");
                 RenderHero(); return;
             }
@@ -2150,8 +2195,8 @@ public partial class MainWindow : Window
             }
             if (attribution.OdyleMissingKey == key) _ = MarkNoOdyleAsync();
             // A world load still waiting for its owner is where the character just named arrived.
-            if (attribution.DetectedKey == key && currentCharacterId.Length > 0 && locations.Named(currentCharacterId, DateTimeOffset.UtcNow) is { } arrived) _ = SendLocationAsync(arrived);
-            // Its party and force, each time the game names it (every few minutes): a reading that ended cleared them on the server.
+            if (attribution.DetectedKey == key && currentCharacterId.Length > 0 && locations.Named(currentCharacterId, said, attribution.NamesWaiting > 1) is { } arrived) _ = SendLocationAsync(arrived);
+            // Its party and force, each time the game names it (after every loading screen): a reading that ended cleared them on the server.
             _ = SendGroupAsync();
             // Party and force members' names read before the character was saved.
             _ = SendTeammatesAsync();
@@ -2159,20 +2204,21 @@ public partial class MainWindow : Window
             _ = SendPvpAsync();
             // The membership's end read at the login, once the character is saved to the account.
             _ = SendMembershipAsync();
-            // A snapshot still waiting for its owner belongs to the character just named, and so do its key counts.
-            attribution.Claim(key);
-            if (attribution.DetectedKey == key && currentCharacterId.Length > 0) { keys.Named(currentCharacterId); RenderKeys(); ScheduleKeys(); }
+            // A snapshot still waiting for its owner belongs to the character just named, and so do its key counts,
+            // unless they came after the name.
+            attribution.Claim(key, said);
+            if (attribution.DetectedKey == key && currentCharacterId.Length > 0) { keys.Named(currentCharacterId, said, attribution.NamesWaiting > 1); RenderKeys(); ScheduleKeys(); }
             if (SendsAgain) await PublishCoreAsync();
             RenderHero();
         }
         catch (Exception error)
         {
             // Offline or busy: the game does not name the character again until the next login, so try after the next heartbeat.
-            if (error is HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } or TaskCanceledException) pendingIdentity = (next, identity);
+            if (error is HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } or TaskCanceledException) pendingIdentity = (next, identity, said);
             Status(T("Could not save the detected character: {0}", Describe(error)));
             RenderHero();
         }
-        finally { operations.Release(); }
+        finally { attribution.NamesWaiting--; operations.Release(); }
     }
 
     // Rooms say a character has no Odyle yet once the server knows (POST /api/odyle/no-odyle). Once per
@@ -2212,7 +2258,8 @@ public partial class MainWindow : Window
     private void OnLocation(PacketCapture source, GameLocation location)
     {
         if (capture != source || attribution.TwoClients) return;
-        if (locations.Observe(location, DateTimeOffset.UtcNow) is { } report) _ = SendLocationAsync(report);
+        if (location.Source == GameLocation.Load) attribution.Loaded(Moments.Now);
+        if (locations.Observe(location, Moments.Now) is { } report) _ = SendLocationAsync(report);
     }
     // Paused readers, an expired session, no connection: the position is dropped, and the next one is tried.
     private Task SendLocationAsync(LocationReport report)
@@ -2246,7 +2293,7 @@ public partial class MainWindow : Window
     private readonly GroupTracker groups = new();
     private void OnGroup(PacketCapture source, GameGroupEvent change)
     {
-        if (capture != source || attribution.TwoClients || !groups.Observe(change)) return;
+        if (capture != source || attribution.TwoClients || !groups.Observe(change, Moments.Now)) return;
         Log.Info($"Decoder: {(groups.Party.Length > 0 ? "in a party" : "in no party")}, {(groups.Force.Length > 0 ? "in a force" : "in no force")} ({change.Change}).");
         _ = SendGroupAsync();
     }
@@ -2398,8 +2445,9 @@ public partial class MainWindow : Window
     // The own character's entry counts (GameKeys: Nightmare, Ludra, the Shugo Festival and invasion keys, the
     // Daily Dungeon and the Ascension Trial), read from the same stat frames as Odyle. KeyTracker decides which character they belong to; they show on the card beside the
     // cubes and go to POST /api/odyle/keys (KeysReporter): once the game named the character and it is
-    // saved, again when a count changes (changes within KeysCoalesce go as one), and again under a new
-    // reader session. Never while the readers are paused; a server from before key counts (404) gets none
+    // saved, only the counts the game showed since the last time (KeyTracker.Unsent; what it shows within KeysCoalesce
+    // goes as one): the server takes a weekly count it gets as read this week, so an old one never goes again, under
+    // a new reader session either. Never while the readers are paused; a server from before key counts (404) gets none
     // on this connection, another failure is tried again after Retry.Backoff.
     private static readonly TimeSpan KeysCoalesce = TimeSpan.FromSeconds(2);
     private readonly KeyTracker keys = new();
@@ -2409,31 +2457,34 @@ public partial class MainWindow : Window
     private void OnKeys(PacketCapture source, KeysObservation observed)
     {
         if (capture != source || attribution.TwoClients) return;
-        var changed = keys.Observe(observed, DateTimeOffset.UtcNow);
-        if (NamedAndSaved) keys.Settle(currentCharacterId, DateTimeOffset.UtcNow);
+        var changed = keys.Observe(observed, Moments.Now);
+        SettleKeys();
         if (changed) RenderKeys();
         ScheduleKeys();
     }
+    // Not while a name or switch waits to be handled or the game is on a loading screen: the counts may be the next
+    // character's.
+    private void SettleKeys() { if (NamedAndSaved && attribution.NamesWaiting == 0 && !attribution.Loading) keys.Settle(currentCharacterId, Moments.Now); }
     // A send soon, unless one is already timed (a change within the wait, or a retry's wait, goes with it).
     private void ScheduleKeys()
     {
-        if (keysDelay.IsEnabled || !keys.Any) return;
+        if (keysDelay.IsEnabled || !keys.Unsent.Any) return;
         keysDelay.Interval = KeysCoalesce; keysDelay.Start();
     }
     private async Task SendKeysAsync()
     {
         var state = connection; var now = DateTimeOffset.UtcNow;
-        if (NamedAndSaved) keys.Settle(currentCharacterId, now);
-        if (keysSending || readerPaused || capture is null || !NamedAndSaved || api is not { } current || !keys.Any || keys.Owner != currentCharacterId) return;
-        var (owner, counts, session) = (keys.Owner, keys.Counts, link.SessionId);
-        var signature = KeysReporter.Signature(session, owner, counts);
+        SettleKeys();
+        if (keysSending || readerPaused || capture is null || !NamedAndSaved || api is not { } current || !keys.Unsent.Any || keys.Owner != currentCharacterId) return;
+        var (owner, session) = (keys.Owner, link.SessionId);
+        var signature = KeysReporter.Signature(session, owner, keys.Unsent);
         if (!state.Keys.Due(signature, now)) return;
-        keysSending = true;
+        keysSending = true; var counts = keys.Take(); var arrived = false;
         try
         {
-            await current.KeysAsync(session, owner, counts);
+            await current.KeysAsync(session, owner, counts); arrived = true;
             if (state.Keys.Failures > 0) Log.Info("The key counts are sent again.");
-            state.Keys.Sent(signature);
+            state.Keys.Sent();
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -2451,9 +2502,9 @@ public partial class MainWindow : Window
             if (state.Keys.Failures == 1) Log.Info($"The key counts were not sent: {Describe(error)}; trying again in {Wait(wait)}.");
             Retime(wait);
         }
-        finally { keysSending = false; }
-        // A change while that request was on its way goes now.
-        if (state == connection && api is not null && keys.Any && state.Keys.Due(KeysReporter.Signature(link.SessionId, keys.Owner, keys.Counts), DateTimeOffset.UtcNow)) ScheduleKeys();
+        finally { keysSending = false; if (!arrived) keys.GiveBack(owner, counts); }
+        // What the game showed while that request was on its way goes now.
+        if (state == connection && api is not null && keys.Unsent.Any && state.Keys.Due(KeysReporter.Signature(link.SessionId, keys.Owner, keys.Unsent), DateTimeOffset.UtcNow)) ScheduleKeys();
         void Retime(TimeSpan wait)
         {
             if (state != connection) return;
@@ -2610,7 +2661,7 @@ public partial class MainWindow : Window
             catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { Log.Warn("The characters could not be read again: " + error.Message); }
         }
         if (capture is not null && SendsAgain) await PublishCoreAsync();
-        // The key counts and the membership's end go again under the new session.
+        // The membership's end goes again under the new session, and the key counts not sent yet.
         ScheduleKeys();
         _ = SendMembershipAsync();
         RenderHero();
@@ -2633,6 +2684,7 @@ public partial class MainWindow : Window
                 if (alive) { if (SendsAgain) await PublishCoreAsync(); }
                 else if (activeCharacterId.Length > 0) { await InvalidateActiveAsync(); SetReaderState(ReaderState.Stale, T("No readable game packets for 20 seconds · the last value read here is stale.")); RenderHero(); }
             }
+            FollowUnnamed();
             var answer = await api.HeartbeatAsync(link.SessionId, activeCharacterId.Length > 0 ? activeCharacterId : null, ReaderStatus(), gameVersion); link.LastTick = DateTimeOffset.UtcNow;
             if (Readiness.Parse(answer.ServerNow) is { } server) serverOffset = server - link.LastTick;
             // A server updated while the app runs says so within one heartbeat.
@@ -2644,7 +2696,7 @@ public partial class MainWindow : Window
             // Key counts waiting for their owner or for a retry are looked at with each heartbeat too.
             ScheduleKeys();
             if (busyShown || StatusLabel.Text == T("Server busy · retrying now.")) { busyShown = false; Status(""); }
-            if (pendingIdentity is { } retry) { pendingIdentity = null; _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character", () => SaveDetectedCharacterAsync(retry.Capture, retry.Identity))); }
+            if (pendingIdentity is { } retry) { pendingIdentity = null; _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character", () => NamedAsync(retry.Capture, retry.Identity, retry.Said))); }
         }
         // With a device key the request already signed in again; still 401 means the pairing
         // ended (Disconnect elsewhere, Sign out everywhere, the PC removed on the dashboard).

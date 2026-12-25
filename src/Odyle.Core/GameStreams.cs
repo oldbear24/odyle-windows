@@ -67,10 +67,10 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
             // that is lost or arrives after the second is waited for instead of skipped.
             if (aligned) stream.Tcp.Start(sequence);
             // Joining an established connection means the startup snapshot and identity already
-            // passed; live updates still carry the total, and the game repeats the identity every
-            // few minutes. A new connection replaces that warning.
+            // passed; live updates still carry the total, and the game repeats the identity after
+            // every loading screen. A new connection replaces that warning.
             if (aligned) status(CaptureStatus.Listening, T("Listening to AION2 · waiting for the Odyle snapshot."));
-            else status(CaptureStatus.Midstream, T("Started after login · the value appears at the next Odyle change; the game names your character within a few minutes, or at once after a relog or channel change."));
+            else status(CaptureStatus.Midstream, T("Started after login · the value appears at the next Odyle change; the game names your character after a loading screen: a teleport, channel change or login."));
         }
         if (stream.Blocked) { if (ending) Close(flow); return 0; }
         // The SYN itself takes one sequence number; data sent with it follows that.

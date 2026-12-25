@@ -6,6 +6,9 @@ public static class Times
     // When something further ahead starts: "Fri 20:00" within a day, else with its date, "Fri 1 Jan 20:00", since the
     // weekday alone would name the same day of any week.
     public static string When(DateTimeOffset at, DateTimeOffset now) => at.ToLocalTime().ToString(at - now <= TimeSpan.FromDays(1) ? "ddd HH:mm" : "ddd d MMM HH:mm", Localizer.Culture);
+    // A moment by its weekday, date and time whatever the distance, "Wed 30 Dec 08:00" ("st 30. 12. 08:00"), in local
+    // time; "" for a text that is no time.
+    public static string Date(string? at) => Readiness.Parse(at) is { } moment ? moment.ToLocalTime().ToString(Localizer.Language == "cs" ? "ddd d. M. HH:mm" : "ddd d MMM HH:mm", Localizer.Culture) : "";
     // How long ago a moment was: "40s ago", "5m ago", "3h ago", "2d ago".
     public static string Age(DateTimeOffset moment, DateTimeOffset now)
     {

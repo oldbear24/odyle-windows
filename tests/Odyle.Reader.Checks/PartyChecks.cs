@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -152,6 +153,63 @@ static partial class ReaderChecks
         Check(Notice() is null, "membership warnings stay away when the account turned them off");
         window.Reminders.Settings = NotificationSettings.Default; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", membershipNews)!;
         Check(Notice() is { Title: "Your membership has ended" }, "a membership warning shows in the tray");
+        // The alerts the player chose: whatever the account's other kinds say, while the tray is on for it.
+        RealtimeNews Chosen(string json) => RealtimeNews.Parse(System.Text.Json.JsonDocument.Parse(json).RootElement.Clone());
+        foreach (var (json, title) in new[]
+        {
+            ("""{"affordAlerts":[{"characterId":"c","characterName":"Lumina","value":50,"estimate":true,"dungeons":[{"name":"Fire Temple","cost":40}]}]}""", "Lumina has enough Odyle"),
+            ("""{"shortAlerts":[{"runId":"r","roomId":"m","room":"Raid","dungeon":"Fire Temple","startsAt":"2026-12-26 19:00:00.000Z","characterId":"c","characterName":"Lumina","cost":40,"expected":15,"missing":25}]}""", "Lumina may be short for Fire Temple"),
+            ("""{"entryAlerts":[{"server":"Siel","region":"GLOBAL_EU","resetAt":"2026-12-30T07:00:00.000Z","entries":[{"name":"daily","left":6}]}]}""", "Siel: unused entries, reset "),
+        })
+        {
+            ClearNotice(); window.Reminders.Settings = NotificationSettings.Default with { Channels = new(Tray: false) }; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", Chosen(json))!;
+            Check(Notice() is null, "none with the tray off: " + title);
+            window.Reminders.Settings = NotificationSettings.Default with { Kinds = new(false, false, false, false, false) }; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", Chosen(json))!;
+            Check(Notice() is { } told && told.Title.StartsWith(title, StringComparison.Ordinal), "shown in the tray: " + Notice());
+            // Changed settings, news of something else and what a reconnect fetches again do not bring it back.
+            ClearNotice(); await (Task)Call(window, "OnNewsAsync", "odyle.user.u", Chosen("""{"refresh":true,"notifications":{"channels":{"tray":true}}}"""))!; await Task.WhenAll((Task)Call(window, "RefreshPartyAsync", new object[] { null! })!, (Task)Call(window, "RefreshTasksAsync")!);
+            Check(Notice() is null, "and not a second time: " + Notice());
+        }
+        // The sound is this PC's choice, on until turned off, and remembered.
+        var sound = (CheckBox)settings.FindName("NotificationSoundToggle"); async Task<bool> Sounds() { ClearNotice(); window.Reminders.Settings = NotificationSettings.Default; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", membershipNews)!; Check(Notice() is not null, "the notification itself shows"); return window.TrayIcon.LastSound; }
+        void Choose(bool on) { sound.IsChecked = on; sound.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+        Check(sound.IsChecked == true && await Sounds(), "notifications come with Windows' sound, as before the choice");
+        Choose(false); Check(!await Sounds() && !PreferencesStore.Load().NotificationSound, "turned off they ask Windows for none, also after a restart");
+        var again = NewWindow();
+        try { Check(((CheckBox)Settings(again).FindName("NotificationSoundToggle")).IsChecked == false, "the next start shows the choice"); } finally { await Retire(again); }
+        Choose(true); Check(await Sounds() && PreferencesStore.Load().NotificationSound, "and it can be turned on again");
+        // Without a preferences file, with one from before the choice, and with one that cannot be read.
+        foreach (var older in new[] { null, """{"StayOnTop":true,"Language":"cs"}""", "{" })
+        {
+            if (older is null) File.Delete(PreferencesStore.FilePath); else File.WriteAllText(PreferencesStore.FilePath, older);
+            var kept = PreferencesStore.Load(); Check(kept.NotificationSound && (older?.Length is null or 1 || kept is { StayOnTop: true, Language: "cs" }), "the sound stays on with older preferences: " + (older ?? "none"));
+        }
+        // The message to the shell: silent, complete, and this .NET still says which icon it is for.
+        var silent = TrayBalloon.Silent(5, 7, "Lumina", "Text");
+        Check(silent is { Window: 5, Id: 7, Flags: 0x10, InfoFlags: 0x11, Title: "Lumina", Text: "Text" } && (IntPtr.Size != 8 || silent.Size == 976), "a silent notification is an information one without sound, of the size the shell expects: " + silent.Size);
+        using var icon = new System.Windows.Forms.NotifyIcon();
+        static Type? Kept(string field) => typeof(System.Windows.Forms.NotifyIcon).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)?.FieldType;
+        Check(Kept("_window")?.IsSubclassOf(typeof(System.Windows.Forms.NativeWindow)) == true && Kept("_id") == typeof(uint), "this .NET keeps the icon's window and number where they are read");
+        Check(TrayBalloon.Of(icon) is null && !TrayBalloon.ShowSilent(icon, "Lumina", "Text"), "an icon that is not in the tray shows nothing");
+    }
+    static async Task NotificationsScreenshots(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var language in new[] { "en", "cs" })
+        {
+            Localizer.Use(language); var window = NewWindow();
+            try
+            {
+                var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "ShowConnected", true);
+                foreach (var on in new[] { false, true })
+                {
+                    ((CheckBox)settings.FindName("NotificationSoundToggle")).IsChecked = on;
+                    Snapshot(settings, Path.Combine(directory, $"{language}-settings-sound-{(on ? "on" : "off")}.png"), (int)settings.Width);
+                }
+            }
+            finally { await Retire(window); }
+        }
+        Localizer.Use("en");
     }
     static (string Title, string Text)? LastNotice(MainWindow window) => ((string Title, string Text)?)typeof(MainWindow).GetProperty("LastNotice", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
     // The run chip of a full run (#119): waiting is neither Going nor Join, leaving the waitlist sends going=false, and
