@@ -38,7 +38,7 @@ A few hundred seconds one after another, the time on the window's thread with th
 | A player's heartbeat | 14 (79) | **3.5** (8) | 50 (189) | **8** (11) | 75 (262) | **5** (9) |
 | A heartbeat while one player is stale | 29 (84) | **5** (21) | 71 (148) | **11** (63) | 112 (293) | **7** (54) |
 
-At each +15 of the game everyone's reader sends a reading: 80 of them kept the window's thread busy for 2 seconds when they came at once and for 17 when they came one by one, now for half a second at most. 1.10.0 and 1.12.0 measure the same.
+1.10.0 and 1.12.0 measure the same.
 
 By part, a second of the card with the party: the next run 2.3 ms (nearly all of it the layout of its countdown), the clock 1.0, the state beside the value 0.7, your characters 0.2, everything else (the steps of reading, the Discord status, the checklist, the retries) under 0.05 each. In compact mode the strip is the most expensive with 2.5 ms. Neither its rebuilt countdowns nor the grouping of the party is kept from one second to the next: there is nothing a player could notice to save.
 

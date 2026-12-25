@@ -1,6 +1,9 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using Odyle.Core;
 using Odyle.Reader;
@@ -23,6 +26,10 @@ static partial class ReaderChecks
         StackPanel panel => $"panel {panel.Visibility}",
         _ => "",
     }).Where(line => line.Length > 0));
+    static Border FrameOf(DependencyObject row) { for (var at = VisualTreeHelper.GetParent(row); ; at = VisualTreeHelper.GetParent(at)) if (at is Border { DataContext: MateBand band } frame && ReferenceEquals(frame.Background, band.Fill)) return frame; }
+    static Border[] Frames(MainWindow window) => Visuals(Control<RowList>(window, "PartyList")).OfType<Border>().Where(b => b.DataContext is MateBand band && ReferenceEquals(b.Background, band.Fill)).ToArray();
+    // The names of an element and of all below it, as a screen reader walks them.
+    static IEnumerable<string> Heard(AutomationPeer at) { at.ResetChildrenCache(); yield return at.GetName(); foreach (var child in at.GetChildren() ?? []) foreach (var name in Heard(child)) yield return name; }
     static async Task PartyRowsScenario(MainWindow window)
     {
         var fresh = NewWindow(); var now = DateTimeOffset.UtcNow;
@@ -57,6 +64,31 @@ static partial class ReaderChecks
             Check(PartyRooms(window) is [{ Shown: [MateBand, PartyMate { Key: "a" }] }] && MateButton(window, "a") == a, "a party gets its frame and the player outside it keeps the row");
             var framed = MateButton(window, "d")!; Render(Hold("r1", Mate("a", 40), Mate("b", 315, "p1 f"), Mate("d", 235, "p1 f")));
             Check(MateButton(window, "d") == framed && Says(framed).Contains("235", StringComparison.Ordinal), "a changed reading inside a frame keeps the frame's rows too");
+            // Two parties, yours on top: the other one losing its frame leaves yours and its rows alone.
+            Render(Hold("r1", Mate("a", 400, "p1"), Mate("b", 300, "p1"), Mate("c", 200, "p3"), Mate("d", 100, "p3"))); Button[] ours = [MateButton(window, "a")!, MateButton(window, "b")!]; var bands = Frames(window);
+            Check(bands.Length == 2 && ReferenceEquals(bands[0], FrameOf(ours[0])) && ReferenceEquals(bands[1], FrameOf(MateButton(window, "c")!)), "two parties, two frames");
+            Render(Hold("r1", Mate("a", 400, "p1"), Mate("b", 300, "p1"), Mate("c", 200, "p3")));
+            Check(MateButtons(window).Length == 3 && MateButton(window, "a") == ours[0] && MateButton(window, "b") == ours[1] && Frames(window).SequenceEqual([bands[0]]), "a player leaving the party below takes that frame and rebuilds nothing of yours");
+            // The one on top goes: the other one's frame stays its own.
+            Render(Hold("r1", Mate("b", 300, "p2"), Mate("c", 200, "p2"), Mate("d", 100, "p3"), Mate("e", 90, "p3"))); bands = Frames(window); var lower = MateButton(window, "d");
+            Render(Hold("r1", Mate("b", 300), Mate("d", 100, "p3"), Mate("e", 90, "p3")));
+            Check(Frames(window).SequenceEqual([bands[1]]) && MateButton(window, "d") == lower, "nor does the party above when it goes");
+            // Two rooms of the same name are two rooms.
+            var twin = Hold("r2", Mate("d", 100)); twin = twin with { Room = twin.Room with { Name = "Room r1" } }; Render(Hold("r1", Mate("b", 300)), twin); var above = MateButton(window, "b"); Render(Hold("r1", Mate("b", 300)));
+            Check(MateButtons(window).SequenceEqual([above]), "a room that goes leaves the one of the same name alone");
+            // What a screen reader hears of the lists' items: the room, the frame and the players, not a type's name.
+            Render(Hold("r1", Mate("a", 400, "p1"), Mate("b", 300, "p1"), Mate("c", 200))); var heard = Heard(UIElementAutomationPeer.CreatePeerForElement(Control<RowList>(window, "PartyList"))).ToArray();
+            Check(new[] { "Room r1", "In your party in game · 3 players", "Heroa", "Herob", "Heroc" }.All(name => heard.Contains(name)) && !heard.Any(name => name.Contains("Odyle.", StringComparison.Ordinal)), "a screen reader hears the rooms, frames and players: " + string.Join(" | ", heard));
+            // Clicked with the mouse, a row has no outline afterwards; with the keyboard it keeps both the keyboard and the outline.
+            // (In the app the window is at the root and takes the keyboard; here it is the hosted card.)
+            var root = (FrameworkElement)hosted.Source.RootVisual; root.Focusable = true; var opened = MateButton(window, "a")!; double Outline(Button row) => ((Border)row.Template.FindName("Focus", row)).Opacity;
+            void Up(Button row) => row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.MouseUpEvent });
+            // The mouse's own press needs a pointer over the row: the row is told it is pressed instead.
+            opened.Focus(); typeof(ButtonBase).GetProperty("IsPressed")!.SetValue(opened, true); Check(opened.IsKeyboardFocused && Outline(opened) == 0.8, "a row that is pressed has the keyboard"); Up(opened); HostedCard.Settle();
+            Check(MateButton(window, "a") == opened && Says(opened).Contains("to the next cube", StringComparison.Ordinal) && Visuals(opened).OfType<StackPanel>().Count(p => p.Visibility == Visibility.Visible) == 2, "the mouse opens it");
+            Check(window.Focusable && !opened.IsKeyboardFocused && Outline(opened) == 0 && Keyboard.FocusedElement == root, "and leaves no outline on it: " + Outline(opened) + " " + Keyboard.FocusedElement);
+            opened.Focus(); opened.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent }); HostedCard.Settle();
+            Check(MateButton(window, "a") == opened && Visuals(opened).OfType<StackPanel>().Count(p => p.Visibility == Visibility.Visible) == 1 && opened.IsKeyboardFocused && Outline(opened) == 0.8, "Enter closes it, and the keyboard stays on it with the outline");
             // The time alone: a player who stops reporting turns stale after 45 seconds, counts the seconds, and is gone after 90.
             var offset = Field("serverOffset"); void Later(int seconds) { offset.SetValue(window, TimeSpan.FromSeconds(seconds)); Call(window, "RenderParty"); HostedCard.Settle(); }
             Render(Hold("r1", Mate("b", 315, seen: Stamp(now.AddDays(1))), Mate("d", 235))); b = MateButton(window, "b")!; var d = MateButton(window, "d")!; var amber = window.FindResource("Amber");

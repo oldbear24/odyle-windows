@@ -8,7 +8,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 - **Odyle does less beside the game in big rooms.** Every player whose Odyle, place or state changed made Odyle draw the whole party list again. Now it draws only that player's row, so a room of 20 costs a fraction of the work, and the card no longer stalls for a moment in larger ones, also while it sits in the tray.
 
 ### Fixed
-- A tooltip open in the party list no longer closes when something changes for another player.
+- A tooltip open in the party list no longer closes when something changes for another player, as long as the rows stay in their places.
 
 ## 1.12.0 · 2026-12-25
 

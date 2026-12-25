@@ -8,7 +8,7 @@ namespace Odyle.Core;
 public record MateRow(string Key, string Name, bool Live, string Detail, string Place, string Value, string Cubes, string ToNext, double Progress, string Tag, string Hint, bool Open, string Toggle);
 // A room of the party list: its party line (your character included, the dashboard's rules), whether the party can do a
 // cube, and the other members' characters online, with the party and force the game put each in.
-public sealed record RoomRows(string Name, string Summary, bool Ready, (MateRow Row, Band Band)[] Mates);
+public sealed record RoomRows(string Id, string Name, string Summary, bool Ready, (MateRow Row, Band Band)[] Mates);
 
 // The party under the card (#131: moved out of MainWindow, which draws it): each room with characters, and the other
 // members' that are live or recently stale, the players of one party or force in the game together, yours first.
@@ -25,7 +25,7 @@ public static class PartyCard
                 .Where(x => x.State is Presence.Live or Presence.Stale)
                 .OrderBy(x => x.State).ThenByDescending(x => x.Character.Value).ToArray();
             var (_, rows) = GameBands.Arrange(listed, x => (x.Member.User, x.State == Presence.Live ? x.Character.GameGroup : null), card.AccountId, GameBands.Own([s], card.AccountId, now));
-            return (Party: party, Room: new RoomRows(s.Room.Name, RunChip.PartyLine(party, card.AccountId), party.Cubes > 0,
+            return (Party: party, Room: new RoomRows(s.Room.Id, s.Room.Name, RunChip.PartyLine(party, card.AccountId), party.Cubes > 0,
                 rows.Select(r => (Row(r.Item.Member, r.Item.Character, r.Item.State == Presence.Live, cost, r.Band, card, open), r.Band)).ToArray()));
         })
         .Where(r => r.Party.Characters.Length > 0).Select(r => r.Room).ToArray();
