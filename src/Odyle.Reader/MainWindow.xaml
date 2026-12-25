@@ -243,8 +243,8 @@
          to be played first) and, under it, its natural Odyle and in blue what items added, its cubes and the reading's age -->
     <StackPanel x:Name="AltPanel" Visibility="Collapsed" Margin="2,2,0,0">
      <WrapPanel Margin="-4,0,0,3">
-      <RadioButton x:Name="AltByOdyle" GroupName="AltOrder" Style="{StaticResource ChoiceWord}" Content="Highest Odyle" Click="AltOrder_Click" ToolTip="Sort by the highest Odyle, on the card and in the tray"/>
-      <RadioButton x:Name="AltByCap" GroupName="AltOrder" Style="{StaticResource ChoiceWord}" Content="Natural cap soonest" Click="AltOrder_Click" Margin="4,0,0,0" ToolTip="Sort by whose natural pool is full first, on the card and in the tray; what comes in after that is lost"/>
+      <RadioButton x:Name="AltByOdyle" GroupName="AltOrder" Style="{StaticResource ChoiceWord}" Content="Highest Odyle" Checked="AltOrder_Checked" ToolTip="Sort by the highest Odyle, on the card and in the tray"/>
+      <RadioButton x:Name="AltByCap" GroupName="AltOrder" Style="{StaticResource ChoiceWord}" Content="Natural cap soonest" Checked="AltOrder_Checked" Margin="4,0,0,0" ToolTip="Sort by whose natural pool is full first, on the card and in the tray; what comes in after that is lost"/>
      </WrapPanel>
      <!-- Focusable only while it scrolls, so that the arrow keys reach the characters below -->
      <ScrollViewer x:Name="AltScroll" MaxHeight="264" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

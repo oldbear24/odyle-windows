@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Windows;
@@ -43,6 +46,30 @@ public sealed record PartyRoom(string Name, PartyMate[] Mates, string Summary = 
     // The party line only while others are online: "nobody live" beside "0 online" says nothing new.
     public Visibility SummaryVisibility => Mates.Length > 0 && Summary.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public object[] Shown => Entries ?? Mates;
+}
+// One of your characters (Roster) and the colour of when it is full. The row stays while what it says changes, so a tooltip
+// open on it and a screen reader reading it keep their place.
+public sealed class AltRow(RosterRow row, Brush mark) : INotifyPropertyChanged
+{
+    public RosterRow Row { get; private set; } = row;
+    public Brush Mark { get; private set; } = mark;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Show(RosterRow row, Brush mark)
+    {
+        if (Row != row) { Row = row; PropertyChanged?.Invoke(this, new(nameof(Row))); }
+        if (!Equals(Mark, mark)) { Mark = mark; PropertyChanged?.Invoke(this, new(nameof(Mark))); }
+    }
+    // Brings the list to these rows, each character's row staying its own.
+    public static void Update(ObservableCollection<AltRow> list, IReadOnlyList<RosterRow> rows, Func<RosterRow, Brush> mark)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var at = i; while (at < list.Count && list[at].Row.Id != rows[i].Id) at++;
+            if (at == list.Count) list.Insert(i, new(rows[i], mark(rows[i])));
+            else { if (at != i) list.Move(at, i); list[i].Show(rows[i], mark(rows[i])); }
+        }
+        while (list.Count > rows.Count) list.RemoveAt(list.Count - 1);
+    }
 }
 // A player of the opened run (RunPanel) in the row's colours: the dot is mint live, amber for an estimate and faint without
 // a reading, as in the party list; the Odyle is mint once it is enough for a cube.

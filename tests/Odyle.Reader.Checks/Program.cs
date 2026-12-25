@@ -105,6 +105,8 @@ static partial class ReaderChecks
         Add("announcements", AnnouncementsScenario);
         Add("tray-and-characters", TrayAndCharactersScenario);
         Add("characters-by-cap", CharactersByCapScenario);
+        Add("characters-live", CharactersLiveScenario);
+        Add("characters-place", CharactersPlaceScenario);
         Add("follow-and-fade", FollowAndFadeScenario);
         Add("handover", HandoverScenario);
         Add("preferences-and-tasks", PreferencesAndTasksScenario);
@@ -595,7 +597,16 @@ static partial class ReaderChecks
         Check(window.Top == low, $"closed, the card is back at {low}: {window.Top}");
         Click(window, "RunToggle"); Settle(); window.Top -= 50; var moved = window.Top; Settle(); Click(window, "RunToggle"); Settle();
         Check(window.Top == moved, $"moved while open it stays at {moved}: {window.Top}");
-        Call(window, "ForgetRun"); Field("snapshots").SetValue(window, Array.Empty<RoomSnapshot>()); Field("rooms").SetValue(window, Array.Empty<Room>()); window.Link.Api = null; Field("characters").SetValue(window, Array.Empty<Character>()); Call(window, "RenderParty"); Call(window, "RenderHero"); window.Top = 200; Settle();
+        // So do your characters (#125), opened by a click and by themselves while the game switches characters.
+        Call(window, "ForgetRun"); Field("snapshots").SetValue(window, Array.Empty<RoomSnapshot>()); Field("characters").SetValue(window, Enumerable.Range(0, 6).Select(i => Own("p" + i, "Probe " + i, 100 * i, 0, 1)).ToArray()); Call(window, "RenderParty"); Call(window, "RenderHero"); Settle();
+        low = Math.Floor(bottom - window.ActualHeight); window.Top = low; Settle(); Click(window, "AltToggle"); Settle(); Call(window, "SavePosition");
+        Check(window.Top < low && window.Top + window.ActualHeight <= bottom + 1 && PreferencesStore.Load().Top == low, $"your characters push the card from {low} to {window.Top}, which is not remembered: {PreferencesStore.Load().Top}");
+        Click(window, "AltToggle"); Settle(); Check(window.Top == low, $"closed, the card is back at {low}: {window.Top}");
+        var switching = new PacketCapture(); Field("capture").SetValue(window, switching); window.Attribution.GameKey = "?"; Call(window, "RenderHero"); Settle();
+        Check(Seen(window, "AltPanel") && window.Top < low, "opened by a character switch they push it too: " + window.Top);
+        window.Attribution.GameKey = "Probe 1|2304"; Call(window, "RenderHero"); Settle();
+        Check(!Seen(window, "AltPanel") && window.Top == low, $"and once the game named the next one the card is back at {low}: {window.Top}"); Field("capture").SetValue(window, null); window.Attribution.Reset();
+        Field("snapshots").SetValue(window, Array.Empty<RoomSnapshot>()); Field("rooms").SetValue(window, Array.Empty<Room>()); window.Link.Api = null; Field("characters").SetValue(window, Array.Empty<Character>()); Call(window, "RenderParty"); Call(window, "RenderHero"); window.Top = 200; Settle();
         // The window fits its content each time it shows (FitWindow): a fitting window is left as it is, and one whose
         // size missed its content (here size-to-content off and the window resized, as a resize from outside leaves it)
         // is fitted again when it shows, and the log says so.

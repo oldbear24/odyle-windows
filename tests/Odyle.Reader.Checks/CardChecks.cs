@@ -381,8 +381,8 @@ static partial class ReaderChecks
         altToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         var altRows = Alts(window).Select(r => r.Line).ToArray();
         Check(altPanel.Visibility == Visibility.Visible && altRows.Length == 2 && altRows[0] == trayRows[0] && altRows[1] == trayRows[1], "opened, it lists them as the tray does: " + string.Join(" | ", altRows));
-        var altSource = alts.ItemsSource; Call(window, "RenderHero");
-        Check(ReferenceEquals(altSource, alts.ItemsSource), "rendering the card again keeps the characters' rows");
+        var altItems = alts.Items.Cast<object>().ToArray(); Call(window, "RenderHero");
+        Check(altItems.Length == 2 && alts.Items.Cast<object>().SequenceEqual(altItems, ReferenceEqualityComparer.Instance), "rendering the card again keeps the characters' rows");
         // Hidden in the tray the card does not tick (#84); showing it renders it at once.
         Control<TextBlock>(window, "CaptureStatsLabel").Text = "hidden"; Call(window, "Tick");
         Check(Control<TextBlock>(window, "CaptureStatsLabel").Text == "hidden", "a hidden window's card does not tick");

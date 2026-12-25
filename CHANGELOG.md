@@ -5,9 +5,9 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 ## 1.10.0 · 2026-12-25
 
 ### New
-- **See which character to play first.** Open **Your characters** and choose **Natural cap soonest**: the character whose natural Odyle is full first comes first, however much Odyle from items the others hold. **Highest Odyle** keeps the order you know. Your choice is remembered on this PC and sorts the tray's list too.
-- **When each character is full.** Every row now says it: *full*, *≈ full in 1d 3h*, or why it cannot be told, for example *cap unknown* or *no reading*. The most urgent one says **play first** once its natural pool is full or fills within two days.
-- Each row shows the natural Odyle and what items added separately, *825+1,200*. A reading too old to go by says *stale*.
+- **See which character to play first.** Open **Your characters** and choose **Natural cap soonest**: the character whose natural pool has been full the longest comes first, then the ones that fill up next, however much Odyle from items they hold. **Highest Odyle** keeps the order you know. Your choice is remembered on this PC and sorts the tray's list too.
+- **When each character is full.** Every row now says it: *full*, *≈ full in 1d 3h*, or why it cannot be told, for example *cap unknown* or *no reading*. The most urgent one says **play first** once its natural pool is full or fills within two days. The character you are playing goes by its live reading.
+- Each row shows the natural Odyle and what items added separately, *825+1,200*. A character that has been full for more than a week by its last reading says *stale* and comes after the other full ones.
 
 ### Changed
 - **Your characters** keeps itself up to date while it is open, also with the reader stopped, and scrolls when you have many characters.

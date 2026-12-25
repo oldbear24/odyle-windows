@@ -101,10 +101,14 @@ public static class OdyleClock
     public static ClockState? Saved(Character c, DateTimeOffset now, ClockRules? rules) => c is { Confirmed: true, Parts: { } parts } && Readiness.Parse(c.LastReadingAt) is { } read
         ? Of(parts.Base, parts.Bonus, read, now, rules, c.RegenTick, c.NaturalMax, c.AnsweredCap) : null;
 
-    // Whether a saved reading is too old to go by: even an empty pool would have filled since, so the clock calls it full
-    // whatever was read. False without a clock.
-    public static bool Stale(Character c, DateTimeOffset now, ClockRules? rules) => c is { Confirmed: true, Parts: not null } && Readiness.Parse(c.LastReadingAt) is { } read
-        && Of(0, 0, read, now, rules, c.RegenTick, c.NaturalMax, c.AnsweredCap) is { Full: true };
+    // Since when a saved character's natural pool is full (at the smallest cap while that is open): the tick that filled it
+    // by the clock, or the reading that found it full, which may have come later. Null while it is not, or without a clock.
+    public static DateTimeOffset? FullSince(Character c, DateTimeOffset now, ClockRules? rules)
+    {
+        if (Saved(c, now, rules) is not { Full: true } clock || Readiness.Parse(c.LastReadingAt) is not { } read) return null;
+        var missing = clock.Cap - c.Parts!.Base;
+        return missing <= 0 ? read : Ticks(read, now, (rules ?? ClockRules.Default).TickHours, (int)Math.Ceiling(missing / (double)clock.Tick))[^1];
+    }
 
     // Readings that contradict the membership answer: the natural pool held more than the
     // answered cap (the membership started, most likely). The readings stay as read; the card

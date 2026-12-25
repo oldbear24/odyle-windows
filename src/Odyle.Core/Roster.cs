@@ -1,14 +1,17 @@
+using System.Globalization;
+
 namespace Odyle.Core;
 
 // One of the account's characters in the card's list. Odyle and Items are the game's two numbers of its last reading,
 // "825" and "+1,200" (the total alone when they are not known, "" without a reading), and Rest what follows them: its cubes
-// at the card's cost and when it was read. Time says when its natural pool is full, or why that is not known; Level is how
-// near that is, by the Odyle clock (None for a reading too old to go by). First: the one to play first. Hint is the tooltip.
-public sealed record RosterRow(string Name, string Odyle, string Items, string Rest, string Time, CapLevel Level, bool First, string Hint)
+// at the card's cost and when it was read. Time says when its natural pool is full, or why that is not known, and Said the
+// same where nothing around it tells what is full; Level is how near that is, by the Odyle clock (None for a reading too
+// old to go by). First: the one to play first. Hint is the tooltip. Id is the character's, which a row is followed by.
+public sealed record RosterRow(string Id, string Name, string Odyle, string Items, string Rest, string Time, string Said, CapLevel Level, bool First, string Hint)
 {
     public string Tag => First ? Localizer.T("play first") : "";
     // The whole row in words, for the tray menu and screen readers.
-    public string Line => string.Join(" · ", new[] { Name, Tag, Time, Odyle + Items + Rest }.Where(part => part.Length > 0));
+    public string Line => string.Join(" · ", new[] { Name, Tag, Said, Odyle + Items + Rest }.Where(part => part.Length > 0));
 }
 // Any: whether the toggle shows at all (with two or more characters). Rows are filled only while the list is open.
 public sealed record RosterView(bool Any, bool Open, string Title, RosterRow[] Rows)
@@ -22,10 +25,13 @@ public sealed record RosterView(bool Any, bool Open, string Title, RosterRow[] R
 public static class Roster
 {
     public const int Limit = 20;
+    // A reading gives advice until this long after its pool was full: a character left alone for longer is not being played,
+    // or is played without the reader, so it says "stale" and has neither the clock's colour nor the mark.
+    public static readonly TimeSpan Advises = TimeSpan.FromDays(7);
 
     // What is known of when a character's natural pool is full: it is, it will be, or why neither can be said.
     enum Pool { Full, Filling, CapUnknown, Paused, Unread, Unknown }
-    // FullAt only while Filling. Stale: the reading is too old to go by (OdyleClock.Stale).
+    // FullAt: since when it is full or when it will be, at the smallest cap while that is open. Stale: longer ago than Advises.
     sealed record Entry(Character Who, ClockState? Clock, Pool Pool, DateTimeOffset? FullAt, bool Stale);
 
     // The rows in their order, at most Limit of them; nameless records are left out. The one to play first is marked in
@@ -48,24 +54,29 @@ public static class Roster
     static IEnumerable<Character> Named(CardFacts card) => card.Characters.Where(c => c.CharacterName.Length > 0);
     static Entry Read(Character c, CardFacts card)
     {
-        var clock = OdyleClock.Saved(c, card.Now, card.Rules); var at = clock is { Settled: true, Full: false } ? clock.Fills.FirstOrDefault()?.At : null;
+        // The character being played goes by what the card shows, also before the server has it.
+        if (card.Live is { } live && live.CharacterId == c.Id)
+            c = c with { Value = live.Total, Confirmed = true, Parts = live is { Natural: { } natural, Items: { } items } ? new(natural, items) : null, LastReadingAt = live.At.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fffZ", CultureInfo.InvariantCulture) };
+        var clock = OdyleClock.Saved(c, card.Now, card.Rules); var at = clock is { Full: false } ? clock.Fills.FirstOrDefault()?.At : OdyleClock.FullSince(c, card.Now, card.Rules);
         var pool = !c.Confirmed ? Pool.Unread : card.Rules is { Paused: true } ? Pool.Paused : clock is null ? Pool.Unknown
             : !clock.Settled ? Pool.CapUnknown : clock.Full ? Pool.Full : at is null ? Pool.Unknown : Pool.Filling;
-        return new(c, clock, pool, at, OdyleClock.Stale(c, card.Now, card.Rules));
+        return new(c, clock, pool, at, card.Now - at > Advises);
     }
 
-    // By the cap: the full ones first (those only an old reading calls full after the others), then by when they are full,
-    // then those whose time is not known. Equal ones, and all of them without byCap, go by the highest Odyle, then the
-    // longest unread, then the name, so that the card and the tray always agree.
-    static Entry[] Sorted(Entry[] all, bool byCap) => all.OrderBy(e => !byCap ? 0 : e.Pool switch { Pool.Full => e.Stale ? 1 : 0, Pool.Filling => 2, _ => 3 }).ThenBy(e => byCap ? e.FullAt : null)
+    // By the cap: the full ones, longest first, and after them those with a stale reading; then the others by when they are
+    // full; then those with an open cap, by when they are full at the earliest; and last those the clock says nothing of.
+    // Equal ones, and all of them without byCap, go by the highest Odyle, then the longest unread, then the name, so that
+    // the card and the tray always agree.
+    static Entry[] Sorted(Entry[] all, bool byCap) => all.OrderBy(e => !byCap ? 0 : e.Pool switch { Pool.Full => 0, Pool.Filling => 2, Pool.CapUnknown => 3, _ => 5 } + (e.Stale ? 1 : 0)).ThenBy(e => byCap ? e.FullAt : null)
         .ThenByDescending(e => e.Who.Value).ThenBy(e => Readiness.Parse(e.Who.LastReadingAt) ?? DateTimeOffset.MinValue)
         .ThenBy(e => e.Who.CharacterName, StringComparer.Ordinal).ThenBy(e => e.Who.Id, StringComparer.Ordinal).ToArray();
 
     static RosterRow Row(Entry e, bool first, CardFacts card)
     {
         var c = e.Who; string Number(int value) => value.ToString("N0", Localizer.Culture);
-        var age = Readiness.Parse(c.LastReadingAt) is { } read ? Times.Age(read, card.Now) : "";
+        var age = Readiness.Parse(c.LastReadingAt) is { } read ? card.Now - read < TimeSpan.FromMinutes(1) ? Localizer.T("just now") : Times.Age(read, card.Now) : "";
         var rest = string.Join(" · ", new[] { " Odyle", Localizer.Tn(c.Value / card.PerCube, "{0} cube", "{0} cubes"), e.Stale ? Localizer.T("stale") : "", age }.Where(part => part.Length > 0));
+        var (time, said) = Time(e, card);
         // Where the pool stands and goes, in the card's words; else why the clock does not say.
         var why = e.Pool switch
         {
@@ -76,22 +87,27 @@ public static class Roster
         };
         var hint = string.Join("\n", new[]
         {
-            $"{c.CharacterName} · {c.Server}", first ? Localizer.T("The first of your characters to lose Odyle") : "",
+            $"{c.CharacterName} · {c.Server}", !first ? "" : e.Pool == Pool.Full ? Localizer.T("Full the longest of your characters, as far as the readings show") : Localizer.T("The next of your characters to lose Odyle, as far as the readings show"),
             c is { Confirmed: true, Parts: { } known } ? Localizer.T("natural {0:N0} · items {1:N0}", known.Base, known.Bonus) : "", why,
-            e.Stale ? Localizer.T("Read so long ago that even an empty pool would be full by now") : "",
+            e.Stale ? Localizer.T("This reading is too old to go by") : "",
         }.Where(part => part.Length > 0));
-        return !c.Confirmed ? new(c.CharacterName, "", "", "", Time(e, card), CapLevel.None, first, hint)
-            : new(c.CharacterName, Number(c.Parts?.Base ?? c.Value), c.Parts is { Bonus: > 0 and var items } ? "+" + Number(items) : "", rest, Time(e, card), e.Stale ? CapLevel.None : OdyleClock.Level(e.Clock, card.Now), first, hint);
+        return !c.Confirmed ? new(c.Id, c.CharacterName, "", "", "", time, said, CapLevel.None, first, hint)
+            : new(c.Id, c.CharacterName, Number(c.Parts?.Base ?? c.Value), c.Parts is { Bonus: > 0 and var items } ? "+" + Number(items) : "", rest, time, said, e.Stale ? CapLevel.None : OdyleClock.Level(e.Clock, card.Now), first, hint);
     }
     // "full" as read, or "≈" by the clock from an older reading. A time is only said while the clock knows it.
-    static string Time(Entry e, CardFacts card) => e.Pool switch
+    static (string Time, string Said) Time(Entry e, CardFacts card)
     {
-        Pool.Full => e.Clock is { Projected: true } ? "≈ " + Localizer.T("full") : Localizer.T("full"),
-        Pool.Filling when e.FullAt - card.Now < TimeSpan.FromMinutes(1) => Localizer.T("≈ full within a minute"),
-        Pool.Filling => Localizer.T("≈ full in {0}", Checklist.Remaining(e.FullAt!.Value - card.Now)),
-        Pool.CapUnknown => Localizer.T("cap unknown"),
-        Pool.Paused => Localizer.T("clock paused"),
-        Pool.Unread => Localizer.T("no reading"),
-        _ => Localizer.T("time unknown"),
-    };
+        static (string, string) Same(string text) => (text, text);
+        var about = e.Clock is { Projected: true } ? "≈ " : "";
+        switch (e.Pool)
+        {
+            case Pool.Full: return (about + Localizer.T("full"), about + Localizer.T("pool full"));
+            case Pool.Filling when e.FullAt - card.Now < TimeSpan.FromMinutes(1): return (Localizer.T("≈ full within a minute"), Localizer.T("≈ pool full within a minute"));
+            case Pool.Filling: var left = Checklist.Remaining(e.FullAt!.Value - card.Now); return (Localizer.T("≈ full in {0}", left), Localizer.T("≈ pool full in {0}", left));
+            case Pool.CapUnknown: return Same(Localizer.T("cap unknown"));
+            case Pool.Paused: return Same(Localizer.T("clock paused"));
+            case Pool.Unread: return Same(Localizer.T("no reading"));
+            default: return Same(Localizer.T("time unknown"));
+        }
+    }
 }

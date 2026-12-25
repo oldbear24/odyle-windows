@@ -333,6 +333,7 @@ public partial class MainWindow : Window
     private CardFacts Facts() => new(DateTimeOffset.UtcNow, serverOffset)
     {
         Connected = api is not null, Offline = Offline, AccountId = accountId, Characters = characters, Character = CurrentCharacter,
+        Live = capture is not null && attribution is { OwnerSaved: true, Latest: { } reading } && CurrentCharacter is { } played ? new(played.Id, reading.Total, reading.Base, reading.Bonus, attribution.LatestAt) : null,
         Rooms = rooms, Snapshots = snapshots, PerCube = odylePerCube, Rules = clockRules, Maps = maps,
     };
     private void ShowConnected(bool connected)
@@ -446,8 +447,8 @@ public partial class MainWindow : Window
     // The card's "Your characters" (W#17): with two or more characters, a toggle under the reading that lists them
     // (Roster), in the order chosen above them. altsOpened: opened by hand, so it stays open once the game named the next
     // character. The order only sorts the list: the character on the card is the one the game names (CurrentCharacter).
-    private sealed record AltRow(RosterRow Row, Brush Mark);
     private bool altsOpened;
+    private readonly System.Collections.ObjectModel.ObservableCollection<AltRow> alts = [];
     private void RenderAlts()
     {
         var roster = Roster.Show(Facts(), preferences.CharactersByCap, altsOpened, switching: capture is not null && attribution.GameKey == ReaderAttribution.UnknownOwner);
@@ -455,12 +456,14 @@ public partial class MainWindow : Window
         AltToggle.Content = roster.Toggle; System.Windows.Automation.AutomationProperties.SetName(AltToggle, roster.Title); System.Windows.Automation.AutomationProperties.SetName(AltScroll, roster.Title);
         AltByCap.IsChecked = preferences.CharactersByCap; AltByOdyle.IsChecked = !preferences.CharactersByCap;
         // A natural pool near its cap colours when it is full, as on the card.
-        ShowRows(AltList, roster.Open ? roster.Rows.Select(r => new AltRow(r, CapBrush(r.Level, "Muted"))).ToArray() : null);
+        AltList.ItemsSource ??= alts; AltRow.Update(alts, roster.Rows, r => CapBrush(r.Level, "Muted"));
         AltPanel.Visibility = roster.Open ? Visibility.Visible : Visibility.Collapsed;
     }
     private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltPanel.Visibility != Visibility.Visible; RenderAlts(); }
-    private void AltOrder_Click(object sender, RoutedEventArgs e)
+    // Chosen by a click, a key or a screen reader; the window showing the kept choice changes nothing.
+    private void AltOrder_Checked(object sender, RoutedEventArgs e)
     {
+        if (sender == AltByCap == preferences.CharactersByCap) return;
         PreferencesStore.Save(preferences = preferences with { CharactersByCap = sender == AltByCap });
         RenderAlts(); AltScroll.ScrollToTop();
     }
