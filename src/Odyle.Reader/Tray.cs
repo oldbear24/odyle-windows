@@ -76,7 +76,8 @@ internal sealed class Tray : IDisposable
         if (icons.TryGetValue(dot, out var known)) return known;
         try
         {
-            var color = ((System.Windows.Media.SolidColorBrush)brush(dot)).Color;
+            // Its own dark ring is under it, so it keeps the card's usual colours in a contrast theme too.
+            var color = Palette.Usual(brush(dot));
             using var bitmap = Drawn(null).ToBitmap();
             using (var g = System.Drawing.Graphics.FromImage(bitmap))
             {

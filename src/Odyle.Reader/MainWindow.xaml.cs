@@ -195,10 +195,10 @@ public partial class MainWindow : Window
         // Every second: a failure is logged once per distinct message and the next tick runs as usual (#83).
         clock.Tick += (_, _) => GuardedTick("The one-second tick", Tick);
         clock.Start();
-        if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed;
+        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged += WindowsChanged; }
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
         preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
-        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); RestorePosition();
+        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); if (!App.Headless) UseContrast(contrastTheme()); RestorePosition();
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
         // Odyle before (it is paired) hears of this one.
@@ -249,11 +249,12 @@ public partial class MainWindow : Window
     }
     private void RenderBackdrop()
     {
-        var supported = NativeWindows.Backdrop.Supported; var on = preferences.Acrylic && supported;
+        // A contrast theme's colours only read on its own background, so nothing shows through them.
+        var supported = NativeWindows.Backdrop.Supported; var on = preferences.Acrylic && supported && !Palette.Contrast;
         settings.AcrylicToggle.IsChecked = preferences.Acrylic; settings.AcrylicToggle.IsEnabled = supported;
         settings.AcrylicOpacityPanel.IsEnabled = on; settings.AcrylicOpacityLabel.Text = $"{preferences.AcrylicOpacity} %";
         if (Math.Abs(settings.AcrylicOpacityInput.Value - preferences.AcrylicOpacity) > 0.5) settings.AcrylicOpacityInput.Value = preferences.AcrylicOpacity;
-        settings.AcrylicNoteLabel.Visibility = supported ? Visibility.Collapsed : Visibility.Visible;
+        RenderSolidNote();
         // Compact mode's chips float over the game (variant C): the window is clear around them, with no blur, border,
         // corners or shadow; the card is the frosted (or solid) panel. Windows 11 draws the card's border, Windows 10 not.
         var solid = ((SolidColorBrush)Brush("Bg")).Color;
@@ -265,6 +266,13 @@ public partial class MainWindow : Window
         settings.Background = on ? new SolidColorBrush(Color.FromArgb((byte)Math.Round(preferences.AcrylicOpacity * 2.55), solid.R, solid.G, solid.B)) : Brush("Bg");
         settingsBackdrop.Use(new WindowInteropHelper(settings).Handle, on);
         if (whatsNew is { } news) { news.Background = settings.Background; newsBackdrop.Use(new WindowInteropHelper(news).Handle, on); }
+    }
+    // Under the see-through options, why the card shows nothing of what is behind it all the same.
+    private void RenderSolidNote()
+    {
+        settings.AcrylicNoteLabel.Text = !NativeWindows.Backdrop.Supported ? T("The acrylic background needs Windows 10 version 1803 or later.")
+            : Palette.Contrast && (preferences.Acrylic || preferences.FadeInGame) ? T("While a Windows contrast theme is on, the card stays solid and does not fade.") : "";
+        settings.AcrylicNoteLabel.Visibility = settings.AcrylicNoteLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     // The settings window is frameless like the card: its rounded corners and dark border, the plain blur while it is
     // dragged, and the background again each time it shows (Windows may drop a backdrop set before a window is shown).
@@ -804,7 +812,7 @@ public partial class MainWindow : Window
     }
     // Variant C draws no frame around floating chips: the chips of the players the game put with you carry the
     // party's or force's colour on their edge.
-    private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleFill"), row.Hint)
+    private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleDot"), row.Hint)
     { Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
     // The card's character's place, ticking with the clock: what your rooms see of it.
     private void RenderPlace()
@@ -1320,7 +1328,7 @@ public partial class MainWindow : Window
         announcement = next is { Text.Length: > 0 } ? next : null;
         // While the server pauses readers the card itself shows the announcement (RenderHero).
         if (announcement is not { } current || current.Text == hiddenAnnouncement || readerPaused && api is not null) { AnnouncementBar.Visibility = Visibility.Collapsed; return; }
-        AnnouncementText.Text = current.Text;
+        AnnouncementText.Text = (current.IsWarning ? Warns : "") + current.Text;
         AnnouncementBar.Background = Brush(current.IsWarning ? "PillAmber" : "PillLive");
         AnnouncementBar.BorderBrush = Brush(current.IsWarning ? "Amber" : "LineStrong");
         AnnouncementText.Foreground = Brush(current.IsWarning ? "Amber" : "Text");
@@ -1445,7 +1453,7 @@ public partial class MainWindow : Window
     private void SetStayOnTop(bool on, bool persist)
     {
         Topmost = on; tray.Pin.Checked = on; settings.StayOnTopToggle.IsChecked = on;
-        PinButton.Foreground = Brush(on ? "Mint" : "Muted"); PinButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
+        PinButton.Foreground = Brush(on ? "LitInk" : "Muted"); PinButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
         PinButton.ToolTip = on ? T("Pinned above other windows · click to unpin") : T("Stay on top of other windows, for example the game in windowed mode");
         if (persist) PreferencesStore.Save(preferences = preferences with { StayOnTop = on });
     }
@@ -1472,11 +1480,11 @@ public partial class MainWindow : Window
         settings.FadeInGameToggle.IsChecked = on; preferences = preferences with { FadeInGame = on };
         if (persist) PreferencesStore.Save(preferences);
         if (on) gameFocusTimer.Start(); else gameFocusTimer.Stop();
-        RenderFade();
+        RenderFade(); RenderSolidNote();
     }
     private void RenderFade()
     {
-        var fade = preferences.FadeInGame && !IsMouseOver && gameInFront();
+        var fade = preferences.FadeInGame && !Palette.Contrast && !IsMouseOver && gameInFront();
         // WPF takes the layered style off when it changes the window's style itself: it is put back.
         var handle = new WindowInteropHelper(this).Handle;
         var layered = NativeWindows.Layering.IsLayered(handle);
@@ -1558,7 +1566,9 @@ public partial class MainWindow : Window
             if (count is null) return;
             line.Inlines.Add(new System.Windows.Documents.Run(count.Lead) { Foreground = accent, FontWeight = FontWeights.Bold }); line.Inlines.Add(new System.Windows.Documents.Run(" " + count.Rest));
         }
-        Count(CompactRefill, shown.Tick, CapBrush(shown.Level, "Mint")); CompactRefill.Visibility = shown.Tick is null ? Visibility.Collapsed : Visibility.Visible;
+        // In a contrast theme no orange or red says that the natural pool is nearly full or full: a sign does.
+        var tick = !Palette.Contrast || shown.Level == CapLevel.None ? shown.Tick : shown.Tick is { } near ? near with { Lead = Warns + near.Lead } : shown.Level == CapLevel.Full ? new("⚠", T("full")) : null;
+        Count(CompactRefill, tick, CapBrush(shown.Level, "Mint")); CompactRefill.Visibility = tick is null ? Visibility.Collapsed : Visibility.Visible;
         Count(CompactRun, shown.Run, Brush("Amber")); CompactClock.Visibility = shown.Run is null ? Visibility.Collapsed : Visibility.Visible;
         CompactRun.ToolTip = nextRunCubes is { } cubes && shownRun.Next is { } next ? RunChip.CubesHint(next, cubes) : null;
         // The chips of your party and force follow your row; what each is stays in its tooltip.
@@ -1595,7 +1605,7 @@ public partial class MainWindow : Window
     {
         preferences = preferences with { ShowTasks = on };
         TasksPanel.Visibility = on && !compactMode ? Visibility.Visible : Visibility.Collapsed; settings.TasksToggle.IsChecked = on;
-        TasksButton.Foreground = Brush(on ? "Mint" : "Muted"); TasksButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
+        TasksButton.Foreground = Brush(on ? "LitInk" : "Muted"); TasksButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
         TasksButton.ToolTip = on ? T("Hide the daily & weekly tasks") : T("Show your daily & weekly tasks beside the card");
         if (persist) PreferencesStore.Save(preferences);
         RenderTasks(); if (on) _ = RefreshTasksAsync();
@@ -1667,6 +1677,21 @@ public partial class MainWindow : Window
         // What pushed it may have gone while it was hidden.
         if (resting.Pushed || sizedAway) { sizedAway = false; KeepOnScreen(); }
         NativeWindows.Repaint(source.Handle);
+    }
+    // ----- Windows' contrast themes (#16) -----
+    // A contrast theme (Windows' settings → Accessibility) puts its colours in place of the app's, also when it is switched
+    // while Odyle runs; what only a colour told then has a sign too (Warns, the hollow dot of a stale player, the ring's
+    // thin track). Windows says so on a system thread, several times for one switch, and also for much else.
+    private void WindowsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => GuardedTick("Following Windows' settings", () => UseContrast(contrastTheme())));
+    // The theme Windows has on; checks replace it.
+    private Func<ContrastTheme?> contrastTheme = Palette.OfWindows;
+    private static string Warns => Palette.Contrast ? "⚠ " : "";
+    private void UseContrast(ContrastTheme? theme)
+    {
+        if (theme == Palette.Theme) return;
+        Palette.Use(theme); NativeWindows.UseEdge(theme?.WindowText); Log.Info(theme is null ? "No Windows contrast theme is on." : "A Windows contrast theme is on; the app wears its colours.");
+        NativeWindows.DarkFrame(this); NativeWindows.DarkFrame(settings); if (whatsNew is { } news) NativeWindows.DarkFrame(news);
+        RenderBackdrop(); RenderFade(); ShowAnnouncement(announcement); RenderCompact();
     }
     // The window opens where it was last, while that is still on a connected screen;
     // otherwise centred as on a first start. Screens are converted with the system DPI,
@@ -2876,7 +2901,7 @@ public partial class MainWindow : Window
         // Quitting already (an update found at start while the user quits) is not repeated.
         if (quitting) return;
         quitting = true;
-        if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed;
+        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= WindowsChanged; }
         // A restart from the tray (an update at start with Windows) stays in the tray.
         var hidden = !IsVisible;
         SavePosition(); link.Heartbeat.Stop(); clock.Stop(); publishDelay.Stop(); partyTimer.Stop(); updates.Timer.Stop(); positionTimer.Stop(); link.RetryTimer.Stop(); npcapTimer.Stop(); traceTimer?.Stop(); WriteTrace();

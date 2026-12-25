@@ -1,48 +1,71 @@
-<Application x:Class="Odyle.Reader.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" ShutdownMode="OnExplicitShutdown">
+<Application x:Class="Odyle.Reader.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Odyle.Reader" xmlns:sys="clr-namespace:System;assembly=System.Runtime" ShutdownMode="OnExplicitShutdown">
 <Application.Resources>
-<!-- Palette -->
-<SolidColorBrush x:Key="Bg" Color="#0F1613"/>
-<SolidColorBrush x:Key="Panel" Color="#151E18"/>
-<SolidColorBrush x:Key="Raised" Color="#1C2820"/>
-<SolidColorBrush x:Key="Field" Color="#0B110E"/>
-<SolidColorBrush x:Key="Line" Color="#243029"/>
-<SolidColorBrush x:Key="LineStrong" Color="#3A5245"/>
-<SolidColorBrush x:Key="Mint" Color="#B5F2CD"/>
-<SolidColorBrush x:Key="MintSoft" Color="#7CC49C"/>
-<SolidColorBrush x:Key="MintInk" Color="#122419"/>
-<SolidColorBrush x:Key="Text" Color="#E9F3EC"/>
-<SolidColorBrush x:Key="Muted" Color="#93A99B"/>
-<SolidColorBrush x:Key="Faint" Color="#6B8274"/>
-<SolidColorBrush x:Key="Amber" Color="#E6CB8B"/>
-<SolidColorBrush x:Key="Rose" Color="#F2A6AB"/>
+<!-- Palette. Each colour, and what stands in its place while a Windows contrast theme is on (Odyle.Core.ShadeRole; Palette
+     swaps them all at once, also in windows that are open). Text has to read on every background it is used on: the
+     "contrast" check draws the windows and computes every pair. -->
+<SolidColorBrush x:Key="Bg" Color="{local:Shade #0F1613, Back}"/>
+<SolidColorBrush x:Key="Panel" Color="{local:Shade #151E18, Back}"/>
+<SolidColorBrush x:Key="Raised" Color="{local:Shade #1C2820, Back}"/>
+<SolidColorBrush x:Key="Field" Color="{local:Shade #0B110E, Back}"/>
+<SolidColorBrush x:Key="Line" Color="{local:Shade #243029, Text}"/>
+<SolidColorBrush x:Key="LineStrong" Color="{local:Shade #3A5245, Text}"/>
+<SolidColorBrush x:Key="Mint" Color="{local:Shade #B5F2CD, Accent}"/>
+<SolidColorBrush x:Key="MintSoft" Color="{local:Shade #7CC49C, Accent}"/>
+<SolidColorBrush x:Key="MintInk" Color="{local:Shade #122419, AccentInk}"/>
+<SolidColorBrush x:Key="Text" Color="{local:Shade #E9F3EC, Text}"/>
+<SolidColorBrush x:Key="TextSoft" Color="{local:Shade #D5E7DB, Text}"/>
+<SolidColorBrush x:Key="Muted" Color="{local:Shade #93A99B, Text}"/>
+<SolidColorBrush x:Key="Faint" Color="{local:Shade #7A9183, Text}"/>
+<SolidColorBrush x:Key="Amber" Color="{local:Shade #E6CB8B, Text}"/>
+<SolidColorBrush x:Key="Rose" Color="{local:Shade #F2A6AB, Text}"/>
 <!-- A natural pool near its cap (OdyleClock.Level): full within two days, and full or within the hour -->
-<SolidColorBrush x:Key="Orange" Color="#FFB65C"/>
-<SolidColorBrush x:Key="Red" Color="#FF7F87"/>
+<SolidColorBrush x:Key="Orange" Color="{local:Shade #FFB65C, Text}"/>
+<SolidColorBrush x:Key="Red" Color="{local:Shade #FF7F87, Text}"/>
 <!-- What items added to the Odyle: the blue ring around the card's, towards ClockRules.BonusCap -->
-<SolidColorBrush x:Key="Bonus" Color="#63B3FF"/>
-<SolidColorBrush x:Key="PillNeutral" Color="#1F2B24"/>
-<SolidColorBrush x:Key="PillLive" Color="#1F3A2A"/>
-<SolidColorBrush x:Key="PillAmber" Color="#3A3220"/>
-<SolidColorBrush x:Key="PillRose" Color="#3A2326"/>
+<SolidColorBrush x:Key="Bonus" Color="{local:Shade #63B3FF, Second}"/>
+<SolidColorBrush x:Key="PillNeutral" Color="{local:Shade #1F2B24, Back}"/>
+<SolidColorBrush x:Key="PillLive" Color="{local:Shade #1F3A2A, Back}"/>
+<SolidColorBrush x:Key="PillAmber" Color="{local:Shade #3A3220, Back}"/>
+<SolidColorBrush x:Key="PillRose" Color="{local:Shade #3A2326, Back}"/>
 <!-- Players in one party (blue) or one force (violet) in the game, framed as on the dashboard's room page: the label,
      the frame's edge, its fill behind compact mode's rows, and its lighter wash around the party list's cards -->
-<SolidColorBrush x:Key="PartyBand" Color="#8FC3EA"/>
-<SolidColorBrush x:Key="ForceBand" Color="#B9A7EE"/>
-<SolidColorBrush x:Key="PartyEdge" Color="#668FC3EA"/>
-<SolidColorBrush x:Key="ForceEdge" Color="#66B9A7EE"/>
-<SolidColorBrush x:Key="PartyTint" Color="#1C8FC3EA"/>
-<SolidColorBrush x:Key="ForceTint" Color="#14B9A7EE"/>
-<SolidColorBrush x:Key="PartyWash" Color="#128FC3EA"/>
-<SolidColorBrush x:Key="ForceWash" Color="#10B9A7EE"/>
+<SolidColorBrush x:Key="PartyBand" Color="{local:Shade #8FC3EA, Accent}"/>
+<SolidColorBrush x:Key="ForceBand" Color="{local:Shade #B9A7EE, Second}"/>
+<SolidColorBrush x:Key="PartyEdge" Color="{local:Shade #668FC3EA, Accent}"/>
+<SolidColorBrush x:Key="ForceEdge" Color="{local:Shade #66B9A7EE, Second}"/>
+<SolidColorBrush x:Key="PartyTint" Color="{local:Shade #1C8FC3EA, Clear}"/>
+<SolidColorBrush x:Key="ForceTint" Color="{local:Shade #14B9A7EE, Clear}"/>
+<SolidColorBrush x:Key="PartyWash" Color="{local:Shade #128FC3EA, Clear}"/>
+<SolidColorBrush x:Key="ForceWash" Color="{local:Shade #10B9A7EE, Clear}"/>
 <!-- Short captions in a monospaced face; rows barely raised, washed on hover; the rings' track; dividers; stale players -->
 <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Segoe UI</FontFamily>
-<SolidColorBrush x:Key="RowFill" Color="#08FFFFFF"/>
-<SolidColorBrush x:Key="RowEdge" Color="#17FFFFFF"/>
-<SolidColorBrush x:Key="RowHover" Color="#12FFFFFF"/>
-<SolidColorBrush x:Key="CellTrack" Color="#1CFFFFFF"/>
-<SolidColorBrush x:Key="Divider" Color="#14FFFFFF"/>
-<SolidColorBrush x:Key="StaleFill" Color="#8CE6CB8B"/>
-<SolidColorBrush x:Key="MintFill" Color="#29B5F2CD"/>
+<SolidColorBrush x:Key="RowFill" Color="{local:Shade #08FFFFFF, Clear}"/>
+<SolidColorBrush x:Key="RowEdge" Color="{local:Shade #17FFFFFF, Text}"/>
+<SolidColorBrush x:Key="RowHover" Color="{local:Shade #12FFFFFF, Clear}"/>
+<SolidColorBrush x:Key="CellTrack" Color="{local:Shade #1CFFFFFF, Text}"/>
+<SolidColorBrush x:Key="Divider" Color="{local:Shade #14FFFFFF, Text}"/>
+<SolidColorBrush x:Key="StaleFill" Color="{local:Shade #8CE6CB8B, Text}"/>
+<SolidColorBrush x:Key="StaleDot" Color="{local:Shade #8CE6CB8B, Back}"/>
+<!-- What is switched on: its fill and what stands on it; the focus; switches, sliders, ticks, lists and scrollbars; the logo -->
+<SolidColorBrush x:Key="MintFill" Color="{local:Shade #29B5F2CD, Accent}"/>
+<SolidColorBrush x:Key="LitInk" Color="{local:Shade #B5F2CD, AccentInk}"/>
+<SolidColorBrush x:Key="FocusEdge" Color="{local:Shade #B5F2CD, Text}"/>
+<SolidColorBrush x:Key="SwitchFill" Color="{local:Shade #2A3A30, Back}"/>
+<SolidColorBrush x:Key="Groove" Color="{local:Shade #2A3A30, Text}"/>
+<SolidColorBrush x:Key="TickEdge" Color="{local:Shade #4DFFFFFF, Text}"/>
+<SolidColorBrush x:Key="ItemHover" Color="{local:Shade #2A3D31, Clear}"/>
+<SolidColorBrush x:Key="ItemPicked" Color="{local:Shade #24362B, Clear}"/>
+<SolidColorBrush x:Key="ItemEdge" Color="{local:Shade #00FFFFFF, Accent}"/>
+<SolidColorBrush x:Key="ScrollThumb" Color="{local:Shade #3A4D41, Text}"/>
+<SolidColorBrush x:Key="MintHaze" Color="{local:Shade #2EB5F2CD, Clear}"/>
+<SolidColorBrush x:Key="FrameEdge" Color="{local:Shade #26352C, Text}"/>
+<SolidColorBrush x:Key="ChipDivider" Color="{local:Shade #1FFFFFFF, Text}"/>
+<SolidColorBrush x:Key="ChipHover" Color="{local:Shade #1FFFFFFF, Clear}"/>
+<!-- What else a contrast theme changes (Palette.Use sets them): the width of the focus, a line around the small dots, and
+     the card's controls, faint at rest. -->
+<Thickness x:Key="FocusLine">1.5</Thickness>
+<sys:Double x:Key="DotLine">0</sys:Double>
+<sys:Double x:Key="HeaderRest">0.35</sys:Double>
 <Style x:Key="Caps" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource Mono}"/><Setter Property="FontSize" Value="9.5"/><Setter Property="Foreground" Value="{StaticResource Muted}"/></Style>
 
 <!-- Text -->
@@ -51,12 +74,15 @@
 <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="FontSize" Value="10.5"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
 <Style x:Key="FieldLabel" TargetType="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="Margin" Value="2,0,0,5"/></Style>
 
+<!-- The keyboard's focus on switches, ticks, sliders and lists (Windows' own dashes are black, unseen on the dark card) -->
+<Style x:Key="FocusRing" TargetType="Control"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control"><Border BorderBrush="{StaticResource FocusEdge}" BorderThickness="1.5" CornerRadius="7" Margin="-3" Opacity="0.8"/></ControlTemplate></Setter.Value></Setter></Style>
+
 <!-- Buttons -->
 <Style TargetType="Button">
  <Setter Property="Background" Value="{StaticResource Mint}"/><Setter Property="Foreground" Value="{StaticResource MintInk}"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
  <Setter Property="Padding" Value="12,5"/><Setter Property="MinHeight" Value="30"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="Focusable" Value="True"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-  <Grid><Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" SnapsToDevicePixels="True"/><Border x:Name="Overlay" Background="White" Opacity="0" CornerRadius="7"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="1.5" CornerRadius="7" Opacity="0" Margin="-2"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/></Grid>
+  <Grid><Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" SnapsToDevicePixels="True"/><Border x:Name="Overlay" Background="White" Opacity="0" CornerRadius="7"/><Border x:Name="Focus" BorderBrush="{StaticResource FocusEdge}" BorderThickness="1.5" CornerRadius="7" Opacity="0" Margin="-2"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/></Grid>
   <ControlTemplate.Triggers>
    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Overlay" Property="Opacity" Value="0.09"/></Trigger>
    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Overlay" Property="Opacity" Value="0.18"/></Trigger>
@@ -65,8 +91,8 @@
   </ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
 </Style>
-<Style x:Key="Secondary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="Foreground" Value="#D5E7DB"/><Setter Property="BorderBrush" Value="{StaticResource LineStrong}"/><Setter Property="BorderThickness" Value="1"/></Style>
-<Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="Padding" Value="6,3"/><Setter Property="MinHeight" Value="0"/><Setter Property="FontWeight" Value="Normal"/><Setter Property="FontSize" Value="11"/></Style>
+<Style x:Key="Secondary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="Foreground" Value="{StaticResource TextSoft}"/><Setter Property="BorderBrush" Value="{StaticResource LineStrong}"/><Setter Property="BorderThickness" Value="1"/></Style>
+<Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="Padding" Value="6,3"/><Setter Property="MinHeight" Value="0"/><Setter Property="FontWeight" Value="Normal"/><Setter Property="FontSize" Value="11"/><Style.Triggers><Trigger Property="IsPressed" Value="True"><Setter Property="Foreground" Value="{StaticResource Text}"/></Trigger></Style.Triggers></Style>
 <Style x:Key="GhostDanger" TargetType="Button" BasedOn="{StaticResource Ghost}"><Setter Property="Foreground" Value="{StaticResource Rose}"/></Style>
 <!-- Header toggles drawn with Windows' own icon font; mint while active -->
 <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource Ghost}"><Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="6,3"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
@@ -80,10 +106,10 @@
 <Style x:Key="ChoiceWord" TargetType="RadioButton">
  <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontSize" Value="10.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="6,2"/><Setter Property="KeyboardNavigation.AcceptsReturn" Value="True"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-  <Grid><Border x:Name="Bd" Background="Transparent" CornerRadius="6"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="1" CornerRadius="6" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/></Grid>
+  <Grid><Border x:Name="Bd" Background="Transparent" CornerRadius="6"/><Border x:Name="Focus" BorderBrush="{StaticResource FocusEdge}" BorderThickness="1" CornerRadius="6" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/></Grid>
   <ControlTemplate.Triggers>
    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}"/></Trigger>
-   <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource MintFill}"/><Setter Property="Foreground" Value="{StaticResource Mint}"/></Trigger>
+   <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource MintFill}"/><Setter Property="Foreground" Value="{StaticResource LitInk}"/></Trigger>
    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Opacity" Value="0.8"/></Trigger>
   </ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
@@ -105,9 +131,9 @@
 
 <!-- Toggle switch -->
 <Style TargetType="CheckBox">
- <Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+ <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-  <DockPanel Background="Transparent"><Grid DockPanel.Dock="Left" Width="28" Height="16" VerticalAlignment="Center" Margin="0,0,8,0"><Border x:Name="Track" CornerRadius="8" Background="#2A3A30" BorderBrush="{StaticResource LineStrong}" BorderThickness="1"/><Ellipse x:Name="Knob" Width="10" Height="10" Fill="{StaticResource Muted}" HorizontalAlignment="Left" Margin="3,0,0,0"/></Grid><ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources></ContentPresenter></DockPanel>
+  <DockPanel Background="Transparent"><Grid DockPanel.Dock="Left" Width="28" Height="16" VerticalAlignment="Center" Margin="0,0,8,0"><Border x:Name="Track" CornerRadius="8" Background="{StaticResource SwitchFill}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1"/><Ellipse x:Name="Knob" Width="10" Height="10" Fill="{StaticResource Muted}" HorizontalAlignment="Left" Margin="3,0,0,0"/></Grid><ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources></ContentPresenter></DockPanel>
   <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{StaticResource Mint}"/><Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource Mint}"/><Setter TargetName="Knob" Property="Fill" Value="{StaticResource MintInk}"/><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -115,7 +141,7 @@
 
 <!-- Progress track -->
 <Style TargetType="ProgressBar">
- <Setter Property="Height" Value="6"/><Setter Property="Background" Value="#243029"/><Setter Property="Foreground" Value="{StaticResource Mint}"/><Setter Property="BorderThickness" Value="0"/>
+ <Setter Property="Height" Value="6"/><Setter Property="Background" Value="{StaticResource Line}"/><Setter Property="Foreground" Value="{StaticResource Mint}"/><Setter Property="BorderThickness" Value="0"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ProgressBar"><Grid><Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/><Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left"/></Grid></ControlTemplate></Setter.Value></Setter>
 </Style>
 
@@ -127,7 +153,7 @@
  <Setter Property="Background" Value="{StaticResource RowFill}"/><Setter Property="BorderBrush" Value="{StaticResource RowEdge}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Foreground" Value="{StaticResource Text}"/>
  <Setter Property="Padding" Value="9,6,6,7"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FontSize" Value="12"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-  <Grid><Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/><Border x:Name="Wash" Background="{StaticResource RowHover}" CornerRadius="8" Opacity="0"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="1.5" CornerRadius="8" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Grid>
+  <Grid><Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/><Border x:Name="Wash" Background="{StaticResource RowHover}" CornerRadius="8" Opacity="0"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="{DynamicResource FocusLine}" CornerRadius="8" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Grid>
   <ControlTemplate.Triggers>
    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Wash" Property="Opacity" Value="1"/></Trigger>
    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Opacity" Value="0.8"/></Trigger>
@@ -136,15 +162,15 @@
 </Style>
 
 <!-- Variant C (HUD): glass tiles, the panel's mint edge, party rows without chrome and round ticks -->
-<SolidColorBrush x:Key="TileFill" Color="#0AFFFFFF"/>
-<SolidColorBrush x:Key="TileEdge" Color="#12FFFFFF"/>
+<SolidColorBrush x:Key="TileFill" Color="{local:Shade #0AFFFFFF, Clear}"/>
+<SolidColorBrush x:Key="TileEdge" Color="{local:Shade #12FFFFFF, Text}"/>
 <!-- Compact mode's floating chips: dark enough to read over any game, edged faintly, in blue for a party, violet for a force -->
-<SolidColorBrush x:Key="ChipFill" Color="#F2182220"/>
+<SolidColorBrush x:Key="ChipFill" Color="{local:Shade #F2182220, Back}"/>
 <!-- A tile edged in mint: the running version in What's new -->
-<SolidColorBrush x:Key="MintEdge" Color="#4DB5F2CD"/>
-<SolidColorBrush x:Key="ChipEdge" Color="#17FFFFFF"/>
-<SolidColorBrush x:Key="PartyChipEdge" Color="#998FC3EA"/>
-<SolidColorBrush x:Key="ForceChipEdge" Color="#99B9A7EE"/>
+<SolidColorBrush x:Key="MintEdge" Color="{local:Shade #4DB5F2CD, Accent}"/>
+<SolidColorBrush x:Key="ChipEdge" Color="{local:Shade #17FFFFFF, Text}"/>
+<SolidColorBrush x:Key="PartyChipEdge" Color="{local:Shade #998FC3EA, Accent}"/>
+<SolidColorBrush x:Key="ForceChipEdge" Color="{local:Shade #99B9A7EE, Second}"/>
 <!-- A floating chip: a capsule a shade lighter than dark game scenes, a hairline edge and a soft shadow beneath -->
 <Style x:Key="FloatChip" TargetType="Border">
  <Setter Property="Background" Value="{StaticResource ChipFill}"/><Setter Property="BorderBrush" Value="{StaticResource ChipEdge}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="999"/>
@@ -156,17 +182,17 @@
 <Style x:Key="TileButton" TargetType="Button">
  <Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="9,6,9,7"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-  <Grid><Border Background="{StaticResource TileFill}" BorderBrush="{StaticResource TileEdge}" BorderThickness="1" CornerRadius="10"/><Border x:Name="Wash" Background="{StaticResource RowHover}" CornerRadius="10" Opacity="0"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="1.5" CornerRadius="10" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Grid>
+  <Grid><Border Background="{StaticResource TileFill}" BorderBrush="{StaticResource TileEdge}" BorderThickness="1" CornerRadius="10"/><Border x:Name="Wash" Background="{StaticResource RowHover}" CornerRadius="10" Opacity="0"/><Border x:Name="Focus" BorderBrush="{StaticResource Mint}" BorderThickness="{DynamicResource FocusLine}" CornerRadius="10" Opacity="0"/><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Grid>
   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Wash" Property="Opacity" Value="1"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Opacity" Value="0.8"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger></ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
 </Style>
 <Style x:Key="HudRow" TargetType="Button" BasedOn="{StaticResource RowButton}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="7,5,8,5"/></Style>
 <Style x:Key="RoundTick" TargetType="CheckBox">
- <Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="6,5"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+ <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="6,5"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
   <Border x:Name="Row" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
    <DockPanel>
-    <Border x:Name="Box" DockPanel.Dock="Left" Width="16" Height="16" CornerRadius="8" Background="Transparent" BorderBrush="#4DFFFFFF" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,10,0">
+    <Border x:Name="Box" DockPanel.Dock="Left" Width="16" Height="16" CornerRadius="8" Background="Transparent" BorderBrush="{StaticResource TickEdge}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,10,0">
      <Path x:Name="Mark" Data="M3.5,8 L6.5,11 L12.5,5" Stroke="{StaticResource MintInk}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Opacity="0"/>
     </Border>
     <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
@@ -184,10 +210,10 @@
 <!-- Slider (the acrylic opacity): a thin track filled in mint up to a round thumb -->
 <Style x:Key="SliderThumb" TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Grid Width="14" Height="14" Background="Transparent"><Ellipse x:Name="Knob" Fill="{StaticResource Mint}" Stroke="{StaticResource Bg}" StrokeThickness="2"/></Grid><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Knob" Property="Fill" Value="{StaticResource Text}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style TargetType="Slider">
- <Setter Property="Focusable" Value="True"/><Setter Property="Cursor" Value="Hand"/><Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="MinHeight" Value="20"/>
+ <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/><Setter Property="Focusable" Value="True"/><Setter Property="Cursor" Value="Hand"/><Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="MinHeight" Value="20"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
   <Grid VerticalAlignment="Center" Background="Transparent">
-   <Border Height="4" CornerRadius="2" Background="#2A3A30"/>
+   <Border Height="4" CornerRadius="2" Background="{StaticResource Groove}"/>
    <Track x:Name="PART_Track">
     <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Height="4" CornerRadius="2" Background="{StaticResource Mint}"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
     <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
@@ -202,7 +228,7 @@
 <Style x:Key="ScrollStep" TargetType="RepeatButton"><Setter Property="Focusable" Value="False"/><Setter Property="Background" Value="Transparent"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="{TemplateBinding Background}"/></ControlTemplate></Setter.Value></Setter></Style>
 <Style TargetType="ScrollBar">
  <Setter Property="Width" Value="10"/><Setter Property="Background" Value="Transparent"/>
- <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="{TemplateBinding Background}"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" ViewportSize="{TemplateBinding ViewportSize}" Value="{Binding Value, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"><Track.DecreaseRepeatButton><RepeatButton x:Name="BeforeThumb" Style="{StaticResource ScrollStep}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#3A4D41" CornerRadius="4" Margin="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton x:Name="AfterThumb" Style="{StaticResource ScrollStep}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton></Track></Grid><ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/><Setter TargetName="BeforeThumb" Property="Command" Value="ScrollBar.PageLeftCommand"/><Setter TargetName="AfterThumb" Property="Command" Value="ScrollBar.PageRightCommand"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="{TemplateBinding Background}"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" ViewportSize="{TemplateBinding ViewportSize}" Value="{Binding Value, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"><Track.DecreaseRepeatButton><RepeatButton x:Name="BeforeThumb" Style="{StaticResource ScrollStep}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{StaticResource ScrollThumb}" CornerRadius="4" Margin="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton x:Name="AfterThumb" Style="{StaticResource ScrollStep}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton></Track></Grid><ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/><Setter TargetName="BeforeThumb" Property="Command" Value="ScrollBar.PageLeftCommand"/><Setter TargetName="AfterThumb" Property="Command" Value="ScrollBar.PageRightCommand"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 
 <!-- Expander rows -->
@@ -221,10 +247,10 @@
 <!-- Selectors -->
 <Style TargetType="ComboBoxItem">
  <Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="Padding" Value="9,6"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
- <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Border x:Name="ItemBorder" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="6"><ContentPresenter ClipToBounds="True"/></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#2A3D31"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="#24362B"/><Setter Property="Foreground" Value="{StaticResource Mint}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Border x:Name="ItemBorder" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="6"><Grid><ContentPresenter ClipToBounds="True"/><Border x:Name="Edge" BorderBrush="{StaticResource ItemEdge}" BorderThickness="2" CornerRadius="6" Margin="-9,-6" Opacity="0"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource ItemHover}"/><Setter TargetName="Edge" Property="Opacity" Value="1"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource ItemPicked}"/><Setter Property="Foreground" Value="{StaticResource Mint}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 <Style TargetType="ComboBox">
- <Setter Property="Background" Value="{StaticResource Field}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="MinHeight" Value="30"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="9,5"/><Setter Property="MaxDropDownHeight" Value="240"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+ <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/><Setter Property="Background" Value="{StaticResource Field}"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="MinHeight" Value="30"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="9,5"/><Setter Property="MaxDropDownHeight" Value="240"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid>
   <ToggleButton x:Name="SelectorButton" Focusable="False" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Cursor="Hand"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="SelectorBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" SnapsToDevicePixels="True"><TextBlock Text="⌄" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,3"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectorBorder" Property="BorderBrush" Value="{StaticResource LineStrong}"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="SelectorBorder" Property="BorderBrush" Value="{StaticResource Mint}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
   <ContentPresenter Margin="9,4,26,4" IsHitTestVisible="False" ClipToBounds="True" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>

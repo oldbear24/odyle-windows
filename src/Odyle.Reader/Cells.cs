@@ -37,7 +37,8 @@ public sealed class Ring : FrameworkElement
         var size = Math.Min(ActualWidth, ActualHeight); var thickness = Math.Min(Thickness, size / 2);
         if (size <= thickness * 2) return;
         var center = new Point(ActualWidth / 2, ActualHeight / 2); var radius = (size - thickness) / 2;
-        drawingContext.DrawEllipse(null, new Pen(Track, thickness), center, radius, radius);
+        // In a contrast theme the track is a hairline: how full the ring is shows by its width, not by a second colour.
+        drawingContext.DrawEllipse(null, new Pen(Track, Palette.Contrast ? 1 : thickness), center, radius, radius);
         var part = Math.Clamp(Value, 0, 100) / 100;
         if (part <= 0) return;
         var pen = new Pen(Fill, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };

@@ -8,7 +8,7 @@
       rings. The controls light up while the pointer is on the card. The glass frame reaches over the whole window, so the
       acrylic background (Settings → Window) shows wherever the window's background lets it through. -->
  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="-1" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
- <Border x:Name="RootBorder" BorderBrush="#26352C" BorderThickness="0" PreviewMouseDown="Card_PreviewMouseDown">
+ <Border x:Name="RootBorder" BorderBrush="{StaticResource FrameEdge}" BorderThickness="0" PreviewMouseDown="Card_PreviewMouseDown">
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="CardColumn" Width="310"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <!-- Compact mode, as floating chips: your pill (ring, name, Odyle, cubes and the next +15), then a chip for each
@@ -22,8 +22,8 @@
      <DataTemplate DataType="{x:Type local:CompactMate}">
       <local:PillBorder Margin="0,6,6,0" Style="{StaticResource FloatChip}" BorderBrush="{Binding Edge}" Padding="9,5,11,5" ToolTip="{Binding Hint}">
        <StackPanel Orientation="Horizontal">
-        <Ellipse Width="6" Height="6" Fill="{Binding Dot}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-        <TextBlock Text="{Binding Name}" Foreground="#D5E7DB" FontSize="11.5" VerticalAlignment="Center" MaxWidth="110" TextTrimming="CharacterEllipsis"/>
+        <Ellipse Width="6" Height="6" Fill="{Binding Dot}" Stroke="{StaticResource Text}" StrokeThickness="{DynamicResource DotLine}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+        <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextSoft}" FontSize="11.5" VerticalAlignment="Center" MaxWidth="110" TextTrimming="CharacterEllipsis"/>
         <TextBlock Text="{Binding Value}" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold" FontSize="11.5" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="7,0,0,0"/>
        </StackPanel>
       </local:PillBorder>
@@ -49,11 +49,11 @@
          <TextBlock x:Name="CompactCubes" FontSize="11" Foreground="{StaticResource Muted}"/>
          <TextBlock x:Name="CompactState" FontSize="9.5" FontWeight="SemiBold" Visibility="Collapsed"/>
         </StackPanel>
-        <Border Width="1" Height="16" Background="#1FFFFFFF" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=CompactRefill}"/>
+        <Border Width="1" Height="16" Background="{StaticResource ChipDivider}" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=CompactRefill}"/>
         <TextBlock x:Name="CompactRefill" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="10,0,0,0"/>
         <Button Content="&#xE740;" FontSize="10" Margin="8,0,0,0" Click="Expand_Click" ToolTip="Full card">
          <Button.Style><Style TargetType="Button" BasedOn="{StaticResource HeaderButton}"><Setter Property="Width" Value="22"/><Setter Property="Height" Value="22"/><Setter Property="Background" Value="Transparent"/></Style></Button.Style>
-         <Button.Template><ControlTemplate TargetType="Button"><Grid><Ellipse x:Name="Face" Fill="{TemplateBinding Background}"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Fill" Value="#1FFFFFFF"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
+         <Button.Template><ControlTemplate TargetType="Button"><Grid><Ellipse x:Name="Face" Fill="{TemplateBinding Background}"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Fill" Value="{StaticResource ChipHover}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
         </Button>
        </StackPanel>
       </local:PillBorder>
@@ -81,7 +81,7 @@
    <!-- The controls, faint until the pointer is on the card: pin above other windows, the checklist, compact mode,
         settings and close to the tray. Drag the window here. -->
    <DockPanel Margin="14,10,10,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-    <DockPanel.Style><Style TargetType="DockPanel"><Setter Property="Opacity" Value="0.35"/><Style.Triggers>
+    <DockPanel.Style><Style TargetType="DockPanel"><Setter Property="Opacity" Value="{DynamicResource HeaderRest}"/><Style.Triggers>
      <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
     </Style.Triggers></Style></DockPanel.Style>
@@ -91,10 +91,11 @@
     <Button x:Name="TasksButton" DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="&#xE73A;" Click="Tasks_Click" ToolTip="Show your daily &amp; weekly tasks beside the card"/>
     <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="&#xE718;" Click="Pin_Click" ToolTip="Stay on top of other windows"/>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-     <Viewbox Width="13" Height="13" Margin="0,0,7,0"><Canvas Width="24" Height="24"><Path Data="M12 2 L20 12 L12 22 L4 12 Z" Fill="#2EB5F2CD" Stroke="{StaticResource Mint}" StrokeThickness="2" StrokeLineJoin="Round"/><Path Data="M12 2 V22 M4 12 L12 15.6 L20 12" Stroke="{StaticResource Mint}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
-     <TextBlock x:Name="AccountLabel" Style="{StaticResource Caps}" FontSize="10" Text="NOT CONNECTED" VerticalAlignment="Center" MaxWidth="130" TextTrimming="CharacterEllipsis"/>
+     <Viewbox Width="13" Height="13"><Canvas Width="24" Height="24"><Path Data="M12 2 L20 12 L12 22 L4 12 Z" Fill="{StaticResource MintHaze}" Stroke="{StaticResource Mint}" StrokeThickness="2" StrokeLineJoin="Round"/><Path Data="M12 2 V22 M4 12 L12 15.6 L20 12" Stroke="{StaticResource Mint}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </StackPanel>
    </DockPanel>
+   <!-- What is wrong, in a word: beside the logo, but not faint with the controls -->
+   <TextBlock x:Name="AccountLabel" Style="{StaticResource Caps}" FontSize="10" Text="NOT CONNECTED" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="34,10,0,0" MaxWidth="130" TextTrimming="CharacterEllipsis"/>
 
    <StackPanel Grid.Row="1" Margin="14,8,14,12">
     <!-- Announcement from the server (Server controls on the dashboard's superuser pages) -->
@@ -236,7 +237,7 @@
     <!-- One row: where the character was last seen, while you share your location with your rooms (on the dashboard),
          and the account's characters (W#17), on demand and by itself while the game switches characters -->
     <DockPanel>
-     <Button x:Name="AltToggle" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="AltToggle_Click" Visibility="Collapsed" VerticalAlignment="Center" Margin="6,6,-4,0" Padding="4,1" FontSize="10.5" Foreground="{StaticResource Muted}"/>
+     <Button x:Name="AltToggle" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="AltToggle_Click" Visibility="Collapsed" VerticalAlignment="Center" Margin="6,6,-4,0" Padding="4,1" FontSize="10.5"/>
      <TextBlock x:Name="PlaceLabel" FontSize="10.5" Foreground="{StaticResource Muted}" Margin="2,8,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"><Run Text="&#xE707; " FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"/><Run x:Name="PlaceText"/></TextBlock>
     </DockPanel>
     <!-- Their order, then each with when its natural pool is full (coloured near its cap, as above; the most urgent one is
@@ -289,7 +290,7 @@
      <StackPanel>
       <TextBlock Text="Start Odyle with Windows? It waits in the tray, so the reader runs before you log into the game." TextWrapping="Wrap" FontSize="11"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,5,0,0">
-       <Button Style="{StaticResource Ghost}" Content="No thanks" Click="DeclineAutostart_Click" VerticalAlignment="Center" Margin="0,0,4,0"/>
+       <Button Style="{StaticResource Ghost}" Foreground="{StaticResource TextSoft}" Content="No thanks" Click="DeclineAutostart_Click" VerticalAlignment="Center" Margin="0,0,4,0"/>
        <Button Style="{StaticResource Secondary}" Content="Start with Windows" Click="AcceptAutostart_Click" MinHeight="22" Padding="10,2" FontSize="11" ToolTip="Starts Odyle in the tray when you sign in to Windows"/>
       </StackPanel>
      </StackPanel>
