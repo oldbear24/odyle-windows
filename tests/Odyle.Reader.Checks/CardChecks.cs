@@ -58,7 +58,8 @@ static partial class ReaderChecks
         state.NameDue = true;
         Check(!state.TakeOver(handed, now) && state.OwnerKey == "", "a hand-over is not taken after the game loaded a character");
         state.Reset();
-        Check(state.TakeOver(handed, now) && state.OwnerKey == "Hero|2304" && state.DetectedKey == "Hero|2304" && state.Latest is { Total: 390 }, "otherwise the handed-over character and its value are taken over");
+        state.ConnectionRead = false;
+        Check(state.TakeOver(handed, now) && state.OwnerKey == "Hero|2304" && state.DetectedKey == "Hero|2304" && state.Latest is { Total: 390 } && state.InPlay, "otherwise the handed-over character and its value are taken over, and it is played on");
         delay.Stop();
     }
     // The Discord status around a character switch (#121): the character before never stays while the game has not named

@@ -5,9 +5,10 @@ public sealed record LiveReading(string CharacterId, int Total, int? Natural, in
 {
     // How far the two clocks and the way to the server may put the same moment apart.
     public static readonly TimeSpan Slack = TimeSpan.FromMinutes(1);
-    // Whether the server has a newer reading of the character, from another PC: this one stays on the card after the game
-    // closed here. At is this PC's clock and LastReadingAt the server's, which says when the value changed or was sent, so
-    // the same numbers saved later than read here are this reading.
+    // Whether the server has a newer reading of the character, from another PC. Only asked while the character is not played
+    // here: At is when the value last changed, not when it was last seen, so in play an old one is still what it has. At is
+    // this PC's clock and LastReadingAt the server's, which says when the value changed or was sent, so the same numbers
+    // saved later than read here are this reading.
     public bool Superseded(Character saved, TimeSpan serverOffset) => saved is { Confirmed: true } && Readiness.Parse(saved.LastReadingAt) is { } read
         && read > At + serverOffset + Slack && !(saved.Value == Total && (Natural is null || saved.Parts?.Base == Natural));
 }

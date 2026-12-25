@@ -328,9 +328,13 @@ public partial class MainWindow : Window
     };
     private Brush Brush(string key) => (Brush)FindResource(key);
     private Character? CurrentCharacter => Array.Find(characters, c => c.Id == currentCharacterId);
-    // The reading the card shows: the one decoded last while the reader runs, until the server has a newer one of its
-    // character from another PC (LiveReading.Superseded); then the saved one shows, as without the reader.
-    private PacketCandidate? Reading => capture is null || attribution.Latest is not { } latest || Played(latest) is { } played && played.Superseded(CurrentCharacter!, serverOffset) ? null : latest;
+    // The reading the card shows: the one decoded last while the reader runs. The saved one shows instead, as without the
+    // reader, once the character is no longer played here and was read on another PC since.
+    private PacketCandidate? Reading => capture is null || ReadElsewhere ? null : attribution.Latest;
+    private bool ReadElsewhere => !attribution.InPlay && attribution.Latest is { } latest && Played(latest) is { } played && played.Superseded(CurrentCharacter!, serverOffset);
+    // What is sent again (a new session, traffic, a name) is not that older reading. A reading just decoded is always sent,
+    // and so is any while the server's time is not known: then the two cannot be compared.
+    private bool SendsAgain => attribution.Latest is not null && !(ReadElsewhere && serverOffset != default);
     private LiveReading? Played(PacketCandidate reading) => attribution.OwnerSaved && CurrentCharacter is { } character ? new(character.Id, reading.Total, reading.Base, reading.Bonus, attribution.LatestAt) : null;
     // What the window knows now, for the classes that decide what the card shows (RunCard, ChecklistCard, Roster, PartyCard,
     // CompactCard); made anew for each render.
@@ -532,7 +536,7 @@ public partial class MainWindow : Window
         // The blue ring: what items added, of the most they can hold (the server's rules), for the value the card shows.
         BonusTrack.Value = value is null ? 0 : OdyleClock.BonusPart(items, clockRules) * 100;
         var split = (connected || offline) && natural is { } n && items is { } i ? T("natural {0:N0} · items {1:N0}", n, i) : "";
-        if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && (reading is null || owned)) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
+        if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && owned) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
         SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0);
         if (checklist.Loaded && CurrentCharacter?.Id != renderedTasksCharacter) RenderTasks();
         // A character your rooms cannot see: you might think the party sees you when it does not.
@@ -2158,7 +2162,7 @@ public partial class MainWindow : Window
             // A snapshot still waiting for its owner belongs to the character just named, and so do its key counts.
             attribution.Claim(key);
             if (attribution.DetectedKey == key && currentCharacterId.Length > 0) { keys.Named(currentCharacterId); RenderKeys(); ScheduleKeys(); }
-            if (attribution.Latest is not null) await PublishCoreAsync();
+            if (SendsAgain) await PublishCoreAsync();
             RenderHero();
         }
         catch (Exception error)
@@ -2599,8 +2603,13 @@ public partial class MainWindow : Window
         activeCharacterId = ""; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue;
         Log.Info("Started a new publisher session."); NoteServerVersion(); Status(""); NoteReaderPause(session.ReaderPaused); NoteShareLocation(session.ShareLocation); NotePvpStats(session.PvpStats); NoteShareTeammates(session.ShareTeammates);
         if (readerPaused) await FollowReaderPauseAsync();
-        // One the server has a newer reading for is not sent again over it.
-        if (Reading is not null) await PublishCoreAsync();
+        // The character may have been played on another PC while this one had no connection.
+        if (attribution.Latest is not null && !attribution.InPlay)
+        {
+            try { var mine = await current.GetCharactersAsync(); if (api != current) return; characters = mine; }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { Log.Warn("The characters could not be read again: " + error.Message); }
+        }
+        if (capture is not null && SendsAgain) await PublishCoreAsync();
         // The key counts and the membership's end go again under the new session.
         ScheduleKeys();
         _ = SendMembershipAsync();
@@ -2621,10 +2630,11 @@ public partial class MainWindow : Window
             {
                 var bytes = running.GameBytes; var alive = bytes > lastGameBytes; lastGameBytes = bytes;
                 // Re-sends only after the reading went stale; otherwise the heartbeat below keeps it live.
-                if (alive) await PublishCoreAsync();
-                else if (activeCharacterId.Length > 0) { await InvalidateActiveAsync(); SetReaderState(ReaderState.Stale, T("No readable game packets for 20 seconds · the last value is kept but marked stale.")); RenderHero(); }
+                if (alive) { if (SendsAgain) await PublishCoreAsync(); }
+                else if (activeCharacterId.Length > 0) { await InvalidateActiveAsync(); SetReaderState(ReaderState.Stale, T("No readable game packets for 20 seconds · the last value read here is stale.")); RenderHero(); }
             }
             var answer = await api.HeartbeatAsync(link.SessionId, activeCharacterId.Length > 0 ? activeCharacterId : null, ReaderStatus(), gameVersion); link.LastTick = DateTimeOffset.UtcNow;
+            if (Readiness.Parse(answer.ServerNow) is { } server) serverOffset = server - link.LastTick;
             // A server updated while the app runs says so within one heartbeat.
             NoteServerVersion();
             // The pause switch reaches every paired app within one heartbeat, both ways.

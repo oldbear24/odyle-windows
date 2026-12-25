@@ -233,7 +233,7 @@ public static class Czech
         ["Odyle needs an update to keep reading · Restart to update installs it."] = "Odyle potřebuje aktualizaci, aby mohlo dál číst · nainstaluješ ji tlačítkem Aktualizovat.",
         ["Odyle needs an update to keep reading · it looks for one every hour."] = "Odyle potřebuje aktualizaci, aby mohlo dál číst · hledá ji každou hodinu.",
         ["The server refused the reading: {0}"] = "Server hodnotu odmítl: {0}", ["Connection problem"] = "Problém se spojením", ["Could not send the reading: {0}"] = "Hodnotu se nepodařilo odeslat: {0}",
-        ["No readable game packets for 20 seconds · the last value is kept but marked stale."] = "20 sekund žádné čitelné pakety ze hry · poslední hodnota zůstává, ale je označená jako starší.",
+        ["No readable game packets for 20 seconds · the last value read here is stale."] = "20 sekund žádné čitelné pakety ze hry · poslední hodnota přečtená tady je starší.",
         ["Game packets were lost on the way · resyncing with the game…"] = "Část paketů hry se cestou ztratila · znovu se synchronizuji se hrou…",
         ["Unreadable game packets · resyncing with the game…"] = "Nečitelné pakety hry · znovu se synchronizuji se hrou…",
         ["Back in sync with the game · the value updates at the next Odyle change."] = "Znovu synchronizováno se hrou · hodnota se aktualizuje při další změně Odyle.",

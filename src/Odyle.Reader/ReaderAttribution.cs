@@ -49,6 +49,9 @@ internal sealed class ReaderAttribution
     // The character playing now is known and saved to the account: what is told about it outside Odyle (the Discord
     // status) is never the previous one's (#121).
     internal bool Playing => ConnectionNamed && DetectedKey.Length > 0 && DetectedKey == GameKey;
+    // The character is played here now and its Odyle was read on this game connection: Latest is what it has, however long ago
+    // that changed. Between the game's name and that connection's first reading Latest is still from the one before.
+    internal bool InPlay => Playing && ConnectionRead;
     // The character the game named is the one saved to the account (what its location, party and PvP wait for).
     internal bool NamedSaved => GameId != 0 && DetectedKey == GameKey;
     internal void Reset()
@@ -173,7 +176,7 @@ internal sealed class ReaderAttribution
     internal bool TakeOver(Handover handed, DateTimeOffset now)
     {
         if (NameDue || IdentityDue || GameKey.Length > 0) return false;
-        GameKey = DetectedKey = handed.CharacterKey; GameName = handed.CharacterName; ConnectionNamed = true;
+        GameKey = DetectedKey = handed.CharacterKey; GameName = handed.CharacterName; ConnectionNamed = ConnectionRead = true;
         Attribute(handed.CharacterKey);
         if (Latest is null) { Latest = new PacketCandidate(handed.Total, handed.ParserVersion, handed.Source) { Base = handed.Base, Bonus = handed.Bonus }; LatestAt = now; }
         return true;

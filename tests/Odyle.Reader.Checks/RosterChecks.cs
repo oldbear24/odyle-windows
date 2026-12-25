@@ -126,10 +126,10 @@ static partial class ReaderChecks
         finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; }
     }
     // This PC keeps its last reading after the game closed. A newer one of the same character from another PC takes its place
-    // on the card, in its row, in the tray and in what is sent again; an older one, or its own saved late, does not.
-    static async Task CharactersElsewhereScenario(MainWindow window)
+    // on the card, in its row and in the tray; an older one, or its own saved late, does not.
+    static void CharactersElsewhereScenario(MainWindow window)
     {
-        var server = new PairingServer(); window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.SessionId = "s0"; Field("accountId").SetValue(window, "u"); Field("capture").SetValue(window, new PacketCapture());
+        window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("accountId").SetValue(window, "u"); Field("capture").SetValue(window, new PacketCapture());
         Field("currentCharacterId").SetValue(window, "c1"); Field("activeCharacterId").SetValue(window, "c1");
         window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304"; window.Attribution.Latest = new PacketCandidate(840, OdyleDecoder.Version) { Base = 840, Bonus = 0 }; window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddHours(-20);
         void Saved(int natural, double hours) { Field("characters").SetValue(window, new[] { Own("c1", "TestHero", natural, 0, hours), Own("c2", "Next", 200, 0, 1) }); Call(window, "RenderHero"); }
@@ -141,11 +141,88 @@ static partial class ReaderChecks
             Saved(40, 2);
             Check(Card() == "40 saved 2h ago" && Alts(window).Single(r => r.Name == "TestHero") is { Odyle: "40", First: false } && !Alts(window).Any(r => r.First), "spent on another PC since, the card and the row show that: " + Card() + " | " + string.Join(" | ", Alts(window).Select(r => r.Line)));
             Check(TrayRows(window).SequenceEqual(Alts(window).Select(r => r.Line)) && Call(window, "LiveHandover") is null, "the tray too, and no restart hands the old one over");
-            await (Task)Call(window, "ReconnectAsync")!; Check(server.Reports == 0, "a new session does not send the old one over it: " + server.LastReport);
-            Field("activeCharacterId").SetValue(window, "c1"); Saved(840, 2); Check(Card() == "840  full" && Alts(window)[0].First, "its own reading saved late is still live: " + Card());
-            await (Task)Call(window, "ReconnectAsync")!; Check(server.Reports == 1, "and is sent again under a new session: " + server.Reports);
+            Saved(840, 2); Check(Card() == "840  full" && Alts(window)[0].First, "its own reading saved late is still live: " + Card());
         }
-        finally { ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; Field("activeCharacterId").SetValue(window, ""); window.Link.SessionId = ""; window.Link.Api = null; }
+        finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; Field("activeCharacterId").SetValue(window, ""); window.Link.Api = null; }
+    }
+    // The same character on two PCs, through the reader's own events: while it is played here this PC's reading stands,
+    // whatever the server gets from the other one; with the game closed the other one's does, and this one's old reading is
+    // not sent over it, but a new one always is.
+    static async Task CharactersTwoPcsScenario(MainWindow window)
+    {
+        var sent = new List<int>(); var web = new JsonSerializerOptions(JsonSerializerDefaults.Web); var skew = TimeSpan.Zero; var next = Own("c2", "Next", 200, 0, 1); Character saved = Own("c1", "TestHero", 700, 0, 30);
+        // What the server has: a value read so many hours ago, stamped by its clock.
+        void Server(int natural, double hours) => saved = Own("c1", "TestHero", natural, 0, hours) with { LastReadingAt = Stamp(DateTimeOffset.UtcNow + skew - TimeSpan.FromHours(hours)) };
+        var server = new Gated(async request =>
+        {
+            var route = request.RequestUri!.AbsolutePath; var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync();
+            if (route == "/api/odyle/report") { sent.Add(JsonDocument.Parse(body).RootElement.GetProperty("value").GetInt32()); Server(sent[^1], 0); }
+            return Json(System.Net.HttpStatusCode.OK, route switch
+            {
+                "/api/collections/characters/records" => JsonSerializer.Serialize(new { items = new[] { saved, next } }, web),
+                "/api/odyle/character" or "/api/odyle/report" => JsonSerializer.Serialize(new { character = saved }, web),
+                "/api/odyle/session" => """{"sessionId":"s1","sequence":0}""",
+                "/api/odyle/rooms" => """{"rooms":[],"odylePerCube":40,"announcement":null}""",
+                "/api/odyle/heartbeat" => JsonSerializer.Serialize(new { serverNow = Stamp(DateTimeOffset.UtcNow + skew) }, web),
+                _ => "{}",
+            });
+        });
+        window.Link.Api = new PartyApi("https://party.example", "token", null, server); window.Link.SessionId = "s0"; window.Link.LastTick = window.Link.TokenRenewedAt = DateTimeOffset.UtcNow; Field("accountId").SetValue(window, "u"); await (Task)Call(window, "ReloadAsync")!; Call(window, "SetDiscordStatus", true, false);
+        var probeNpcap = Npcap.Probe; Npcap.Probe = () => true; Field("startCapture").SetValue(window, (Action<PacketCapture>)(_ => { }));
+        await (Task)Call(window, "StartReaderAsync")!; var capture = (PacketCapture)Field("capture").GetValue(window)!; Npcap.Probe = probeNpcap; var hero = new GameIdentity(1, "TestHero", 2304, "Lumiel", "GLOBAL_EU");
+        async Task Game(CaptureStatus status)
+        {
+            ((Action<CaptureStatus, string>)typeof(PacketCapture).GetField("Status", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(capture)!)(status, status.ToString());
+            await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+        async Task Name() => await (Task)Call(window, "SaveDetectedCharacterAsync", capture, hero)!;
+        // The game's packets since the last heartbeat, then the heartbeat.
+        async Task Pulse() { var bytes = typeof(PacketCapture).GetField("gameBytes", BindingFlags.Instance | BindingFlags.NonPublic)!; bytes.SetValue(capture, (long)bytes.GetValue(capture)! + 1000); await (Task)Call(window, "PulseAsync")!; }
+        void Read(int natural, CandidateSource source = CandidateSource.Update) => Call(window, "OnCandidate", capture, new PacketCandidate(natural, OdyleDecoder.Version, source) { Base = natural, Bonus = 0 });
+        void Known(int natural, double hours) { Server(natural, hours); Field("characters").SetValue(window, new[] { saved, next }); Call(window, "RenderHero"); }
+        // Every place that shows the number: the card, compact mode, the list, the tray and Discord.
+        string Shown()
+        {
+            Call(window, "RenderHero"); Call(window, "SetCompact", true, false); var compact = Control<TextBlock>(window, "CompactValue").Text; Call(window, "SetCompact", false, false);
+            return $"{Control<TextBlock>(window, "ValueLabel").Text} {compact} {Alts(window).Single(r => r.Name == "TestHero").Odyle} {TrayRows(window).Single(r => r.StartsWith("TestHero", StringComparison.Ordinal)).Split(" · ")[^3]} {(Call(window, "PresenceNow") as DiscordActivity)?.Details}";
+        }
+        string Tip() => Control<TextBlock>(window, "SplitLabel").Text;
+        try
+        {
+            Click(window, "AltToggle"); await Game(CaptureStatus.Listening); Read(440, CandidateSource.Snapshot); await Name(); Read(400); await Until(() => sent.Count == 2, 200);
+            Check(sent.SequenceEqual([440, 400]) && Tip().Contains(" · −40 at "), "played here, each reading is sent, and the rings say the last change: " + string.Join(" ", sent) + " / " + Tip());
+            // The value last changed three hours ago; meanwhile the other PC woke up and sent yesterday's 840 again.
+            window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddHours(-3); Known(840, 0.05);
+            Check(Shown() == "400 400 400 400 Odyle TestHero · 400 Odyle" && Control<TextBlock>(window, "AgeLabel").Text == "" && Tip().Contains(" · −40 at "), "while it is played here this PC's reading stands everywhere: " + Shown());
+            Check(Call(window, "LiveHandover") is Handover { Total: 400 }, "and a restart hands it over");
+            // The game closes, and the character is played on the other PC.
+            await Game(CaptureStatus.Waiting); Known(40, 0.05);
+            Check(Shown() == "40 40 40 40 Odyle " && Control<TextBlock>(window, "AgeLabel").Text == "saved 3m ago" && Call(window, "LiveHandover") is null, "with the game closed the other PC's newer one shows: " + Shown());
+            Check(Tip() == "natural 40 · items 0", "without this PC's last change: " + Tip());
+            // The connection was lost while it was played here: what it knows is from then, and the packets of the end are new.
+            await Pulse(); sent.Clear(); Known(700, 30); Server(40, 0.05); window.Link.NeedsReconnect = true; await Pulse();
+            Check(sent.Count == 0 && window.Link.SessionId == "s1" && Shown().StartsWith("40 40 40 ", StringComparison.Ordinal), "after a lost connection the old reading is not sent over it: " + string.Join(" ", sent) + " / " + Shown());
+            // The game starts here again: packets come before it names a character, and the name may come before the snapshot.
+            await Game(CaptureStatus.Listening); await Pulse(); Check(sent.Count == 0, "nor with the first packets of a new game: " + string.Join(" ", sent));
+            await Name(); Check(sent.Count == 0 && Shown().StartsWith("40 40 40 ", StringComparison.Ordinal), "nor once it is named, before its snapshot: " + string.Join(" ", sent) + " / " + Shown());
+            Read(45, CandidateSource.Snapshot); await Name(); Check(sent.SequenceEqual([45]) && Shown().StartsWith("45 45 45 ", StringComparison.Ordinal), "its own new reading is: " + string.Join(" ", sent) + " / " + Shown());
+            // Nobody played it elsewhere: a new session gets this PC's reading again, however long ago it was read.
+            await Game(CaptureStatus.Waiting); window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddHours(-3); sent.Clear(); window.Link.NeedsReconnect = true; await Pulse();
+            Check(sent.SequenceEqual([45]), "its own reading is sent again under a new session: " + string.Join(" ", sent));
+            // A new reading is sent at once and, held back by a busy server, with the next heartbeat, before the game named
+            // anyone and whatever the two clocks say: hours apart either way, with the server's time not known and then known.
+            foreach (var hours in new[] { 5.0, -5, 0 })
+            {
+                skew = TimeSpan.FromHours(hours); await Game(CaptureStatus.Waiting); await Game(CaptureStatus.Listening); Field("serverOffset").SetValue(window, TimeSpan.Zero); Known(300, 0.05); sent.Clear();
+                Read(280); await Until(() => sent.Count == 1, 200); Check(sent.SequenceEqual([280]), $"a new reading is sent at once, the server {hours} h ahead: " + string.Join(" ", sent));
+                async Task Held(int natural) { Known(300, 0.05); sent.Clear(); Field("publishBlockedUntil").SetValue(window, DateTimeOffset.MaxValue); Read(natural); await Task.Delay(30); var early = sent.Count; Field("publishBlockedUntil").SetValue(window, DateTimeOffset.MinValue); await Pulse(); Check(early == 0 && sent.SequenceEqual([natural]), $"held back, it goes with the next heartbeat, the server {hours} h ahead by {Field("serverOffset").GetValue(window)}: " + string.Join(" ", sent)); }
+                await Held(270); Check(((TimeSpan)Field("serverOffset").GetValue(window)! - skew).Duration() < TimeSpan.FromSeconds(30), "a heartbeat tells the server's time: " + Field("serverOffset").GetValue(window)); await Held(260);
+            }
+        }
+        finally
+        {
+            Call(window, "SetDiscordStatus", false, false); ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; Field("activeCharacterId").SetValue(window, ""); window.Link.SessionId = ""; window.Link.Api = null;
+        }
     }
     // Near the bottom edge the list pushes the card up, and closed the card is back, whoever opened it (RestingPlace; the
     // window sizes itself to its content, so the content's own height is what it is placed with).
