@@ -93,6 +93,8 @@ internal static class NativeWindows
         _ = GetWindowThreadProcessId(front, out processId);
         return true;
     }
+    // Whether the window is the one in front.
+    internal static bool InFront(IntPtr window) => window != IntPtr.Zero && GetForegroundWindow() == window;
     // The window's client area in device pixels.
     internal static bool ClientSize(IntPtr window, out int width, out int height)
     {

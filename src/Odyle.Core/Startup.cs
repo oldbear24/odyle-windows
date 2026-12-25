@@ -82,6 +82,22 @@ public static class Placement
     public static (double Left, double Top) Clamp(double left, double top, double width, double height, ScreenArea area) =>
         (Math.Max(area.Left, Math.Min(left, area.Right - width)), Math.Max(area.Top, Math.Min(top, area.Bottom - height)));
 }
+// Whether a mouse press was meant for what stood under the pointer before the window moved by itself: until a double-click's
+// time after the move, by the time of the press itself, so also one made before the move that is handled only now.
+public sealed class MovedUnder
+{
+    private long? movedAt;
+    // now and movedAt are the 64-bit tick count, which never comes round; pressed is a message's, whose 32 bits do every 49
+    // days, so of it only the age counts, which is short.
+    public void Moved(long now) => movedAt = now;
+    public bool Ignores(int pressed, long now, int doubleClick)
+    {
+        if (movedAt is not { } at) return false;
+        if (now - unchecked((int)now - pressed) - at < doubleClick) return true;
+        movedAt = null;
+        return false;
+    }
+}
 // The place the player gave the window, while something that made it larger (the opened run, a longer party list, the
 // checklist) pushed it from there to stay on its screen: once there is room again it goes back, unless the player moved it
 // meanwhile, and only the player's place is remembered.
