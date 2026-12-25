@@ -13,6 +13,7 @@ run.Add("Group", GroupChecks.Run);
 run.Add("Pvp", PvpChecks.Run);
 run.Add("Identity", IdentityChecks.Run);
 run.Add("Checklist", ChecklistChecks.Run);
+run.Add("ChecklistCard", ChecklistCardChecks.Run);
 run.Add("Localization", LocalizationChecks.Run);
 run.Add("Connection", ConnectionChecks.Run);
 run.Add("Desktop", DesktopChecks.Run);

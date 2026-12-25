@@ -58,23 +58,24 @@ static partial class ReaderChecks
         Call(window, "SetTasksShown", true, true);
         Check(Control<Border>(window, "TasksPanel").Visibility == Visibility.Visible && ((CheckBox)settings.FindName("TasksToggle")).IsChecked == true && PreferencesStore.Load() is { StayOnTop: true, ShowTasks: true }, "the checklist opens beside the card and is remembered");
         Check(((TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource).Length == 0 && Control<TextBlock>(window, "TasksHint").Text.StartsWith("Pair", StringComparison.Ordinal), "without an account the panel asks for pairing");
-        // Done follows the game's resets: a tick from before the current period no longer counts.
+        // Done follows the game's resets: a tick from before the current period no longer counts. (What the panel says in every
+        // other case, a reset passing and another account are ChecklistCard's, in the Core checks.)
         window.Link.Api = new PartyApi("http://127.0.0.1:8090");
         string Stamp(DateTimeOffset at) => at.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
-        Field("tasks").SetValue(window, new[] { new UserTask("t1", "u", "Daily dungeon", "daily", Stamp(DateTimeOffset.UtcNow)), new UserTask("t2", "u", "Daily bounty", "daily"), new UserTask("t3", "u", "Weekly raid", "weekly", Stamp(Checklist.PeriodStart("weekly", DateTimeOffset.UtcNow).AddMinutes(-1))), new UserTask("t4", "u", "Weekly boss", "weekly", Stamp(DateTimeOffset.UtcNow)) });
-        Field("tasksLoaded").SetValue(window, true); Call(window, "RenderTasks");
+        void Listed(params UserTask[] tasks) => Field("checklist").SetValue(window, new AccountTasks(tasks, new(), Loaded: true));
+        UserTask[] accountTasks = [new("t1", "u", "Daily dungeon", "daily", Stamp(DateTimeOffset.UtcNow)), new("t2", "u", "Daily bounty", "daily"), new("t3", "u", "Weekly raid", "weekly", Stamp(Checklist.PeriodStart("weekly", DateTimeOffset.UtcNow).AddMinutes(-1))), new("t4", "u", "Weekly boss", "weekly", Stamp(DateTimeOffset.UtcNow))];
+        Listed(accountTasks); Call(window, "RenderTasks");
         var groups = (TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource;
         Check(groups.Length == 2 && groups[0].Header == "DAILY" && groups[0].Tasks.Select(t => t.Done).SequenceEqual(new[] { true, false }) && groups[0].Progress.Trim() == "1 / 2", "daily tasks show done and open items with their count");
         Check(groups[1].Header == "WEEKLY" && groups[1].Tasks.Select(t => t.Done).SequenceEqual(new[] { false, true }) && groups[1].Percent == 50, "a weekly tick from before the current period no longer counts");
         Check(groups.All(g => g.Reset.StartsWith("resets in ", StringComparison.Ordinal)) && groups[0].Tasks[0].Hint.StartsWith("Done", StringComparison.Ordinal) && groups[0].Tasks[1].Hint == "Still to do today", "each list counts down to its reset");
         // A list per character (#38): the card's character's tasks join the account's, the others' stay on the dashboard.
-        var accountTasks = (UserTask[])Field("tasks").GetValue(window)!;
-        Field("tasks").SetValue(window, accountTasks.Concat(new[] { new UserTask("t4", "u", "Nightmare", "weekly", Character: "alt", CharacterName: "Altie"), new UserTask("t5", "u", "Main boss", "weekly", Character: "main", CharacterName: "Mainy") }).ToArray());
+        Listed([.. accountTasks, new("t4", "u", "Nightmare", "weekly", Character: "alt", CharacterName: "Altie"), new("t5", "u", "Main boss", "weekly", Character: "main", CharacterName: "Mainy")]);
         Field("characters").SetValue(window, new[] { new Character("alt", "u", "Altie", "Lumiel", "GLOBAL_EU", 0, false, false, "") }); Field("currentCharacterId").SetValue(window, "alt");
         Call(window, "RenderHero");
         var scopedGroups = (TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource;
         Check(scopedGroups[1].Tasks.Length == 3 && scopedGroups[1].Tasks[2] is { Task.Title: "Nightmare", Hint: "Altie · Still to do this week" } && !scopedGroups[1].Tasks.Any(t => t.Task.Title == "Main boss"), "the card's character brings its own list, named, and other characters' stay out: " + string.Join(",", scopedGroups[1].Tasks.Select(t => t.Task.Title)));
-        Field("characters").SetValue(window, Array.Empty<Character>()); Field("currentCharacterId").SetValue(window, ""); Field("tasks").SetValue(window, accountTasks); Call(window, "RenderHero");
+        Field("characters").SetValue(window, Array.Empty<Character>()); Field("currentCharacterId").SetValue(window, ""); Listed(accountTasks); Call(window, "RenderHero");
         Check(((TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource)[1].Tasks.Length == 2, "without a character only the account's list shows");
         var shell = (FrameworkElement)window.Content; shell.Width = MainWindow.CardWidth + 240; shell.Measure(new Size(shell.Width, double.PositiveInfinity)); shell.Arrange(new Rect(0, 0, shell.Width, shell.DesiredSize.Height)); shell.UpdateLayout();
         Check(Control<Grid>(window, "Card").ActualWidth == MainWindow.CardWidth && Control<Border>(window, "TasksPanel").ActualWidth == 240, "the card keeps its width and the checklist takes its own column");

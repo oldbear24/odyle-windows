@@ -170,7 +170,7 @@ static partial class ReaderChecks
             (await http.PostAsJsonAsync("api/odyle/task", new { title = "Daily dungeon", cadence = "daily" })).EnsureSuccessStatusCode();
         }
         // Opening the panel reads the list by itself.
-        Call(window, "SetTasksShown", true, false); await Until(() => (bool)Field("tasksLoaded").GetValue(window)!, 200);
+        Call(window, "SetTasksShown", true, false); await Until(() => ((AccountTasks)Field("checklist").GetValue(window)!).Loaded, 200);
         TaskItem[] Daily() => ((TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource)[0].Tasks;
         Check(Daily().Single() is { Title: "Daily dungeon", Done: false }, "the account's tasks are read from the server");
         await (Task)Call(window, "ToggleTaskAsync", Daily()[0], true)!;

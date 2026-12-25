@@ -72,15 +72,12 @@ public partial class MainWindow : Window
     private RealtimeClient? realtime;
     private int partyTicks;
     // The account's own daily and weekly checklist, read while the panel beside the card is open.
-    private UserTask[] tasks = [];
-    private TaskResets resets = new();
-    private bool tasksLoaded, refreshingTasks;
-    // When the checklist was last fetched, for the reset reminders (TaskRemindersAsync).
-    private DateTimeOffset tasksFetchedAt = DateTimeOffset.MinValue;
+    private AccountTasks checklist = AccountTasks.None;
+    private bool refreshingTasks;
     // The reader problem last told in the tray while the window was hidden; cleared once it reads again.
     private string problemNoticed = "";
-    private string? tasksProblem;
-    private DateTimeOffset renderedDaily, renderedWeekly;
+    // The reset periods the checklist was drawn for.
+    private TaskPeriods? renderedPeriods;
     // The character whose list the checklist shows with the account's (Checklist.Shown).
     private string? renderedTasksCharacter;
     // Pinned above other windows and the checklist beside the card: remembered on this PC.
@@ -487,11 +484,7 @@ public partial class MainWindow : Window
         AltList.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
     }
     private void AltToggle_Click(object sender, RoutedEventArgs e) { altsOpened = AltList.Visibility != Visibility.Visible; RenderAlts(); }
-    private static string Age(DateTimeOffset moment)
-    {
-        var seconds = Math.Max(0, (long)(DateTimeOffset.UtcNow - moment).TotalSeconds);
-        return seconds < 60 ? T("{0}s ago", seconds) : seconds < 3600 ? T("{0}m ago", seconds / 60) : seconds < 86400 ? T("{0}h ago", seconds / 3600) : T("{0}d ago", seconds / 86400);
-    }
+    private static string Age(DateTimeOffset moment) => Times.Age(moment, DateTimeOffset.UtcNow);
     // Every second, what changes with the time alone (#84): the pill's Sending or Stale while the reader runs, the
     // ages, the Odyle clock and the taskbar, the characters list while open, compact mode's rows and the countdowns.
     // Everything else renders when what it shows changes. Hidden in the tray, only what leaves the window goes on
@@ -552,7 +545,7 @@ public partial class MainWindow : Window
         var split = (connected || offline) && natural is { } n && items is { } i ? T("natural {0:N0} · items {1:N0}", n, i) : "";
         if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && (reading is null || owned)) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
         SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0);
-        if (tasksLoaded && CurrentCharacter?.Id != renderedTasksCharacter) RenderTasks();
+        if (checklist.Loaded && CurrentCharacter?.Id != renderedTasksCharacter) RenderTasks();
         // A character your rooms cannot see: you might think the party sees you when it does not.
         var unseen = connected && character is { Id.Length: > 0 } && rooms.Length > 0 && !rooms.Any(r => r.Shares(character.Id));
         ShareHintButton.Visibility = unseen ? Visibility.Visible : Visibility.Collapsed;
@@ -1029,7 +1022,7 @@ public partial class MainWindow : Window
         {
             ForgetSavedCharacter();
             // The previous account's rooms, runs and checklist are not this one's either.
-            rooms = []; snapshots = []; ForgetRun(); tasks = []; tasksLoaded = false; tasksProblem = null;
+            rooms = []; snapshots = []; ForgetRun(); checklist = checklist.Forget();
         }
         connectedEndpoint = api.Endpoint;
         link.Connected(session); activeCharacterId = ""; accountId = auth.Record.Id; ShowAccount(auth.Record.DisplayName);
@@ -1281,17 +1274,17 @@ public partial class MainWindow : Window
     {
         if (!reminders.Settings.TasksInTray || api is not { } current || accountId.Length == 0) return;
         var now = DateTimeOffset.UtcNow + serverOffset;
-        if (!ResetReminders.Near(now, resets)) return;
-        if (!tasksLoaded || DateTimeOffset.UtcNow - tasksFetchedAt > TimeSpan.FromMinutes(10))
+        if (!ResetReminders.Near(now, checklist.Resets)) return;
+        if (checklist.Due(DateTimeOffset.UtcNow))
         {
             if (refreshingTasks) return;
             refreshingTasks = true;
-            try { var listed = await current.GetTasksAsync(); if (api != current) return; ApplyTasks(listed); }
-            catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { tasksFetchedAt = DateTimeOffset.UtcNow; return; }
+            try { if (!ApplyTasks(current, await current.GetTasksAsync())) return; }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { checklist = checklist with { FetchedAt = DateTimeOffset.UtcNow }; return; }
             finally { refreshingTasks = false; }
             now = DateTimeOffset.UtcNow + serverOffset;
         }
-        reminders.Resets(tasks, resets, now, ResetReminders.Scope(current.Endpoint, accountId));
+        reminders.Resets(checklist.Tasks, checklist.Resets, now, ResetReminders.Scope(current.Endpoint, accountId));
     }
     private void OpenLink(string url)
     {
@@ -1724,21 +1717,23 @@ public partial class MainWindow : Window
     {
         if (api is not { } current || !TasksShown || refreshingTasks) return;
         refreshingTasks = true;
-        try { var listed = await current.GetTasksAsync(); if (api == current) ApplyTasks(listed); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (api == current) { tasksProblem = T(error.Message); RenderTasks(); } }
+        try { ApplyTasks(current, await current.GetTasksAsync()); }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (checklist.Failed(current, api, T(error.Message)) is { } failed) { checklist = failed; RenderTasks(); } }
         finally { refreshingTasks = false; }
     }
-    private void ApplyTasks(TasksResponse listed)
+    // The checklist as the server answered a request of the connection asked; false when that connection is gone (AccountTasks).
+    private bool ApplyTasks(PartyApi asked, TasksResponse listed)
     {
-        tasks = listed.Tasks; resets = listed.Resets ?? new(); tasksLoaded = true; tasksProblem = null; tasksFetchedAt = DateTimeOffset.UtcNow;
+        if (AccountTasks.Answered(asked, api, listed, DateTimeOffset.UtcNow) is not { } answered) return false;
+        checklist = answered;
         if (Readiness.Parse(listed.ServerNow) is { } server) serverOffset = server - DateTimeOffset.UtcNow;
-        RenderTasks();
+        RenderTasks(); return true;
     }
     // The server stores the time a task was ticked and answers with the whole list.
     private async Task ToggleTaskAsync(TaskItem item, bool done)
     {
         if (api is not { } current) return;
-        try { var listed = await current.SetTaskDoneAsync(item.Id, done); if (api == current) ApplyTasks(listed); }
+        try { ApplyTasks(current, await current.SetTaskDoneAsync(item.Id, done)); }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { Status(T("Could not update the task: {0}", T(error.Message))); RenderTasks(); }
     }
     private async void Task_Click(object sender, RoutedEventArgs e) => await Guarded("Ticking a task", async () =>
@@ -1747,44 +1742,21 @@ public partial class MainWindow : Window
         box.IsEnabled = false;
         try { await ToggleTaskAsync(item, box.IsChecked == true); } finally { box.IsEnabled = true; }
     });
-    private static readonly string[] Cadences = ["daily", "weekly"];
+    // The panel as ChecklistCard decides it.
     private void RenderTasks()
     {
-        var now = DateTimeOffset.UtcNow + serverOffset; var connected = api is not null;
-        renderedDaily = Checklist.PeriodStart("daily", now, resets); renderedWeekly = Checklist.PeriodStart("weekly", now, resets);
-        renderedTasksCharacter = CurrentCharacter?.Id; var shown = Checklist.Shown(tasks, renderedTasksCharacter);
-        TaskGroups.ItemsSource = !connected ? Array.Empty<TaskGroup>() : Cadences.Select(cadence =>
-        {
-            var items = shown.Where(t => t.Cadence == cadence).Select(t =>
-            {
-                var done = Checklist.IsDone(t, now, resets);
-                var age = Age(Readiness.Parse(t.DoneAt) ?? now);
-                var hint = done ? (cadence == "daily" ? T("Done {0} · unchecks itself at the daily reset", age) : T("Done {0} · unchecks itself at the weekly reset", age)) : cadence == "daily" ? T("Still to do today") : T("Still to do this week");
-                // A task of the character's own list says whose it is.
-                if (!string.IsNullOrEmpty(t.CharacterName)) hint = t.CharacterName + " · " + hint;
-                return new TaskItem(t, done, hint);
-            }).ToArray();
-            return new TaskGroup(cadence, items) { Reset = ResetIn(cadence, now), ResetAt = ResetAt(cadence, now) };
-        }).ToArray();
-        TasksHint.Text = !connected ? T("Pair the app in settings to see your daily and weekly tasks.")
-            : tasksProblem is { } problem ? T("Could not load the tasks: {0}", problem)
-            : !tasksLoaded ? T("Loading your checklist…")
-            : shown.Length == 0 ? T("Add tasks on the dashboard under Daily & weekly; they show up here.")
-            : T("Tick a task when it is done · it unchecks itself at the game's reset.");
-    }
-    private string ResetIn(string cadence, DateTimeOffset now) => T("resets in {0}", Checklist.Remaining(Checklist.NextReset(cadence, now, resets) - now));
-    private string ResetAt(string cadence, DateTimeOffset now)
-    {
-        var at = Checklist.NextReset(cadence, now, resets).ToLocalTime().ToString("ddd d MMM HH:mm", Culture);
-        return cadence == "daily" ? T("Daily reset {0} local time", at) : T("Weekly reset {0} local time", at);
+        var card = Facts(); var shown = ChecklistCard.Show(checklist, card);
+        renderedPeriods = ChecklistCard.Periods(card.ServerNow, checklist.Resets); renderedTasksCharacter = card.Character?.Id;
+        TaskGroups.ItemsSource = shown.Lists.Select(l => new TaskGroup(l.Cadence, l.Tasks) { Reset = l.Reset, ResetAt = l.ResetAt }).ToArray();
+        TasksHint.Text = shown.Hint;
     }
     // Every second while the panel is open: the countdowns tick and a reset clears the ticks.
     private void TickTasks()
     {
         if (!TasksShown || api is null || TaskGroups.ItemsSource is not TaskGroup[] groups) return;
         var now = DateTimeOffset.UtcNow + serverOffset;
-        if (Checklist.PeriodStart("daily", now, resets) != renderedDaily || Checklist.PeriodStart("weekly", now, resets) != renderedWeekly) { RenderTasks(); return; }
-        foreach (var group in groups) group.Reset = ResetIn(group.Cadence, now);
+        if (ChecklistCard.Periods(now, checklist.Resets) != renderedPeriods) { RenderTasks(); return; }
+        foreach (var group in groups) group.Reset = ChecklistCard.ResetIn(group.Cadence, now, checklist.Resets);
     }
 
     // ----- Packet reader -----
@@ -2627,7 +2599,7 @@ public partial class MainWindow : Window
         // The pause is the server's: without a connection there is none.
         DropApi(); link.StopRetrying(); pendingIdentity = null; busyShown = false; readerWanted = false; readerPaused = false; if (clearSaved) { SessionStore.Clear(); link.Forget(); }
         Log.Info(clearSaved ? "Disconnected; the saved connection was removed." : "Disconnected.");
-        activeCharacterId = ""; currentCharacterId = ""; accountName = ""; accountId = ""; characters = []; maps = []; rooms = []; snapshots = []; ForgetRun(); partyQueue.Clear(); tasks = []; tasksLoaded = false; tasksProblem = null;
+        activeCharacterId = ""; currentCharacterId = ""; accountName = ""; accountId = ""; characters = []; maps = []; rooms = []; snapshots = []; ForgetRun(); partyQueue.Clear(); checklist = checklist.Forget();
         settings.RetryButton.Visibility = clearSaved ? Visibility.Collapsed : Visibility.Visible; ShowConnected(false); RenderRooms(); RenderParty(); RenderTasks(); ShowAnnouncement(null);
         Status(message); RenderHero();
     }

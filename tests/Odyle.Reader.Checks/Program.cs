@@ -669,9 +669,8 @@ static partial class ReaderChecks
         var now = DateTimeOffset.UtcNow; var dayStart = Checklist.PeriodStart("daily", now); var weekStart = Checklist.PeriodStart("weekly", now);
         string Stamp(DateTimeOffset at) => at.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
         DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
-        Field("tasks").SetValue(window, new[] { new UserTask("t1", "u", "Daily dungeon run", "daily", Stamp(Later(dayStart, now.AddHours(-2)))), new UserTask("t2", "u", "Odyle bounty", "daily", Stamp(Later(dayStart, now.AddMinutes(-40)))), new UserTask("t3", "u", "Transformation contract", "daily"),
-            new UserTask("t4", "u", "Weekly raid", "weekly", Stamp(Later(weekStart, now.AddDays(-1)))), new UserTask("t5", "u", "Guild boss", "weekly"), new UserTask("t6", "u", "Legion quests", "weekly") });
-        Field("tasksLoaded").SetValue(window, true); Call(window, "RenderTasks");
+        Field("checklist").SetValue(window, new AccountTasks([new UserTask("t1", "u", "Daily dungeon run", "daily", Stamp(Later(dayStart, now.AddHours(-2)))), new UserTask("t2", "u", "Odyle bounty", "daily", Stamp(Later(dayStart, now.AddMinutes(-40)))), new UserTask("t3", "u", "Transformation contract", "daily"),
+            new UserTask("t4", "u", "Weekly raid", "weekly", Stamp(Later(weekStart, now.AddDays(-1)))), new UserTask("t5", "u", "Guild boss", "weekly"), new UserTask("t6", "u", "Legion quests", "weekly")], new(), Loaded: true)); Call(window, "RenderTasks");
         Snapshot(window, Path.Combine(directory, "tasks-preview.png"), (int)MainWindow.CardWidth + 240);
         Call(window, "SetTasksShown", false, false); Call(window, "SetStayOnTop", false, false);
         window.Attribution.Latest = null; Call(window, "RenderHero");

@@ -220,10 +220,12 @@ static partial class ReaderChecks
         Check(Silent(), "a disconnect cancels nothing: " + notice.Text);
         // Pairing again as somebody else without disconnecting first: the first account's notice and party go with it.
         var server = new PairingServer(); Join(50); Fetch(Of());
-        Field("tasks").SetValue(window, new[] { new UserTask("t1", "u", "Daily dungeon", "daily") }); Field("tasksLoaded").SetValue(window, true);
-        Call(window, "UseApi", new PartyApi("https://party.example", "token", "key", server));
+        Field("checklist").SetValue(window, new AccountTasks([new UserTask("t1", "u", "Daily dungeon", "daily")], new(), Loaded: true));
+        var first = window.Link.Api!; Call(window, "UseApi", new PartyApi("https://party.example", "token", "key", server));
         await (Task)Call(window, "ConnectAsync", new AuthResponse("token", new User("other", "Somebody")))!;
-        Check(Silent() && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && ((UserTask[])Field("tasks").GetValue(window)!).Length == 0, "another account never sees the previous one's notice, party or checklist: " + notice.Text);
+        Check(Silent() && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && Field("checklist").GetValue(window) is AccountTasks { Tasks.Length: 0 }, "another account never sees the previous one's notice, party or checklist: " + notice.Text);
+        // The first account's checklist, asked for before and answered only now, stays its own (AccountTasks.Answered).
+        Check(!(bool)Call(window, "ApplyTasks", first, new TasksResponse([new UserTask("t1", "u", "Daily dungeon", "daily")]))! && Field("checklist").GetValue(window) is AccountTasks { Tasks.Length: 0 }, "an answer the previous account asked for changes nothing");
         await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!;
     }
     // The next run at its dungeon's own cost (#124): the card and compact mode name the cost of both counts while they

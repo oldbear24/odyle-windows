@@ -50,12 +50,6 @@ public sealed record PartyRoom(string Name, PartyMate[] Mates, string Summary = 
     public Visibility SummaryVisibility => Mates.Length > 0 && Summary.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public object[] Shown => Entries ?? Mates;
 }
-// One checklist task as the panel shows it: done within the current reset period or not.
-public sealed record TaskItem(UserTask Task, bool Done, string Hint)
-{
-    public string Id => Task.Id;
-    public string Title => Task.Title;
-}
 // The daily or weekly list; Reset counts down while the window is open.
 public sealed class TaskGroup(string cadence, TaskItem[] tasks) : INotifyPropertyChanged
 {
