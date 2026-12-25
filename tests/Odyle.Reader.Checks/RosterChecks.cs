@@ -7,6 +7,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Odyle.Core;
 using Odyle.Reader;
 
@@ -112,10 +113,39 @@ static partial class ReaderChecks
             Call(window, "RenderHero"); Click(window, "AltToggle");
             Check(Control<TextBlock>(window, "ValueLabel").Text == "40" && Alts(window) is [{ Name: "Next", First: true }, { Name: "TestHero", Odyle: "40", First: false, Level: CapLevel.None }] && Alts(window)[1].Rest.EndsWith(" · just now", StringComparison.Ordinal), "spent just now, it is no longer the one to play: " + string.Join(" | ", Alts(window).Select(r => r.Line)));
             Check(TrayRows(window).SequenceEqual(Alts(window).Select(r => r.Line)), "in the tray too");
+            // Logging into the one marked keeps its mark, and so does its reading once saved, though both read it full anew.
+            Field("characters").SetValue(window, new[] { Own("c1", "TestHero", 830, 0, 30), Own("c2", "Next", 840, 0, 5) }); window.Attribution.OwnerKey = ""; Call(window, "RenderHero"); var before = Alts(window).Single(r => r.First).Name;
+            window.Attribution.Latest = new PacketCandidate(840, OdyleDecoder.Version) { Base = 840, Bonus = 0 }; window.Attribution.LatestAt = DateTimeOffset.UtcNow; window.Attribution.OwnerKey = "TestHero|2304"; Call(window, "RenderHero"); var login = Alts(window).Single(r => r.First).Name;
+            Call(window, "UpdateCharacterInList", Own("c1", "TestHero", 840, 0, 0)); Call(window, "RenderHero");
+            var after = Alts(window).Single(r => r.First).Name;
+            Check(before == "TestHero" && login == before && after == before && TrayRows(window).Any(r => r.StartsWith("TestHero · play first", StringComparison.Ordinal)), $"the mark stays with the one logged into: {before}, {login}, {after}");
+            Field("characters").SetValue(window, new[] { Own("c1", "TestHero", 800, 0, 1), Own("c2", "Next", 790, 0, 1) });
             window.Attribution.OwnerKey = ""; Call(window, "RenderHero");
             Check(Alts(window) is [{ Name: "TestHero", Odyle: "800" }, _], "a reading nobody owns yet is not given to it: " + Alts(window)[0].Line);
         }
         finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; }
+    }
+    // This PC keeps its last reading after the game closed. A newer one of the same character from another PC takes its place
+    // on the card, in its row, in the tray and in what is sent again; an older one, or its own saved late, does not.
+    static async Task CharactersElsewhereScenario(MainWindow window)
+    {
+        var server = new PairingServer(); window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.SessionId = "s0"; Field("accountId").SetValue(window, "u"); Field("capture").SetValue(window, new PacketCapture());
+        Field("currentCharacterId").SetValue(window, "c1"); Field("activeCharacterId").SetValue(window, "c1");
+        window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304"; window.Attribution.Latest = new PacketCandidate(840, OdyleDecoder.Version) { Base = 840, Bonus = 0 }; window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddHours(-20);
+        void Saved(int natural, double hours) { Field("characters").SetValue(window, new[] { Own("c1", "TestHero", natural, 0, hours), Own("c2", "Next", 200, 0, 1) }); Call(window, "RenderHero"); }
+        string Card() => Control<TextBlock>(window, "ValueLabel").Text + " " + Control<TextBlock>(window, "AgeLabel").Text + (Control<TextBlock>(window, "RefillCountdown").Text == "full" ? " full" : "");
+        try
+        {
+            Saved(700, 30); Click(window, "AltToggle");
+            Check(Card() == "840  full" && Alts(window)[0] is { Name: "TestHero", Odyle: "840", First: true } && Call(window, "LiveHandover") is not null, "a newer reading here shows, also before it is saved: " + Card());
+            Saved(40, 2);
+            Check(Card() == "40 saved 2h ago" && Alts(window).Single(r => r.Name == "TestHero") is { Odyle: "40", First: false } && !Alts(window).Any(r => r.First), "spent on another PC since, the card and the row show that: " + Card() + " | " + string.Join(" | ", Alts(window).Select(r => r.Line)));
+            Check(TrayRows(window).SequenceEqual(Alts(window).Select(r => r.Line)) && Call(window, "LiveHandover") is null, "the tray too, and no restart hands the old one over");
+            await (Task)Call(window, "ReconnectAsync")!; Check(server.Reports == 0, "a new session does not send the old one over it: " + server.LastReport);
+            Field("activeCharacterId").SetValue(window, "c1"); Saved(840, 2); Check(Card() == "840  full" && Alts(window)[0].First, "its own reading saved late is still live: " + Card());
+            await (Task)Call(window, "ReconnectAsync")!; Check(server.Reports == 1, "and is sent again under a new session: " + server.Reports);
+        }
+        finally { ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; Field("activeCharacterId").SetValue(window, ""); window.Link.SessionId = ""; window.Link.Api = null; }
     }
     // Near the bottom edge the list pushes the card up, and closed the card is back, whoever opened it (RestingPlace; the
     // window sizes itself to its content, so the content's own height is what it is placed with).

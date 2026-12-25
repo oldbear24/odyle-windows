@@ -12,6 +12,9 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 ### Changed
 - **Your characters** keeps itself up to date while it is open, also with the reader stopped, and scrolls when you have many characters.
 
+### Fixed
+- After you played the same character on another PC, the card shows the newer Odyle from there instead of the older one this PC read last, and no longer sends the older one again after a lost connection.
+
 ## 1.9.0 · 2026-12-25
 
 ### New

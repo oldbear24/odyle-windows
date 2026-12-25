@@ -19,6 +19,9 @@ public sealed record RosterView(bool Any, bool Open, string Title, RosterRow[] R
     public string Toggle => Title + (Open ? " ▴" : " ▾");
 }
 
+// A character as it was last read and since when its natural pool is full, null while it is not.
+public sealed record FullPool(Character Read, DateTimeOffset? Since);
+
 // The account's characters as the tray menu and the card's "Your characters" list them (W#17; #131: moved out of
 // MainWindow, which draws them), in the order the player chose (#125): the highest Odyle first, or (byCap) the natural
 // pool that is full soonest.
@@ -26,7 +29,8 @@ public static class Roster
 {
     public const int Limit = 20;
     // A reading gives advice until this long after its pool was full: a character left alone for longer is not being played,
-    // or is played without the reader, so it says "stale" and has neither the clock's colour nor the mark.
+    // or is played without the reader, so it says "stale" and has neither the clock's colour nor the mark. It counts by its
+    // last reading alone: one read full counts from that reading, and so does one above the cap a membership's end left it.
     public static readonly TimeSpan Advises = TimeSpan.FromDays(7);
 
     // What is known of when a character's natural pool is full: it is, it will be, or why neither can be said.
@@ -52,15 +56,26 @@ public static class Roster
     }
 
     static IEnumerable<Character> Named(CardFacts card) => card.Characters.Where(c => c.CharacterName.Length > 0);
-    static Entry Read(Character c, CardFacts card)
+    // What the readings said of the pools, kept from one render to the next. The server keeps a character's last reading only,
+    // and one that finds the pool full (a login, items spent) would make it full since just now, though the reading before it
+    // said since when. Kept while the pool stays full; after a restart it starts over from the readings there are.
+    public static IReadOnlyDictionary<string, FullPool> Follow(IReadOnlyDictionary<string, FullPool>? before, CardFacts card) =>
+        card.Characters.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => new FullPool(Played(c, card), Since(c, card, before)));
+    static DateTimeOffset? Since(Character c, CardFacts card, IReadOnlyDictionary<string, FullPool>? before)
     {
-        // The character being played goes by what the card shows, also before the server has it.
-        if (card.Live is { } live && live.CharacterId == c.Id)
-            c = c with { Value = live.Total, Confirmed = true, Parts = live is { Natural: { } natural, Items: { } items } ? new(natural, items) : null, LastReadingAt = live.At.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fffZ", CultureInfo.InvariantCulture) };
-        var clock = OdyleClock.Saved(c, card.Now, card.Rules); var at = clock is { Full: false } ? clock.Fills.FirstOrDefault()?.At : OdyleClock.FullSince(c, card.Now, card.Rules);
+        DateTimeOffset? Full(Character read) => OdyleClock.FullSince(read, card.Now, card.Rules);
+        if (Full(Played(c, card)) is not { } since) return null;
+        var kept = before?.GetValueOrDefault(c.Id);
+        return new[] { since, Full(c), kept?.Since, kept is null ? null : Full(kept.Read) }.Min();
+    }
+    // The character being played goes by what the card shows, also before the server has it.
+    static Character Played(Character c, CardFacts card) => card.Live is not { } live || live.CharacterId != c.Id ? c : c with { Value = live.Total, Confirmed = true, Parts = live is { Natural: { } natural, Items: { } items } ? new(natural, items) : null, LastReadingAt = live.At.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fffZ", CultureInfo.InvariantCulture) };
+    static Entry Read(Character saved, CardFacts card)
+    {
+        var c = Played(saved, card); var clock = OdyleClock.Saved(c, card.Now, card.Rules); var at = clock is { Full: false } ? clock.Fills.FirstOrDefault()?.At : OdyleClock.FullSince(c, card.Now, card.Rules);
         var pool = !c.Confirmed ? Pool.Unread : card.Rules is { Paused: true } ? Pool.Paused : clock is null ? Pool.Unknown
             : !clock.Settled ? Pool.CapUnknown : clock.Full ? Pool.Full : at is null ? Pool.Unknown : Pool.Filling;
-        return new(c, clock, pool, at, card.Now - at > Advises);
+        return new(c, clock, pool, clock is { Full: true } ? Since(saved, card, card.Pools) : at, card.Now - at > Advises);
     }
 
     // By the cap: the full ones, longest first, and after them those with a stale reading; then the others by when they are
@@ -87,7 +102,7 @@ public static class Roster
         };
         var hint = string.Join("\n", new[]
         {
-            $"{c.CharacterName} · {c.Server}", !first ? "" : e.Pool == Pool.Full ? Localizer.T("Full the longest of your characters, as far as the readings show") : Localizer.T("The next of your characters to lose Odyle, as far as the readings show"),
+            $"{c.CharacterName} · {c.Server}", !first ? "" : e.Pool == Pool.Full ? Localizer.T("Full the longest of your characters with a recent reading") : Localizer.T("The next of your characters with a recent reading to lose Odyle"),
             c is { Confirmed: true, Parts: { } known } ? Localizer.T("natural {0:N0} · items {1:N0}", known.Base, known.Bonus) : "", why,
             e.Stale ? Localizer.T("This reading is too old to go by") : "",
         }.Where(part => part.Length > 0));

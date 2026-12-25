@@ -11,7 +11,7 @@ static class RosterChecks
     static CardFacts Facts(params Character[] mine) => new(now) { Connected = true, AccountId = "u", Characters = mine };
     public static void Run()
     {
-        Localizer.Use("en"); Short(); Own(); ByCap(); Party(); Words();
+        Localizer.Use("en"); Short(); Own(); ByCap(); Elsewhere(); KeepsTheMark(); Party(); Words();
         Console.WriteLine("Your characters by their Odyle and by the natural cap, the party's rows, a disconnect and another account, and short times passed.");
     }
     static void Short()
@@ -87,12 +87,47 @@ static class RosterChecks
         Check(At(6.5) == "≈ full in 30m|Full", At(6.99) == "≈ full within a minute|Full", At(7) == "≈ full|Full", "a tick passes: " + At(6.99) + " " + At(7));
         // The tooltip: the clock's own line, so the two never disagree, or why there is none.
         Check(Row(near).Hint == "Near · Lumiel\nnatural 795 · items 0\n" + OdyleClock.Line(OdyleClock.Saved(near, now, null), now, false), Row(open).Hint.Contains(" at 560 / "), Row(old).Hint.EndsWith("\nThis reading is too old to go by", StringComparison.Ordinal), Row(near, ClockRules.Default with { Paused = true }).Hint.EndsWith("\nThe server's operators paused the Odyle clock.", StringComparison.Ordinal), "the tooltip: " + Row(open).Hint);
-        Check(Roster.Rows(Facts(near, rich), true)[0].Hint.StartsWith("Near · Lumiel\nThe next of your characters to lose Odyle, as far as the readings show\n", StringComparison.Ordinal), Roster.Rows(Facts(near, full), true)[0].Hint.StartsWith("Full · Lumiel\nFull the longest of your characters, as far as the readings show\n", StringComparison.Ordinal), "the tooltip of the one to play first");
+        Check(Roster.Rows(Facts(near, rich), true)[0].Hint.StartsWith("Near · Lumiel\nThe next of your characters with a recent reading to lose Odyle\n", StringComparison.Ordinal), Roster.Rows(Facts(near, full), true)[0].Hint.StartsWith("Full · Lumiel\nFull the longest of your characters with a recent reading\n", StringComparison.Ordinal), "the tooltip of the one to play first");
         // The character being played goes by the live reading the card shows, before the server has it: order, mark, numbers.
         Character[] pair = [near, Of("Mid", 700, 100)]; CardFacts Live(LiveReading live) => Facts(pair) with { Live = live };
         var just = Roster.Rows(Live(new("c-Near", 90, 40, 50, now.AddSeconds(-20))), true);
         Check(Names(just) == "Mid Near", just[1] is { Odyle: "40", Items: "+50", Rest: " Odyle · 2 cubes · just now", First: false }, just[0].First, Names(Roster.Rows(Live(new("c-Near", 90, 40, 50, now)), false)) == "Mid Near", "the live reading of the character being played: " + just[1]);
         Check(Roster.Rows(Live(new("c-Near", 90, null, null, now)), true)[1] is { Name: "Near", Time: "time unknown", Odyle: "90" }, Names(Roster.Rows(Live(new("c-other", 90, 40, 50, now)), true)) == "Near Mid", Roster.Rows(Facts(unread, near) with { Live = new("un", 840, 840, 0, now) }, true)[0] is { Name: "Unread", Time: "full", First: true }, "without its two numbers, another's, and the first reading of one never read");
+    }
+    // Whether the server has a newer reading of the character being played, from another PC: in the server's clock, with a
+    // minute of slack, and never this PC's own reading, whenever it was saved.
+    static void Elsewhere()
+    {
+        LiveReading here = new("c", 840, 840, 0, now); Character There(double after, int natural = 40) => Of("There", natural, read: -after);
+        Check(here.Superseded(There(3600), default), !here.Superseded(There(-3600), default), !here.Superseded(There(3600) with { Confirmed = false }, default), !here.Superseded(There(0) with { LastReadingAt = "" }, default), "a newer saved reading wins, an older one does not, nor does none");
+        Check(!here.Superseded(There(60), default) && here.Superseded(There(61), default), "a minute of slack");
+        // This PC an hour slow, and an hour fast: only the moment itself counts.
+        var hour = TimeSpan.FromHours(1);
+        Check(!here.Superseded(There(3600 + 60), hour) && here.Superseded(There(3600 + 61), hour), !here.Superseded(There(-3600 + 60), -hour) && here.Superseded(There(-3600 + 61), -hour), "in the server's clock");
+        // The same numbers saved later are this reading, sent late; the same total of other numbers is another one.
+        Check(!here.Superseded(There(3600, 840), default), here.Superseded(Of("There", 800, 40, read: -3600), default), !(here with { Natural = null, Items = null }).Superseded(Of("There", 800, 40, read: -3600), default), "its own reading saved late is no other");
+    }
+    // The one to play first keeps its mark through its own login, which finds the pool full and reads that anew.
+    static void KeepsTheMark()
+    {
+        var first = Of("First", 800, read: 86400); var rival = Of("Rival", 840, 900, read: 10 * 3600); IReadOnlyDictionary<string, FullPool>? pools = null;
+        string Marked(CardFacts card) { pools = Roster.Follow(pools, card); return string.Join(" ", Roster.Rows(card with { Pools = pools }, true).Where(r => r.First).Select(r => r.Name)); }
+        CardFacts At(double minutes, Character played, LiveReading? live = null) => Facts(rival, played) with { Now = now.AddMinutes(minutes), Live = live };
+        LiveReading Live(double minutes, int natural, int items = 0) => new(first.Id, natural + items, natural, items, now.AddMinutes(minutes));
+        Character Saved(double minutes, int natural, int items = 0) => Of("First", natural, items, read: -minutes * 60);
+        Check(Marked(At(0, first)) == "First", Marked(At(1, first, Live(1, 840))) == "First", Marked(At(2, Saved(1, 840), Live(1, 840))) == "First", Marked(At(3, Saved(1, 840))) == "First", "logging in, saved and after it");
+        Check(Marked(At(30, Saved(30, 840, 200), Live(30, 840, 200))) == "First", "items change nothing about it");
+        // It filled at 13:00, after the last look at it, and the login at 14:00 replaced the reading that said so: still before
+        // the other one, read full at 13:30.
+        pools = null; Marked(Facts(Of("First", 825)));
+        Check(Marked(Facts(Of("Rival", 840, 900, read: -90 * 60), Saved(120, 840)) with { Now = now.AddHours(3) }) == "First", "from the reading before the login's");
+        pools = null; Marked(At(0, first));
+        Check(Marked(At(40, Saved(30, 840, 200), Live(40, 700, 200))) == "Rival" && pools![first.Id].Since is null, "spent, it is no longer full and the mark goes on");
+        Check(Marked(At(50, Saved(50, 840), Live(50, 840))) == "Rival", "full again, it counts from then");
+        // Nothing is known from before a restart but the reading there is.
+        pools = null; Check(Marked(At(5, Saved(5, 840))) == "Rival", "after a restart it counts from its reading");
+        // What was known before does not make a fresh reading stale.
+        pools = null; var old = Of("First", 840, read: 6.9 * 86400); Marked(At(0, old)); var fresh = At(60 * 24, Saved(60 * 24, 840)); Check(Marked(fresh) == "First" && !Roster.Rows(fresh with { Pools = pools }, true)[0].Rest.Contains("stale"), "a fresh reading is not stale however long the pool is full");
     }
     static RoomSnapshot Room(string name, int cost, params RoomMember[] members) => new(new Room(name, name, cost, "reporter", true), members, Ago(0));
     static RoomMember Member(string user, string name, params Character[] characters) => new("m" + user, user, "reporter", name, characters, true);

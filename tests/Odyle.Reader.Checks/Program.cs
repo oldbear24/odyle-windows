@@ -106,6 +106,7 @@ static partial class ReaderChecks
         Add("tray-and-characters", TrayAndCharactersScenario);
         Add("characters-by-cap", CharactersByCapScenario);
         Add("characters-live", CharactersLiveScenario);
+        Add("characters-elsewhere", CharactersElsewhereScenario);
         Add("characters-place", CharactersPlaceScenario);
         Add("follow-and-fade", FollowAndFadeScenario);
         Add("handover", HandoverScenario);
