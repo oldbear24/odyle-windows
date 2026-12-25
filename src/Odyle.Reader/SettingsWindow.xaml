@@ -118,9 +118,9 @@
       <TextBlock Style="{StaticResource Hint}" Text="Run reminders, their times and quiet hours are set for your account on the dashboard. Odyle shows them here, also while it waits in the tray. A downloaded update is announced once." Margin="2,0,0,10"/>
       <Button x:Name="NotificationsButton" Content="Notification settings" HorizontalAlignment="Left" ToolTip="Open Account &amp; data on the dashboard"/>
       <Border Height="1" Background="{StaticResource Divider}" Margin="0,12,0,12"/>
-      <!-- The sound: a setting of this PC, off unless chosen -->
-      <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound with Odyle's notifications" ToolTip="Windows plays its own notification sound; without this Odyle's notifications are silent"/>
-      <TextBlock Style="{StaticResource Hint}" Text="The sound is a setting of this PC. It is the Windows notification sound, and Do not disturb in Windows silences it together with the notification." Margin="2,8,0,0"/>
+      <!-- The sound: a setting of this PC, on unless turned off -->
+      <CheckBox x:Name="NotificationSoundToggle" Content="Play a sound with Odyle's notifications" ToolTip="Windows plays its own notification sound; turned off, Odyle's notifications are silent"/>
+      <TextBlock Style="{StaticResource Hint}" Text="On this PC only: turned off, Odyle's notifications come without a sound. Do not disturb in Windows silences the sound together with the notification." Margin="2,8,0,0"/>
      </StackPanel>
     </Border>
 

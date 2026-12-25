@@ -162,37 +162,39 @@ static class GroupChecks
     }
     static void Tracking()
     {
-        var tracker = new GroupTracker();
-        Check(tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own)), tracker is { Party: Party, Force: "", Owner: Own }, "a party roster sets the party");
-        Check(!tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own)), "the same party again is no change");
-        Check(tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own)), tracker is { Party: Party, Force: Force }, "a force roster sets the force");
-        Check(!tracker.Observe(new(GroupChange.ForceLeft, Party, MateCharacter)), tracker.Force == Force, "another player leaving changes nothing");
-        Check(!tracker.Observe(new(GroupChange.ForceEnded, "0000000000000001")), tracker.Force == Force, "another force ending changes nothing");
-        Check(tracker.Observe(new(GroupChange.ForceLeft, Party, OwnCharacter)), tracker is { Party: Party, Force: "" }, "leaving the force clears it");
-        tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own));
-        Check(tracker.Observe(new(GroupChange.ForceEnded, Force)), tracker is { Party: Party, Force: "" }, "the force ending clears it");
-        tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own));
-        Check(tracker.Observe(new(GroupChange.PartyEnded)), tracker is { Party: "", Force: "" }, "leaving the party leaves the force too");
-        Check(!tracker.Observe(new(GroupChange.PartyEnded)), "ending no party is no change");
+        var tracker = new GroupTracker(); var at = DateTimeOffset.UnixEpoch.AddDays(20000);
+        Check(tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own), at), tracker is { Party: Party, Force: "", Owner: Own }, "a party roster sets the party");
+        Check(!tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own), at), "the same party again is no change");
+        Check(tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own), at), tracker is { Party: Party, Force: Force }, "a force roster sets the force");
+        Check(!tracker.Observe(new(GroupChange.ForceLeft, Party, MateCharacter), at), tracker.Force == Force, "another player leaving changes nothing");
+        Check(!tracker.Observe(new(GroupChange.ForceEnded, "0000000000000001"), at), tracker.Force == Force, "another force ending changes nothing");
+        Check(tracker.Observe(new(GroupChange.ForceLeft, Party, OwnCharacter), at), tracker is { Party: Party, Force: "" }, "leaving the force clears it");
+        tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own), at);
+        Check(tracker.Observe(new(GroupChange.ForceEnded, Force), at), tracker is { Party: Party, Force: "" }, "the force ending clears it");
+        tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own), at);
+        Check(tracker.Observe(new(GroupChange.PartyEnded), at), tracker is { Party: "", Force: "" }, "leaving the party leaves the force too");
+        Check(!tracker.Observe(new(GroupChange.PartyEnded), at), "ending no party is no change");
         // The rosters belong to the entity they listed.
-        tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own));
-        tracker.Named(Own); Check(tracker.Party == Party, "naming the same entity keeps its party");
-        tracker.Named(Mate); Check(tracker is { Party: "", Force: "", Owner: 0 }, "naming another entity forgets the party");
-        tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own)); tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own));
-        Check(tracker.Observe(new(GroupChange.Party, "1122334455667788", MateCharacter, Mate)), tracker is { Party: "1122334455667788", Force: "", Owner: Mate }, "another entity's roster starts over");
+        tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own), at);
+        tracker.Named(Own, at); Check(tracker.Party == Party, "naming the same entity keeps its party");
+        tracker.Named(Mate, at); Check(tracker is { Party: "", Force: "", Owner: 0 }, "naming another entity forgets the party");
+        tracker.Observe(new(GroupChange.Party, Party, OwnCharacter, Own), at); tracker.Observe(new(GroupChange.Force, Force, OwnCharacter, Own), at);
+        Check(tracker.Observe(new(GroupChange.Party, "1122334455667788", MateCharacter, Mate), at), tracker is { Party: "1122334455667788", Force: "", Owner: Mate }, "another entity's roster starts over");
+        // A name handled after a slow request does not forget the next character's roster, which came after it.
+        tracker.Named(Own, at.AddSeconds(-1)); Check(tracker is { Party: "1122334455667788", Owner: Mate }, "a roster that came after a name stays for its own character");
         tracker.Reset(); Check(tracker is { Party: "", Force: "", Owner: 0, Member: 0 }, "a reset forgets everything");
         // A restart of the app hands them to the next start (Restore): they hold until a roster, an end or another
         // entity says otherwise, and never replace what this start read itself.
         var restored = new GroupTracker();
         Check(restored.Restore(Party, Force, Own, OwnCharacter), restored is { Party: Party, Force: Force, Owner: Own, Member: OwnCharacter }, "a restart's party and force are restored");
-        restored.Named(Own); Check(restored is { Party: Party, Force: Force }, "naming the same entity keeps them");
-        Check(restored.Observe(new(GroupChange.ForceLeft, Party, OwnCharacter)), restored is { Party: Party, Force: "" }, "the own character leaving the force is still known by its id");
-        Check(restored.Observe(new(GroupChange.Force, Force, OwnCharacter, Own)), restored is { Party: Party, Force: Force }, "a roster of the same entity adds to them");
-        restored.Named(Mate); Check(restored is { Party: "", Force: "", Owner: 0 }, "another entity forgets them");
+        restored.Named(Own, at); Check(restored is { Party: Party, Force: Force }, "naming the same entity keeps them");
+        Check(restored.Observe(new(GroupChange.ForceLeft, Party, OwnCharacter), at), restored is { Party: Party, Force: "" }, "the own character leaving the force is still known by its id");
+        Check(restored.Observe(new(GroupChange.Force, Force, OwnCharacter, Own), at), restored is { Party: Party, Force: Force }, "a roster of the same entity adds to them");
+        restored.Named(Mate, at); Check(restored is { Party: "", Force: "", Owner: 0 }, "another entity forgets them");
         Check(!restored.Restore("", "", Own, OwnCharacter), !restored.Restore("BA0B0600B2DFF723", "", Own, OwnCharacter), !restored.Restore(Party, "short", Own, OwnCharacter), !restored.Restore(Party, Force, 0, OwnCharacter),
             "no group, ids not in the roster's form or no entity restore nothing");
         Check(restored is { Party: "", Force: "", Owner: 0 }, "and leave the tracker as it was");
-        restored.Observe(new(GroupChange.Party, "1122334455667788", OwnCharacter, Own));
+        restored.Observe(new(GroupChange.Party, "1122334455667788", OwnCharacter, Own), at);
         Check(!restored.Restore(Party, Force, Own, OwnCharacter), restored is { Party: "1122334455667788", Force: "" }, "a roster this start read wins over the hand-over");
     }
     static async Task Wire()

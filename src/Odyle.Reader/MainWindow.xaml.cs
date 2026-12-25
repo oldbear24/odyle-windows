@@ -2136,7 +2136,7 @@ public partial class MainWindow : Window
             var key = ReaderAttribution.KeyOf(identity);
             // The game now plays a different character: a reading the previous one owns does not move over to it.
             if (attribution.Name(key, identity.CharacterName)) { locations.Switched(); await InvalidateActiveAsync(); }
-            groups.Named(identity.Id);
+            groups.Named(identity.Id, said);
             // A snapshot without Odyle that waited for a name belongs to this character, unless its Odyle was read already.
             if (attribution.NoteIdentity(next, identity, key, said)) SetReaderState(ReaderState.Listening, T("Listening to AION2"));
             // Offline the character is followed as online, so a reading never moves to another one; only
@@ -2270,7 +2270,7 @@ public partial class MainWindow : Window
     private readonly GroupTracker groups = new();
     private void OnGroup(PacketCapture source, GameGroupEvent change)
     {
-        if (capture != source || attribution.TwoClients || !groups.Observe(change)) return;
+        if (capture != source || attribution.TwoClients || !groups.Observe(change, DateTimeOffset.UtcNow)) return;
         Log.Info($"Decoder: {(groups.Party.Length > 0 ? "in a party" : "in no party")}, {(groups.Force.Length > 0 ? "in a force" : "in no force")} ({change.Change}).");
         _ = SendGroupAsync();
     }

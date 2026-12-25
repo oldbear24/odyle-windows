@@ -305,7 +305,7 @@ static partial class ReaderChecks
         // Its party and force go along when the rosters that said them listed the entity the game names: the game sends
         // the next roster only when the group changes.
         var groups = (GroupTracker)Field("groups").GetValue(window)!; window.Attribution.GameId = 5069;
-        groups.Observe(new(GroupChange.Party, "ba0b0600b2dff723", 7, 606)); groups.Observe(new(GroupChange.Force, "591a0000b2dff723", 7, 606));
+        groups.Observe(new(GroupChange.Party, "ba0b0600b2dff723", 7, 606), DateTimeOffset.UtcNow); groups.Observe(new(GroupChange.Force, "591a0000b2dff723", 7, 606), DateTimeOffset.UtcNow);
         Check(((Handover?)Call(window, "LiveHandover")) is { Party: "", Force: "", GroupOwner: 0 }, "rosters of another entity than the one the game names stay behind");
         window.Attribution.GameId = 606; handover = (Handover?)Call(window, "LiveHandover");
         Check(handover is { Party: "ba0b0600b2dff723", Force: "591a0000b2dff723", GroupOwner: 606, GroupMember: 7 }, "the party and force go along with the character");

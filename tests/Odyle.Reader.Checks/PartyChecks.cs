@@ -170,17 +170,20 @@ static partial class ReaderChecks
             ClearNotice(); await (Task)Call(window, "OnNewsAsync", "odyle.user.u", Chosen("""{"refresh":true,"notifications":{"channels":{"tray":true}}}"""))!; await Task.WhenAll((Task)Call(window, "RefreshPartyAsync", new object[] { null! })!, (Task)Call(window, "RefreshTasksAsync")!);
             Check(Notice() is null, "and not a second time: " + Notice());
         }
-        // The sound is this PC's choice, off until chosen, and remembered.
+        // The sound is this PC's choice, on until turned off, and remembered.
         var sound = (CheckBox)settings.FindName("NotificationSoundToggle"); async Task<bool> Sounds() { ClearNotice(); window.Reminders.Settings = NotificationSettings.Default; await (Task)Call(window, "OnNewsAsync", "odyle.user.u", membershipNews)!; Check(Notice() is not null, "the notification itself shows"); return window.TrayIcon.LastSound; }
-        Check(sound.IsChecked == false && !await Sounds(), "notifications are silent until the sound is chosen");
-        sound.IsChecked = true; sound.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Check(await Sounds() && PreferencesStore.Load().NotificationSound, "with it they ask Windows for its sound, also after a restart");
+        void Choose(bool on) { sound.IsChecked = on; sound.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+        Check(sound.IsChecked == true && await Sounds(), "notifications come with Windows' sound, as before the choice");
+        Choose(false); Check(!await Sounds() && !PreferencesStore.Load().NotificationSound, "turned off they ask Windows for none, also after a restart");
         var again = NewWindow();
-        try { Check(((CheckBox)Settings(again).FindName("NotificationSoundToggle")).IsChecked == true, "the next start shows the choice"); } finally { await Retire(again); }
-        sound.IsChecked = false; sound.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Check(!await Sounds() && !PreferencesStore.Load().NotificationSound, "and it can be turned off again");
-        // Preferences from before it.
-        File.WriteAllText(PreferencesStore.FilePath, """{"StayOnTop":true,"Language":"cs"}"""); Check(PreferencesStore.Load() is { StayOnTop: true, Language: "cs", NotificationSound: false }, "older preferences keep everything and stay silent");
+        try { Check(((CheckBox)Settings(again).FindName("NotificationSoundToggle")).IsChecked == false, "the next start shows the choice"); } finally { await Retire(again); }
+        Choose(true); Check(await Sounds() && PreferencesStore.Load().NotificationSound, "and it can be turned on again");
+        // Without a preferences file, with one from before the choice, and with one that cannot be read.
+        foreach (var older in new[] { null, """{"StayOnTop":true,"Language":"cs"}""", "{" })
+        {
+            if (older is null) File.Delete(PreferencesStore.FilePath); else File.WriteAllText(PreferencesStore.FilePath, older);
+            var kept = PreferencesStore.Load(); Check(kept.NotificationSound && (older?.Length is null or 1 || kept is { StayOnTop: true, Language: "cs" }), "the sound stays on with older preferences: " + (older ?? "none"));
+        }
         // The message to the shell: silent, complete, and this .NET still says which icon it is for.
         var silent = TrayBalloon.Silent(5, 7, "Lumina", "Text");
         Check(silent is { Window: 5, Id: 7, Flags: 0x10, InfoFlags: 0x11, Title: "Lumina", Text: "Text" } && (IntPtr.Size != 8 || silent.Size == 976), "a silent notification is an information one without sound, of the size the shell expects: " + silent.Size);

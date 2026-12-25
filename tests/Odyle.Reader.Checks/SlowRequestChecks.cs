@@ -27,7 +27,7 @@ static partial class ReaderChecks
     // Two characters' server: what was sent for whom, and a character request that can be held or failed.
     sealed class TwoCharacters : HttpMessageHandler
     {
-        public readonly List<string> Sent = [], Counts = [];
+        public readonly List<string> Sent = [], Counts = [], Groups = [];
         public TaskCompletionSource? Hold;
         public HttpStatusCode Character = HttpStatusCode.OK;
         public int CharacterRequests;
@@ -48,6 +48,7 @@ static partial class ReaderChecks
                     values[Id()] = root.GetProperty("value").GetInt32(); Sent.Add(Id() + " " + values[Id()]);
                     return Json(HttpStatusCode.OK, $$"""{"character":{{Saved(Id())}}}""");
                 case "/api/odyle/keys": Counts.Add(Id() + " " + root.GetProperty("keys").GetRawText()); return Json(HttpStatusCode.OK, "{}");
+                case "/api/odyle/game-group": Groups.Add(Id() + " " + root.GetProperty("party").GetString()); return Json(HttpStatusCode.OK, "{}");
                 case "/api/odyle/no-odyle": Sent.Add(Id() + " none"); return Json(HttpStatusCode.OK, "{}");
                 case "/api/collections/characters/records": return Json(HttpStatusCode.OK, $$"""{"items":[{{Saved("a")}},{{Saved("b")}}]}""");
                 case "/api/odyle/rooms": return Json(HttpStatusCode.OK, """{"rooms":[],"odylePerCube":40,"announcement":null}""");
@@ -77,10 +78,11 @@ static partial class ReaderChecks
             var slow = Busy();
             await Raise(capture, "IdentityObserved", Ayla);
             await Raise(capture, "Candidate", Loaded(520)); await Raise(capture, "KeysObserved", new KeysObservation(EntryCounts.Of(new KeyCount(3, 3)), CandidateSource.Snapshot));
-            await Raise(capture, "CharacterChanged", 2UL); await Raise(capture, "IdentityObserved", Bram);
+            await Raise(capture, "CharacterChanged", 2UL); await Raise(capture, "GroupObserved", new GameGroupEvent(GroupChange.Party, "ba0b0600b2dff723", 9, 2)); await Raise(capture, "IdentityObserved", Bram);
             slow.SetResult(); await Settled(); await (Task)Call(window, "SendKeysAsync")!;
             Check(server.Sent.SequenceEqual(["b 520"]), "a reading that came after Ayla's name is not hers: " + Sent());
             Check(server.Counts is [var only] && only.StartsWith("b ", StringComparison.Ordinal), "nor are the entry counts: " + string.Join(", ", server.Counts));
+            Check(server.Groups.Count > 0 && server.Groups[^1] == "b ba0b0600b2dff723" && !server.Groups.Any(g => g.StartsWith("a b", StringComparison.Ordinal)), "and Bram's party is kept for him: " + string.Join(", ", server.Groups));
             await Over();
             // The same while Ayla's own save is on its way, and Bram is not named yet when it ends.
             server.Hold = new(); var saves = server.CharacterRequests;
