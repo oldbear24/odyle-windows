@@ -172,7 +172,7 @@
        <TextBlock x:Name="RunCountdown" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource Amber}"/>
       </StackPanel>
      </Border>
-     <Button x:Name="ReaderChip" Grid.Column="4" Style="{StaticResource TileButton}" Click="Reader_Click">
+     <Button x:Name="ReaderChip" Grid.Column="4" Style="{StaticResource TileButton}" Padding="9,6,2,7" Click="Reader_Click">
       <StackPanel>
        <TextBlock Text="READER" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/>
        <StackPanel Orientation="Horizontal"><Ellipse x:Name="ReaderChipDot" Width="6" Height="6" Fill="{StaticResource Faint}" VerticalAlignment="Center" Margin="0,1,6,0"/><TextBlock x:Name="ReaderChipText" Text="Off" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel>
@@ -330,7 +330,7 @@
             <TextBlock Grid.Column="3" Text="{Binding Value}" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" MinWidth="36" TextAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
            </Grid>
            <StackPanel Visibility="{Binding DetailsVisibility}" Margin="32,4,0,2">
-            <TextBlock FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"><Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="{Binding PlaceGap, Mode=OneWay}"/><Run Text="{Binding Pin, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"/><Run Text="{Binding Place, Mode=OneWay}"/></TextBlock>
+            <TextBlock FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"><Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="{Binding PlaceGap, Mode=OneWay}"/><Run Text="{Binding Pin, Mode=OneWay}" FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"/><Run Text="{Binding Place, Mode=OneWay}"/></TextBlock>
             <TextBlock Text="{Binding ToNext}" FontSize="10.5" Foreground="{StaticResource Muted}" Margin="0,2,0,0"/>
            </StackPanel>
           </StackPanel>
@@ -368,7 +368,7 @@
      <TextBlock Text="DAILY &amp; WEEKLY" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
     </DockPanel>
     <TextBlock x:Name="TasksHint" DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="14,6,12,12"/>
-    <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="10,4,8,0">
+    <ScrollViewer MaxHeight="440" VerticalAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="10,4,8,0">
      <ItemsControl x:Name="TaskGroups" Focusable="False">
       <ItemsControl.ItemTemplate><DataTemplate>
        <StackPanel Margin="0,4,0,8">

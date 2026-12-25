@@ -405,7 +405,7 @@ public partial class MainWindow : Window
             ReaderState.Problem => T("Problem"),
             _ => T("Off"),
         };
-        ReaderChipText.Foreground = Brush(state == ReaderState.Live ? "Text" : text);
+        ReaderChipText.Foreground = Brush(state == ReaderState.Live ? "Text" : text); FitReaderWord();
         ReaderLine.Visibility = state == ReaderState.Problem ? Visibility.Visible : Visibility.Collapsed;
         RenderChip();
         tray.ShowState(state == ReaderState.Stopped ? null : dot);
@@ -417,6 +417,13 @@ public partial class MainWindow : Window
             lastReaderLog = message; Log.Info($"Reader {state}: {message}");
             readerHistory.Enqueue($"{DateTime.Now:HH:mm:ss} {state} · {message}"); while (readerHistory.Count > 10) readerHistory.Dequeue();
         }
+    }
+    // The tile's word in its usual size, or a smaller one for a word too long for the tile ("Pozastaveno"), so none is cut off.
+    private void FitReaderWord()
+    {
+        const double usual = 13, room = 67;
+        ReaderChipText.FontSize = usual; ReaderChipText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (ReaderChipText.DesiredSize.Width is var width && width > room) ReaderChipText.FontSize = Math.Floor(usual * room / width * 2) / 2;
     }
     private void SetPill(string dot, string text, string label, bool live = false)
     {
@@ -544,7 +551,7 @@ public partial class MainWindow : Window
         BonusTrack.Value = value is null ? 0 : OdyleClock.BonusPart(items, clockRules) * 100;
         var split = (connected || offline) && natural is { } n && items is { } i ? T("natural {0:N0} · items {1:N0}", n, i) : "";
         if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && owned) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
-        SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0);
+        SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0); Explain(ValueLabel, split);
         if (checklist.Loaded && CurrentCharacter?.Id != renderedTasksCharacter) RenderTasks();
         // A character your rooms cannot see: you might think the party sees you when it does not.
         var unseen = connected && character is { Id.Length: > 0 } && rooms.Length > 0 && !rooms.Any(r => r.Shares(character.Id));
@@ -572,6 +579,8 @@ public partial class MainWindow : Window
         tray.ShowTip(tip);
         RenderCompact();
     }
+    // What the tooltip of a tile or a chip says of its number: a screen reader finds the number, not the tile around it.
+    private static void Explain(TextBlock number, string text) { if (System.Windows.Automation.AutomationProperties.GetHelpText(number) != text) System.Windows.Automation.AutomationProperties.SetHelpText(number, text); }
     // Whether the value on the card is live from the game; compact mode names every other state (RenderCompact).
     private bool valueLive;
     // The pill beside the value: what happens to the reading on the card. Sending turns Stale with the time.
@@ -846,7 +855,7 @@ public partial class MainWindow : Window
         OdyleClockLabel.Text = flag.Length > 0 && rest.Length > 0 ? $"{flag} · {rest}" : flag.Length > 0 ? flag : rest;
         // Shown on the card only while the pool is nearly full or full; otherwise the first tile's tooltip has the whole line.
         OdyleClockLabel.Visibility = OdyleClockLabel.Text.Length > 0 && (level != CapLevel.None || state is { Full: true }) ? Visibility.Visible : Visibility.Collapsed;
-        NextTile.ToolTip = full.Length > 0 ? full : null;
+        NextTile.ToolTip = full.Length > 0 ? full : null; Explain(RefillCountdown, full);
         OdyleClockLabel.Foreground = CapBrush(level, "Muted"); RefillCountdown.Foreground = CapBrush(level, "Mint");
         ValueLabel.Foreground = CompactValue.Foreground = CapBrush(level, "Text");
         // The ring fills with the natural pool towards its cap, as the taskbar button does, and turns orange and red with
@@ -1560,7 +1569,7 @@ public partial class MainWindow : Window
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
-        CompactName.Text = shown.Name; CompactPanel.ToolTip = shown.Hint;
+        CompactName.Text = shown.Name; CompactPanel.ToolTip = shown.Hint; Explain(CompactValue, shown.Hint);
         CompactCubes.Text = shown.Cubes; CompactCubes.Visibility = shown.Cubes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactState.Text = shown.State; CompactState.Visibility = shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Variant C: "+15 1:12" in your pill, and "RUN 2:10:00" under the chips, ticking with the clock.
@@ -1695,7 +1704,7 @@ public partial class MainWindow : Window
         if (persist) { PreferencesStore.Save(preferences); Log.Info($"The size is {size} %."); }
         Zoom.UseTips(zoom); Zoom.Use(RootBorder, zoom); Zoom.Use(settings.RootBorder, zoom); settings.Width = SettingsWidth * zoom;
         if (whatsNew is { } news) { Zoom.Use(news.RootBorder, zoom); news.Width *= zoom / before; news.Height *= zoom / before; Inside(news); }
-        FitScreen(); Inside(settings);
+        FitReaderWord(); FitScreen(); Inside(settings);
     }
     private const double SettingsWidth = 340, SettingsHeight = 680;
     // What is taller than its screen has room for scrolls: the card between its controls and its footer (CardScroll), the
