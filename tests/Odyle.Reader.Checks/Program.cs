@@ -163,6 +163,8 @@ static partial class ReaderChecks
         AddStatic("strip-preferences", StripPreferencesScenario);
         Add("position-lock", PositionLockScenario);
         Add("hidden-names", HiddenNamesScenario);
+        Add("hidden-names-switch", HiddenNamesSwitchScenario);
+        Add("hidden-names-start", HiddenNamesStartScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
         Add("server-version", ServerVersionScenario);

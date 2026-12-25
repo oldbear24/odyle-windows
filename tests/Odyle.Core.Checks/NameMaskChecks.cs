@@ -78,6 +78,8 @@ static class NameMaskChecks
             mask.Of(new EntryAlert("Lumiel", "GLOBAL_EU", At(60), [new("ludra", 2, "c1", "Qvorinka"), new("daily", 3)])).Notice(),
         ];
         Check(Leak(told) is null && told[0] == ("Player 1 calls the party to Fire Temple", $"Room 1 · starts {Readiness.Parse(At(5))!.Value.ToLocalTime():HH:mm}") && told[1].Item1 == "Player 3 invites you to Fire Temple" && told[3].Item1 == "Character 2 caps soon" && told[6].Item2.Contains("Ludra 2 (Character 1), Daily Dungeon 3"), "alerts: " + string.Join(" / ", told));
+        // News that leaves out who called, or where: nobody is made up for it.
+        Check(mask.Of(new RunInvite("x", null!, null!, "Fire Temple", "", null!)) is { By: "", Room: "" } && mask.Of(new PartyReady("x", null!, "Zlatobýl", "Fire Temple", "", 5)).Room.StartsWith("Room ", StringComparison.Ordinal) && mask.Of(new CapAlert(null!, "Zlatomíra", "full", 1, 1, true, 15)).CharacterName == "Character 2", "an invitation without a caller");
         // Known by the name alone first, then in a room of yours.
         var room = Rooms()[0]; Check(mask.Of(Facts([room with { Members = [.. room.Members, new("m9", "y", "reporter", "Yggdraun", [])] }])).Snapshots[0].Members[3].DisplayName == "Player 3", "a stranger who joins your room stays the same player");
     }
@@ -85,7 +87,11 @@ static class NameMaskChecks
     {
         var mask = new NameMask { On = true }; _ = mask.Of(Facts([Rooms()[0] with { Members = [.. Rooms()[0].Members, new("m4", "s", "reporter", "Tor", [])] }]));
         Check(mask.Text("Give xerxilda the key") == "Give Player 1 the key", mask.Text("Dát Xerxildě klíč od Xerxibala") == "Dát Player 1 klíč od Player 1", "names in a player's own words, in any case and bent: " + mask.Text("Dát Xerxildě klíč od Xerxibala"));
-        Check(mask.Text("Tor and the Torch, a tor") == "Player 3 and the Torch, a tor", mask.Text("Zlatobýl2 · Qvorimund's") == "Room 1 · You's", "a short name only as it is: " + mask.Text("Tor and the Torch, a tor"));
+        Check(mask.Text("Tor and the Torch, a tor") == "Player 3 and the Torch, a Player 3", mask.Text("Zlatobýl2 · Qvorimund's") == "Room 1 · You's", "a short name in any case, but never a part of a word: " + mask.Text("Tor and the Torch, a tor"));
+        // Names that are words: a title keeps those, whoever is called so.
+        string[] words = ["Do", "Na", "tom", "Max", "Už", "A", "x"], shorts = ["Kai", "Bo", "Žak"]; var named = new NameMask { On = true }; _ = named.Of(Facts([Rooms()[0] with { Members = [Rooms()[0].Members[0], .. words.Concat(shorts).Select((w, i) => new RoomMember("w" + i, "w" + i, "reporter", w, []))] }]));
+        foreach (var title in new[] { "Do the daily, na max x 3", "Na boss až po resetu, tom a Do", "Max 3 runs a day, DO IT", "Už mám klíč" }) Check(named.Text(title) == title, "ordinary words stay, though players are called so: " + named.Text(title));
+        Check(named.Text("ask kai, BO and žak") == "ask Player 8, Player 9 and Player 10", named.Text("Boss, Kaiser, Bobr") == "Boss, Kaiser, Bobr", "two and three letters that are no word are found in any case: " + named.Text("ask kai, BO and žak"));
         var list = mask.Of(new AccountTasks([new("t", "u", "Boss with Wuzmordin", "daily", Character: "c1", CharacterName: "Qvorinka"), new("t2", "u", "Boss", "weekly")], new(), Loaded: true, Problem: "Xerxilda")); Check(Leak(list) is null && list.Tasks[0] is { Id: "t", Title: "Boss with Player 2", CharacterName: "Character 1" } && list.Tasks[1].Title == "Boss", "the checklist: " + list.Tasks[0]);
     }
     static void LogLines()
@@ -98,7 +104,9 @@ static class NameMaskChecks
             t + "Notification: Xerxilda caps soon", t + "Announcement from the server: Yggdraun\n    looks after Xerxilda\n    today.", t + "Reader Live: Live", t + "Qvorinka · Lumiel is saved to the account."];
         var masked = mask.Lines(lines); var text = string.Join('\n', masked);
         Check(Leak(text) is null && masked[0].EndsWith("own character [name], server 2304 (Lumiel, GLOBAL_EU), class 25.", StringComparison.Ordinal) && masked[7].EndsWith("Took over [name] (390 Odyle) from before the restart.", StringComparison.Ordinal) && text.Contains("Reader Live: Live") && text.EndsWith("INFO  Character 1 · Lumiel is saved to the account.", StringComparison.Ordinal) && text.Contains("Announcement from the server: [left out, names are hidden]\n2026"), "the log's lines: " + Leak(text) + "\n" + text);
-        mask.On = false; Check(mask.Lines(lines).SequenceEqual(lines), "and as they are while names show");
+        // The report's lines may begin in the middle of an announcement: what goes on from a line that is not there is left out.
+        string[] cut = ["    looks after Yggdraun", "    ", "    today, says Yggdraun.", .. lines[14..]]; Check(mask.Lines(cut) is [var begins, _] && begins.EndsWith("Reader Live: Live", StringComparison.Ordinal), "a message whose beginning is cut off: " + string.Join('\n', mask.Lines(cut)));
+        mask.On = false; Check(mask.Lines(cut).Length == 5, "which stays while names show"); Check(mask.Lines(lines).SequenceEqual(lines), "and as they are while names show");
     }
     // Every line of the log that names a character asks the mask: a new one that does not would show the name in a log opened
     // on a stream, and in the copied report.

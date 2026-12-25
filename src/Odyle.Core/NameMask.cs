@@ -21,29 +21,32 @@ public sealed partial class NameMask
     private Regex? finder;
     private volatile bool on;
     public bool On { get => on; set => on = value; }
+    // How many names were heard: once it grows, texts people wrote that were masked before may hold one of the new ones.
+    public int Known { get { lock (sync) return heard.Count; } }
 
     // ----- One name -----
     // The account's character by its name alone, as the game says it; it is remembered also while names show, so that a line
     // that says it already can be masked later.
     public string Own(string name) { lock (sync) { var label = OwnLabel("", name); return on ? label : name; } }
-    // A player or a room of whom only the name is known (a call to a run).
-    public string Player(string name) { if (!on) return name; lock (sync) return called.TryGetValue(name, out var known) ? known : PlayerLabel("name|" + name, name); }
-    public string RoomName(string id, string name) { if (!on) return name; lock (sync) return RoomLabel(id, name); }
+    // A player or a room as news names it (a call to a run), which may leave out who called or where.
+    public string Player(string? name) { if (!on || string.IsNullOrEmpty(name)) return name ?? ""; lock (sync) return called.TryGetValue(name, out var known) ? known : PlayerLabel("name|" + name, name); }
+    public string RoomName(string? id, string? name) { if (!on || string.IsNullOrEmpty(name)) return name ?? ""; lock (sync) return RoomLabel(id is { Length: > 0 } ? id : "name|" + name, name); }
 
-    private string OwnLabel(string id, string name)
+    private string OwnLabel(string? id, string? name)
     {
-        if (name.Length == 0) return "";
+        id ??= ""; if (string.IsNullOrEmpty(name)) return "";
         var found = id.Length > 0 ? mine.Find(m => m.Id == id) ?? mine.Find(m => m.Id.Length == 0 && m.Name == name) : mine.Find(m => m.Name == name);
         if (found is null) mine.Add(found = new(id, name, Localizer.T("Character {0}", mine.Count + 1)));
         if (id.Length > 0) found.Id = id;
         found.Name = name;
         return Heard(name, found.Label);
     }
-    private string PlayerLabel(string user, string name)
+    private string PlayerLabel(string user, string? name)
     {
+        name ??= "";
         // Somebody known by the name alone until now keeps the label.
         if (!players.TryGetValue(user, out var label)) players[user] = label = players.Remove("name|" + name, out var before) ? before : Localizer.T("Player {0}", players.Count + 1);
-        called.TryAdd(name, label);
+        if (name.Length > 0) called.TryAdd(name, label);
         return Heard(name, label);
     }
     private string CharacterLabel(string user, string player, Character c)
@@ -57,12 +60,12 @@ public sealed partial class NameMask
         }
         return Heard(c.CharacterName, label);
     }
-    private string RoomLabel(string id, string name)
+    private string RoomLabel(string id, string? name)
     {
         if (!rooms.TryGetValue(id, out var label)) rooms[id] = label = Localizer.T("Room {0}", rooms.Count + 1);
         return Heard(name, label);
     }
-    private string Heard(string name, string label) { if (name.Length > 0 && heard.TryAdd(name, label)) finder = null; return label; }
+    private string Heard(string? name, string label) { if (name is { Length: > 0 } && heard.TryAdd(name, label)) finder = null; return label; }
 
     // ----- What the views are given -----
     private string account = "";
@@ -110,16 +113,16 @@ public sealed partial class NameMask
     public AccountTasks Of(AccountTasks checklist)
     {
         if (!on) return checklist;
-        lock (sync) return checklist with { Problem = checklist.Problem is { } problem ? Text(problem) : null, Tasks = [.. checklist.Tasks.Select(t => t with { Title = Text(t.Title), CharacterName = t.CharacterName is { Length: > 0 } name ? OwnLabel(t.Character ?? "", name) : t.CharacterName })] };
+        lock (sync) return checklist with { Problem = checklist.Problem is { } problem ? Text(problem) : null, Tasks = [.. checklist.Tasks.Select(t => t with { Title = Text(t.Title), CharacterName = t.CharacterName is { Length: > 0 } name ? OwnLabel(t.Character, name) : t.CharacterName })] };
     }
     // The server's alerts.
     public CapAlert Of(CapAlert a) => a with { CharacterName = Alerted(a.CharacterId, a.CharacterName) };
     public AffordAlert Of(AffordAlert a) => a with { CharacterName = Alerted(a.CharacterId, a.CharacterName) };
     public ShortAlert Of(ShortAlert a) => a with { CharacterName = Alerted(a.CharacterId, a.CharacterName), Room = RoomName(a.RoomId, a.Room) };
-    public EntryAlert Of(EntryAlert a) => a with { Entries = [.. a.Entries.Select(e => e.CharacterName is { Length: > 0 } name ? e with { CharacterName = Alerted(e.CharacterId ?? "", name) } : e)] };
+    public EntryAlert Of(EntryAlert a) => a with { Entries = [.. a.Entries.Select(e => e.CharacterName is { Length: > 0 } name ? e with { CharacterName = Alerted(e.CharacterId, name) } : e)] };
     public PartyReady Of(PartyReady a) => a with { Room = RoomName(a.RoomId, a.Room) };
     public RunInvite Of(RunInvite a) => a with { Room = RoomName(a.RoomId, a.Room), By = Player(a.By) };
-    private string Alerted(string id, string name) { if (!on) return name; lock (sync) return OwnLabel(id, name); }
+    private string Alerted(string? id, string name) { if (!on) return name; lock (sync) return OwnLabel(id, name); }
 
     // The masked records of an array, made anew only for those that changed: the strip asks for them several times a second.
     private sealed class Kept<T> where T : class
@@ -144,18 +147,20 @@ public sealed partial class NameMask
     }
 
     // ----- Texts people wrote -----
-    // The names heard so far in a text, in any case and, from four letters on, with whatever ending (Czech bends names:
-    // Kaelina, Kaelinu). A name Odyle never heard cannot be told from any other word, so words of others that need not show
-    // (a run's note, the operators' announcement) are left out instead.
+    // The names heard so far in a text, in any case. From four letters on with whatever ending (Czech bends names: Kaelina,
+    // Kaelinu); two or three letters only as a whole word that is no ordinary one, since "Do" or "Na" would be found in every
+    // other title, and a single letter never. A name Odyle never heard, or one bent so that its stem changes (Karel, Karlem),
+    // cannot be told from any other word, so words of others that need not show (a run's note, the operators' announcement)
+    // are left out instead.
     public string Text(string text)
     {
-        if (!on || text.Length == 0) return text;
+        if (!on || string.IsNullOrEmpty(text)) return text;
         lock (sync)
         {
-            if (heard.Count == 0) return text;
             if (finder is null)
             {
-                var names = heard.OrderByDescending(h => h.Key.Length).ToArray(); found = [.. names.Select(h => h.Value)];
+                var names = heard.Where(h => h.Key.Length > 3 || h.Key.Length > 1 && !Ordinary.Contains(h.Key)).OrderByDescending(h => h.Key.Length).ToArray(); if (names.Length == 0) return text;
+                found = [.. names.Select(h => h.Value)];
                 finder = new(@"(?<![\p{L}\p{N}])(?:" + string.Join('|', names.Select((h, i) => $"(?<n{i}>{Form(h.Key)})")) + @")(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
             }
             return finder.Replace(text, m => found[Which(m)]);
@@ -163,17 +168,25 @@ public sealed partial class NameMask
     }
     private string[] found = [];
     private static int Which(Match m) { var at = 0; while (!m.Groups["n" + at].Success) at++; return at; }
-    private static string Form(string name) => name.Length < 4 ? Regex.Escape(name)
+    private static string Form(string name) => name.Length < 4 ? $"(?i:{Regex.Escape(name)})"
         : $@"(?i:{Regex.Escape(name.Length > 4 && "aeiouyáéíóúůýě".Contains(char.ToLowerInvariant(name[^1])) ? name[..^1] : name)})[\p{{L}}\p{{N}}]*";
+    // Words of two and three letters that a title is made of, in English and Czech.
+    private static readonly HashSet<string> Ordinary = new((
+        "ah am an as at be by do go ha he hi if in is it me my no of oh ok on or so to up us we " +
+        "add age ago aid aim air all and any are arm ask ate bad bag ban bar bay bed bet big bit bow box boy bug bus but buy can cap car cat cow cry cup cut dad day did die dig dog dot dry due eat egg end eye far fat fee few fit fix fly for fox fun gap gas gem get god got gun guy had has hat her hey hid him his hit hot how ice ill its job joy key kid kit law lay led leg let lie lot low mad man map max may men met mid min mix mob mom net new nor not now odd off oil old one our out own pay pet pig pot pro put rat raw red rid rob row run sad saw say sea see set she shy sit six sky son sum sun tax tea ten the tie tip toe ton too top toy try two use van via war was way wet who why win won yes yet you zoo " +
+        "aj ať až ba by co či da dá do ho já je jí ji ke ku má mé mě mi mu my na ně ne ni no od on ou po se si ta tě té ti to tu tý ty už ve vy za ze že " +
+        "aby ale ani asi běž bez boj bůh buď byl být cíl čas čtu dal dál dám dát daň děj den díl dne dní dnu dům dva dvě had her hod hra hrá hru hry jak jde jdi jdu jed jeď jej jen její jet jez již jím jít kam kde kdo kdy ker kov kus lék les let lov luk mám máš med měl mít moc můj muž mýt nad nám nás něj nic noc nos nůž oba obě obr oči oko on osm pak pán pás pět píš pod pro při půl rád ráj rok sám sem síň síť smí šel šéf stá sto sud svá své svou svý tah tak tam tah těm těž též tím ten tom tou tři tvá tvé tvou tví typ váš vám vás věc věž víc víš vlk vím voj vše vůz zas zda zde zem zub zve žít").Split(' '), StringComparer.OrdinalIgnoreCase);
     private const string Unheard = "[name]";
 
     // The log's last lines for Copy diagnostics: written before the names were hidden, also by an earlier run whose players
     // nobody knows any more. The names heard are masked, and so is what the log's own sentences name; the titles of
-    // notifications and the operators' announcements are left out, with the lines that go on from them.
+    // notifications and the operators' announcements are left out, with the lines that go on from them, and so are lines at
+    // the beginning whose own beginning is cut off: they may go on from one. Personal data is taken out before
+    // (Diagnostics.Redact), whose patterns know the log's words, not what a player called "User" or "Account" makes of them.
     public string[] Lines(IReadOnlyCollection<string> lines)
     {
         if (!on) return [.. lines];
-        var text = string.Join('\n', lines); text = Words().Replace(text, m => m.Groups["what"].Value + "[left out, names are hidden]");
+        var text = string.Join('\n', lines.SkipWhile(l => l.Length == 0 || !char.IsAsciiDigit(l[0]))); text = Words().Replace(text, m => m.Groups["what"].Value + "[left out, names are hidden]");
         foreach (var sentence in sentences) text = sentence.Replace(text, m => { var who = m.Groups["who"]; var at = who.Index - m.Index; return m.Value[..at] + Named(who.Value) + m.Value[(at + who.Length)..]; });
         return Text(text).Split('\n');
     }

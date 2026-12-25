@@ -35,7 +35,7 @@ static partial class ReaderChecks
     {
         Field("preferences").SetValue(window, ((Preferences)Field("preferences").GetValue(window)!) with { Strip = options });
         Field("rooms").SetValue(window, snapshots.Select(s => s.Room).ToArray()); Field("snapshots").SetValue(window, snapshots); Field("characters").SetValue(window, snapshots[0].Members.First(m => m.User == "u").Characters);
-        Call(window, "ForgetRun"); Call(window, "SetCompact", compact, false); Call(window, "RenderRooms"); Call(window, "RenderParty"); Call(window, "RenderHero");
+        Conn(window).RoomsListed = true; Call(window, "ForgetRun"); Call(window, "SetCompact", compact, false); Call(window, "RenderRooms"); Call(window, "RenderParty"); Call(window, "RenderHero");
     }
     // A window whose reader reads Borivojka, live.
     static void StripReads(MainWindow window, PacketCapture capture)

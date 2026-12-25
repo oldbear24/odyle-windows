@@ -123,7 +123,7 @@
       <TextBlock x:Name="DiscordNoteLabel" Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="Collapsed" Margin="36,4,0,0"/>
       <!-- Names for a stream: hidden in everything Odyle shows here (NameMask), and what that does not reach -->
       <CheckBox x:Name="HideNamesToggle" Content="Hide names for streaming" Margin="0,10,0,0" ToolTip="Odyle's windows, tooltips, notifications and tray menu say Player 1, Character 1 and Room 1 instead"/>
-      <TextBlock x:Name="HideNamesNote" Style="{StaticResource Hint}" Text="Odyle on this PC then says Player 1, Character 1 and Room 1 instead of names, also in notifications and copied diagnostics. It does not reach your Discord status (it shows your character's name, portrait and armory link), the dashboard or the game itself." Margin="36,4,0,0"/>
+      <TextBlock x:Name="HideNamesNote" Style="{StaticResource Hint}" Text="Odyle on this PC then says Player 1, Character 1 and Room 1 instead of names, also in notifications and copied diagnostics. Task titles are your own words: Odyle replaces the names it knows there, but one may still show. It does not reach your Discord status (it shows your character's name, portrait and armory link), the dashboard or the game itself." Margin="36,4,0,0"/>
      </StackPanel>
     </Border>
 

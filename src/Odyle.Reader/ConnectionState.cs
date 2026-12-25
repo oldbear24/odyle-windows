@@ -55,6 +55,8 @@ public sealed class OneAtATime(string adapterRefused, string refusedLog, string 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1051", Justification = "A plain bag of per-connection state that the window and the checks read and set in place.")]
 public sealed class ConnectionState
 {
+    // The server said which rooms the account is in.
+    public bool RoomsListed;
     // Location sharing (an opt-in on the dashboard): the newest position waits while one is on its way.
     public bool ShareLocation;
     public LocationReport? LocationNext;

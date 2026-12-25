@@ -137,7 +137,7 @@ public partial class MainWindow : Window
         reminders = new(() => preferences, saved => PreferencesStore.Save(preferences = saved), Notify);
         partyQueue = new(() => api, id => rooms.Any(r => r.Id == id), ApplyRoomsAsync, ApplySnapshots);
         updates = new(() => api, () => quitting, () => busy, card => { RenderUpdate(); if (card) RenderHero(); }, NotifyReady, Status, () => QuitAsync(restart: true));
-        InitializeComponent(); Translation.Apply(this); gameInFront = GameWindowInFront; cardInFront = () => NativeWindows.InFront(new WindowInteropHelper(this).Handle);
+        InitializeComponent(); Translation.Apply(this); dragWindow = DragMove; gameInFront = GameWindowInFront; cardInFront = () => NativeWindows.InFront(new WindowInteropHelper(this).Handle);
         tray = new(enableTray, Dispatcher, Brush, new(Open: ShowWindow, Reader: () => Reader_Click(this, new RoutedEventArgs()), Tasks: shown => { SetTasksShown(shown, persist: true); if (shown) ShowWindow(); },
             Opening: TrayMenuOpening, Pin: on => SetStayOnTop(on, persist: true), Lock: on => SetLocked(on, persist: true), Compact: on => { SetCompact(on, persist: true); ShowWindow(); }, Settings: () => { ShowWindow(); OpenSettings(); },
             Quit: () => Guarded("Quit from the tray", QuitAskedAsync)));
@@ -242,12 +242,15 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer acrylicSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
     // The frameless card is moved by its header, and in compact mode by any of it, unless its position is locked.
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => Drag(e);
-    internal bool Drags(MouseButton button, MouseButtonState state) => !preferences.LockPosition && button == MouseButton.Left && state == MouseButtonState.Pressed;
-    private void Drag(MouseButtonEventArgs e)
+    private void Drag(MouseButtonEventArgs e) => Drag(e.ChangedButton, e.ButtonState);
+    internal bool Drag(MouseButton button, MouseButtonState state)
     {
-        if (!Drags(e.ChangedButton, e.ButtonState)) return;
-        try { DragMove(); } catch (InvalidOperationException) { }
+        if (preferences.LockPosition || button != MouseButton.Left || state != MouseButtonState.Pressed) return false;
+        try { dragWindow(); } catch (InvalidOperationException) { }
+        return true;
     }
+    // Moves the window with the mouse until its button is up; the checks move nothing.
+    private Action dragWindow;
     // ✕ closes to the tray like the old title bar's close button (Window_Closing hides the window).
     private void Hide_Click(object sender, RoutedEventArgs e) => Close();
     // The see-through background (Settings → Window): Windows blurs what is behind the card, and the card's
@@ -496,7 +499,7 @@ public partial class MainWindow : Window
         {
             if (capture is not null) RenderPill();
             if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
-            RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
+            RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy(); FollowNames();
         }
         RenderRunChip(); RenderDiscord(); FollowUnnamed(); FollowReader();
     }
@@ -572,7 +575,7 @@ public partial class MainWindow : Window
         var name = character?.CharacterName ?? (names.On ? "" : accountName);
         var tip = offline ? T("Odyle · Offline") : !connected ? T("Odyle · Not connected") : string.Join(" · ", new[] { "Odyle", name, value?.ToString("N0", Culture) ?? "" }.Where(part => part.Length > 0));
         tray.ShowTip(tip);
-        RenderCompact();
+        RenderCompact(); FollowNames();
     }
     // Whether the value on the card is live from the game; compact mode names every other state (RenderCompact).
     private bool valueLive;
@@ -624,7 +627,7 @@ public partial class MainWindow : Window
         var live = realtime?.IsConnected == true;
         PartyModeLabel.Visibility = live ? Visibility.Collapsed : Visibility.Visible; PartyModeLabel.Text = T("refreshed every 15 s");
         PartyModeLabel.ToolTip = realtime?.LastProblem is { } problem ? T("Live updates are off: {0}", T(problem)) : T("Live updates are not connected; the party is fetched every 15 seconds.");
-        RenderRunChip(); RenderCompact();
+        RenderRunChip(); RenderCompact(); FollowNames();
     }
     // ----- The next planned run -----
     // Under the card, with what became of the ones you joined (RunCard decides both). Ticked every second, when only its
@@ -668,7 +671,8 @@ public partial class MainWindow : Window
         var opened = openRun is not null && next is not null && party is not null;
         RunDetails.Visibility = opened ? Visibility.Visible : Visibility.Collapsed;
         if (opened) RenderOpenRun(RunPanel.Open(next!, snapshot!, party!, card, named: runCubes is not null));
-        else ShowRows(RunPlayers, null);
+        // Closed, it keeps nobody's name behind the card.
+        else { ShowRows(RunPlayers, null); RunWaitingLabel.Text = ""; renderingRunChoice = true; try { RunBringInput.ItemsSource = null; } finally { renderingRunChoice = false; } }
         RenderRunBusy();
     }
     private RoomSnapshot? RunSnapshot(CardFacts card) => shownRun.OnCard is { } run ? Array.Find(card.Snapshots, s => s.Room.Id == run.Room.Id) : null;
@@ -1233,7 +1237,7 @@ public partial class MainWindow : Window
     private async Task<RoomsResponse?> ReloadAsync()
     {
         if (api is null) return null;
-        characters = await api.GetCharactersAsync(); var listed = await api.GetRoomsAsync(); rooms = listed.Rooms; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? []; await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
+        characters = await api.GetCharactersAsync(); var listed = await api.GetRoomsAsync(); rooms = listed.Rooms; connection.RoomsListed = true; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? []; await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
         // Until the game names a character, show the one read most recently.
         if (CurrentCharacter is null) currentCharacterId = characters.OrderByDescending(c => c.LastReadingAt, StringComparer.Ordinal).FirstOrDefault()?.Id ?? "";
         RenderRooms(); RenderHero();
@@ -1320,7 +1324,7 @@ public partial class MainWindow : Window
     // The account's rooms and their snapshots, fetched for the connection that is still the window's.
     private async Task ApplyRoomsAsync(RoomsResponse listed, FetchedSnapshot[] fetched)
     {
-        rooms = listed.Rooms; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? [];
+        rooms = listed.Rooms; connection.RoomsListed = true; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? [];
         var before = snapshots; var after = snapshots = PartySnapshots.Merge(rooms, snapshots, fetched); if (PartySnapshots.ClockOffset(fetched) is { } offset) serverOffset = offset;
         await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
         RenderRooms(); RenderParty(); RenderHero(); TellSeats(before, after); CheckReminders();
@@ -1374,7 +1378,8 @@ public partial class MainWindow : Window
     // resets are kept in preferences.json, so a restart does not repeat them.
     private async Task TaskRemindersAsync()
     {
-        if (!reminders.Settings.TasksInTray || api is not { } current || accountId.Length == 0) return;
+        // While names are hidden the titles wait until the rooms said whose to hide (TasksShownNow); the next look is soon.
+        if (!reminders.Settings.TasksInTray || api is not { } current || accountId.Length == 0 || names.On && !RoomsRead) return;
         var now = DateTimeOffset.UtcNow + serverOffset;
         if (!ResetReminders.Near(now, checklist.Resets)) return;
         if (checklist.Due(DateTimeOffset.UtcNow))
@@ -1489,7 +1494,7 @@ public partial class MainWindow : Window
         tray.Lock.Checked = on; settings.LockToggle.IsChecked = on; Header.ToolTip = on ? LockedHint : null; RenderCompact();
     }
     private static string LockedHint => T("Locked in its place · unlock it in the tray menu or in Settings");
-    // Hiding names (NameMask): everything on screen is said again, and what already says a name in a line is masked there.
+    // Hiding names (NameMask): what a line on screen says already is masked in it, and everything else is said again.
     private void SetHideNames(bool on, bool persist)
     {
         names.On = on; preferences = preferences with { HideNames = on };
@@ -1497,12 +1502,28 @@ public partial class MainWindow : Window
         settings.HideNamesToggle.IsChecked = on;
         // At the start nothing is on screen yet.
         if (!persist) return;
-        runCountedAt = default; shownAnnouncement = "";
-        RenderRooms(); RenderParty(); RenderTasks(); if (accountName.Length > 0) ShowAccount(accountName); ShowAnnouncement(announcement); RenderHero(); RenderStrip(); FollowReader(); RenderDiscordNote();
-        if (!on) return;
-        StatusLabel.Text = names.Text(StatusLabel.Text); PacketStateLabel.Text = names.Text(PacketStateLabel.Text);
-        if (publishFailure is { } failure) publishFailure = (failure.Kind, names.Text(failure.Text));
-        if (connection.CharacterRefused is { } refused) connection.CharacterRefused = (refused.Key, names.Text(refused.Message));
+        shownAnnouncement = "";
+        if (on)
+        {
+            // Who there is to hide is heard first.
+            _ = Facts(); StatusLabel.Text = names.Text(StatusLabel.Text); PacketStateLabel.Text = names.Text(PacketStateLabel.Text);
+            if (publishFailure is { } failure) publishFailure = (failure.Kind, names.Text(failure.Text));
+            if (connection.CharacterRefused is { } refused) connection.CharacterRefused = (refused.Key, names.Text(refused.Message));
+        }
+        // The steps of reading before what repeats them (the tile's tooltip, compact mode's note).
+        FollowReader(); RenderSteps(); RenderRooms(); RenderParty(); RenderTasks(); ShowAnnouncement(announcement); if (accountName.Length > 0) ShowAccount(accountName); else RenderHero(); RenderStrip(); RenderDiscordNote();
+    }
+    // The titles of tasks and an announcement that was opened are somebody's own words, of which only names heard before are
+    // masked. The checklist can come before the rooms at a start, and a player can join later: whenever somebody new was heard
+    // they are said again, and until every room was read the tasks wait (TasksShownNow).
+    private (int Known, bool RoomsRead) namesFollowed;
+    private bool RoomsRead => connection.RoomsListed && Array.TrueForAll(rooms, r => Array.Exists(snapshots, s => s.Room.Id == r.Id));
+    private AccountTasks TasksShownNow => !names.On ? checklist : RoomsRead ? names.Of(checklist) : checklist with { Tasks = [], Loaded = false, Problem = null };
+    private void FollowNames()
+    {
+        if (!names.On || namesFollowed == (names.Known, RoomsRead)) return;
+        namesFollowed = (names.Known, RoomsRead);
+        RenderTasks(); ShowAnnouncement(announcement); if (readerPaused) RenderHero();
     }
     // What compact mode shows (StripOptions), as Settings chooses it.
     private StripOptions Strip => preferences.Strip ?? StripOptions.Default;
@@ -1825,7 +1846,7 @@ public partial class MainWindow : Window
             ("Adapter", OdyleDecoder.Version + (connection.AdapterOutdated ? " · refused by the server" : "")),
             ("Server", readerPaused ? "packet readers paused by the operators" : "packet readers allowed")],
             watch.Steps.Select(s => $"{s.Kind} {s.State.ToString().ToLowerInvariant()}: {s.Line}"),
-            counted is null ? ["the reader has not run"] : Diagnostics.Counters(counted.Counters, watch.SinceFrame(Moments.Now)), readerHistory.Select(names.Text), names.Lines(Log.Tail(80)));
+            counted is null ? ["the reader has not run"] : Diagnostics.Counters(counted.Counters, watch.SinceFrame(Moments.Now)), readerHistory.Select(state => names.Text(Diagnostics.Redact(state))), names.Lines([.. Log.Tail(80).Select(Diagnostics.Redact)]));
     }
     private void RenderNpcap()
     {
@@ -1979,7 +2000,7 @@ public partial class MainWindow : Window
     // The panel as ChecklistCard decides it.
     private void RenderTasks()
     {
-        var card = Facts(); var shown = ChecklistCard.Show(names.Of(checklist), card);
+        var card = Facts(); var shown = ChecklistCard.Show(TasksShownNow, card);
         renderedPeriods = ChecklistCard.Periods(card.ServerNow, checklist.Resets); renderedTasksCharacter = card.Character?.Id;
         TaskGroups.ItemsSource = shown.Lists.Select(l => new TaskGroup(l.Cadence, l.Tasks) { Reset = l.Reset, ResetAt = l.ResetAt }).ToArray();
         TasksHint.Text = shown.Hint;
