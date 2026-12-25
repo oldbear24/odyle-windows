@@ -107,7 +107,7 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
     // dropped when it is ending.
     public void Maintain(IEnumerable<TcpFlow> live, DateTimeOffset now)
     {
-        var current = live as ICollection<TcpFlow> ?? live.ToArray(); int waitingSegments = 0, waitingBytes = 0;
+        var current = live as ICollection<TcpFlow> ?? live.ToArray(); int waitingSegments = 0, waitingBytes = 0, givenUp = 0;
         foreach (var old in closed.Where(c => now - c.Value.At >= ClosedFor).Select(c => c.Key).ToArray()) closed.Remove(old);
         foreach (var (flow, stream) in streams.ToArray())
         {
@@ -116,9 +116,9 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
             stream.Gone = gone;
             if (stream.Final is not null) { if (now - stream.EndingSince > GapLimit) Close(flow); }
             else if (!gone && !stream.Blocked && stream.Tcp.GapSince is { } gap && now - gap > GapLimit) Resync(stream, now, ResyncReason.Lost, T("Game packets were lost on the way · resyncing with the game…"));
-            waitingSegments += stream.Tcp.WaitingSegments; waitingBytes += stream.Tcp.WaitingBytes;
+            waitingSegments += stream.Tcp.WaitingSegments; waitingBytes += stream.Tcp.WaitingBytes; if (stream.Blocked) givenUp++;
         }
-        counted.WaitingSegments = waitingSegments; counted.WaitingBytes = waitingBytes;
+        counted.WaitingSegments = waitingSegments; counted.WaitingBytes = waitingBytes; counted.GivenUp = givenUp;
     }
     private void Resync(Stream stream, DateTimeOffset now, ResyncReason reason, string message)
     {

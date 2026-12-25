@@ -82,6 +82,8 @@ public sealed class ConnectionState
     public bool AdapterOutdated;
     // Since then the tray told that the update is ready: an interrupted reading is not told as well (ReaderWatch).
     public bool UpdateTold;
+    // The character this server did not take, by its key in the game (ReaderAttribution.KeyOf), and why; until it takes one.
+    public (string Key, string Message)? CharacterRefused;
     // When the server's game servers were last asked for (the first character named on the connection),
     // and whether that answer was read.
     public DateTimeOffset ServersAskedAt = DateTimeOffset.MinValue;

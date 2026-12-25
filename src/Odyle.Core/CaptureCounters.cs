@@ -21,9 +21,13 @@ public sealed class StreamCounters
     public long Duplicates { get; set; }
     // Connections given up after repeated resyncs, until they close.
     public long Blocked { get; set; }
+    // Of those, the ones that have not closed yet: what they bring is not read.
+    public int GivenUp { get; set; }
     // What waits behind a gap at the last look (every two seconds).
     public int WaitingSegments { get; set; }
     public int WaitingBytes { get; set; }
+    // The adapter is not read any more: nothing waits and no connection is open here.
+    public void Closed() => WaitingSegments = WaitingBytes = GivenUp = 0;
     private readonly long[] resyncs = new long[4];
     public void Resynced(ResyncReason reason) => resyncs[(int)reason]++;
     public long Resyncs(ResyncReason reason) => resyncs[(int)reason];
@@ -44,7 +48,9 @@ public sealed class AdapterCounters(string description)
     public long Packets { get; set; }
     public long? Captured => Volatile.Read(ref captured) is var value and >= 0 ? value : null;
     public long? Dropped => Volatile.Read(ref lost) is var value and >= 0 ? value : null;
-    public void HandleOpened() { Opened++; received = dropped = 0; Streams.WaitingSegments = Streams.WaitingBytes = 0; }
+    // Right after a handle is opened, before anything can ask it: its numbers start at zero. Capturing: it can be read.
+    public void HandleOpened() { received = dropped = 0; Streams.Closed(); }
+    public void Capturing() => Opened++;
     public void Counted(uint nowReceived, uint nowDropped)
     {
         Volatile.Write(ref captured, Math.Max(0, captured) + unchecked(nowReceived - received)); received = nowReceived;

@@ -419,7 +419,7 @@ public sealed class PacketCapture : IAsyncDisposable
         var error = new StringBuilder(256); var handle = pcap_open_live(name, 65536, 0, 200, error);
         worker.OpenedAt = DateTimeOffset.UtcNow;
         if (handle == IntPtr.Zero) { Stopped(name, worker, token, "cannot be opened: " + error); return; }
-        var counted = CountersOf(name);
+        var counted = CountersOf(name); counted.HandleOpened();
         // What Npcap counted on this handle so far; a handle without statistics adds nothing, so they stay "not available".
         void Count() { var stats = new Stats(); if (pcap_stats(handle, ref stats) == 0) counted.Counted(stats.Received, stats.Dropped); }
         var streams = new GameStreams(Attach, (kind, message) => Status?.Invoke(kind, message), counted.Streams);
@@ -436,7 +436,7 @@ public sealed class PacketCapture : IAsyncDisposable
                 if (!SetFilter(handle, GamePortFilter)) throw new InvalidOperationException("Unable to configure game-only capture filter.");
                 if (!filterRefused) { filterRefused = true; Log.Warn("Npcap refused the capture filter for IPv6 extension headers; IPv6 packets that carry them are not read."); }
             }
-            worker.Capturing = true; counted.HandleOpened();
+            worker.Capturing = true; counted.Capturing();
             if (worker.Announced) { worker.Announced = false; Log.Info($"Capture interface {name} works again."); }
             while (!token.IsCancellationRequested)
             {
@@ -469,7 +469,7 @@ public sealed class PacketCapture : IAsyncDisposable
             }
         }
         catch (Exception failure) { reason = failure.Message; }
-        finally { worker.Capturing = false; owners.Release(name); Count(); pcap_close(handle); if (!worker.Unsupported) Stopped(name, worker, token, reason); }
+        finally { worker.Capturing = false; owners.Release(name); Count(); counted.Streams.Closed(); pcap_close(handle); if (!worker.Unsupported) Stopped(name, worker, token, reason); }
     }
     // A worker that ended without being asked to is opened again after 5 s, then 10, 20,
     // 40 and at most 60 seconds while it keeps failing; a minute of capturing resets that.

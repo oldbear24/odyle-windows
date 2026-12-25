@@ -1117,7 +1117,7 @@ public partial class MainWindow : Window
     private void Resumed(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
         if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
-        realtime?.Reconnect("The PC woke from sleep."); Dispatcher.BeginInvoke(() => attribution.ConnectionRead = false);
+        realtime?.Reconnect("The PC woke from sleep."); Dispatcher.BeginInvoke(() => attribution.Slept());
     }
     // Listens to the account's topic and its rooms'; rooms joined or left later change the
     // topics (RefreshPartyAsync).
@@ -1777,44 +1777,55 @@ public partial class MainWindow : Window
     // ----- Where reading stops -----
     // The steps from the game to the party (ReaderWatch, #130), followed every second from what the window and the capture
     // know: Settings → Troubleshooting lists them, the reader tile's tooltip names the first that does not work, and the
-    // tray tells an interruption that lasts five minutes once, while the game runs and nothing on the screen shows it.
+    // tray tells an interruption that lasts once, while the game runs and neither the card nor Settings is in front.
     private readonly ReaderWatch watch = new();
     internal ReaderWatch Watch => watch;
     // The capture the report's counters are from: the running one, else the last.
     private PacketCapture? counted;
-    // Without the game's connection only its process says that it runs: looked for every 10 seconds, while something fails.
+    // Without the game's connection only its process says whether it runs: looked for every 10 seconds, while something fails.
+    // Until it was looked for, a game that was connected a moment ago runs: a character switch closes its connection too.
     private Func<bool> gameRunning = PacketCapture.GameRunning;
-    private bool gameFound, gameSought;
+    private bool gameRuns, gameSought;
     private TimeSpan gameSoughtAt;
     private string StepLine => watch.Failing is { } step ? step.Alone + ". " + step.Help : "";
     private ReaderFacts ReaderNow()
     {
         var now = DateTimeOffset.UtcNow; var found = capture?.Looked ?? new(); var streams = capture?.Counters.Select(c => c.Streams).ToArray() ?? [];
         var two = capture is { TwoClients: true }; var (tray, quiet) = reminders.Interruption(now + serverOffset);
-        var identity = attribution.Named?.Identity; var named = attribution.ConnectionNamed && attribution.GameName.Length > 0;
+        var refused = attribution.Latest is null ? null : publishFailure;
+        if (found.Connected || two) { gameRuns = true; gameSoughtAt = default; }
         return new()
         {
             Capture = capture is not null ? (found.Capturing > 0 ? CaptureFact.Works : found.Broken ? CaptureFact.Broken : CaptureFact.Starting)
                 : readerPaused && api is not null ? CaptureFact.Paused : npcapTimer.IsEnabled ? npcapFault : Paired ? CaptureFact.Stopped : CaptureFact.Unpaired,
             Adapters = found.Capturing, GameAdapterDown = found.GameAdapterDown, Connected = found.Connected || two, TwoClients = two, Missing = found.Missing ?? MissingConnection.Unknown,
-            GameRuns = found.Connected || two || gameFound, Segments = streams.Sum(s => s.Segments), Frames = streams.Sum(s => s.Frames),
-            Character = Unnamed ? CharacterFact.Silent : named ? (identity is not null && attribution.DetectedKey != attribution.GameKey && GameIdentity.ServerOf(identity.ServerId).Server is null ? CharacterFact.Unsupported : CharacterFact.Named)
-                : attribution.Loading ? CharacterFact.Loading : CharacterFact.Unknown,
-            CharacterName = attribution.GameName, Total = attribution.Latest?.Total, ReadAt = attribution.LatestAt, ChangedAt = attribution.ChangedAt,
+            GameRuns = gameRuns, GivenUp = streams.Any(s => s.GivenUp > 0), Segments = streams.Sum(s => s.Segments), Frames = streams.Sum(s => s.Frames),
+            Character = CharacterNow(now), CharacterName = attribution.GameName, CharacterRefusal = connection.CharacterRefused?.Message ?? "", Total = attribution.Latest?.Total, ReadAt = attribution.LatestAt, ChangedAt = attribution.ChangedAt,
             NoOdyle = attribution.OdyleMissingKey.Length > 0 && attribution.OdyleMissingKey == attribution.GameKey,
-            Server = ServerNow(now), Refusal = publishFailure is { Kind: ServerFact.Refused, Text: var refusal } ? refusal : "", UpdateReady = updates.Staged is not null, Realtime = realtime?.IsConnected == true,
-            Tray = tray, Quiet = quiet, Shown = IsVisible && WindowState != WindowState.Minimized || settings.IsVisible || connection is { AdapterOutdated: true, UpdateTold: true },
+            ReadHere = attribution.ConnectionRead, NamedSinceLogin = attribution.NamedSinceLogin, SnapshotUnread = attribution.SnapshotUnread, HadOdyle = attribution.Playing && CurrentCharacter is { Confirmed: true },
+            Server = ServerNow(now, refused?.Kind), Refusal = refused is { Kind: ServerFact.Refused, Text: var why } ? why : "", UpdateReady = updates.Staged is not null, Realtime = realtime?.IsConnected == true,
+            Tray = tray, Quiet = quiet, InFront = cardInFront() || NativeWindows.InFront(new WindowInteropHelper(settings).Handle), Announced = connection is { AdapterOutdated: true, UpdateTold: true },
         };
     }
+    // The character is on the account once its key is the detected one; without the server the reader follows it on its own.
+    private CharacterFact CharacterNow(DateTimeOffset now) =>
+        attribution.NameMissing(Moments.Now) ? CharacterFact.Silent
+        : !attribution.ConnectionNamed || attribution.GameName.Length == 0 ? (attribution.Loading ? CharacterFact.Loading : CharacterFact.Unknown)
+        : attribution.Playing ? CharacterFact.Named
+        : attribution.Named is { Identity: var identity } && GameIdentity.ServerOf(identity.ServerId).Server is null ? CharacterFact.Unsupported
+        : api is null ? CharacterFact.Named
+        : connection.CharacterRefused is { } refusal && refusal.Key == attribution.GameKey ? CharacterFact.Refused
+        : pendingIdentity is not null && api.BusyUntil <= now ? CharacterFact.Unsaved : CharacterFact.Saving;
     private bool Paired => api is not null || Offline || link.Attempt > 0 && link.Endpoint.Length > 0;
     // The heartbeat runs from the first session on; a connection that failed is made again with the next one (NeedsReconnect).
-    private ServerFact ServerNow(DateTimeOffset now) =>
+    // failure: why the last reading was not saved, while there is one.
+    private ServerFact ServerNow(DateTimeOffset now, ServerFact? failure) =>
         !Paired ? ServerFact.Unpaired
         : connection.AdapterOutdated ? ServerFact.Outdated
-        : publishFailure is { Kind: ServerFact.Refused } ? ServerFact.Refused
-        : publishFailure is { Kind: ServerFact.Busy } || api?.BusyUntil > now || Offline && link.RetryProblem == "busy" ? ServerFact.Busy
-        : !link.Heartbeat.IsEnabled ? (link.Attempt > 0 ? ServerFact.Unreachable : ServerFact.Connecting)
-        : link.NeedsReconnect || publishFailure is not null ? ServerFact.Unreachable : ServerFact.Works;
+        : failure == ServerFact.Refused ? ServerFact.Refused
+        : failure == ServerFact.Busy || api?.BusyUntil > now || Offline && link.RetryProblem == "busy" ? ServerFact.Busy
+        : !link.Heartbeat.IsEnabled ? (link.Attempt > 0 ? (link.ServerTrouble ? ServerFact.Trouble : ServerFact.Unreachable) : ServerFact.Connecting)
+        : link.NeedsReconnect || failure is not null ? (link.ServerTrouble ? ServerFact.Trouble : ServerFact.Unreachable) : ServerFact.Works;
     private void FollowReader()
     {
         var facts = ReaderNow(); var now = DateTimeOffset.UtcNow;
@@ -1823,7 +1834,7 @@ public partial class MainWindow : Window
             var (title, text) = watch.Notice(stopped, now); Notify(title, text);
             Log.Warn("Reading has been interrupted for a while: " + text.ReplaceLineEndings(" "));
         }
-        if (watch.Interrupted is null || facts.Connected) gameFound = false; else SeekGame();
+        if (watch.Interrupted is not null && !facts.Connected) SeekGame();
         if (StepLine != chipStep) RenderChip();
         if (settings.IsVisible) RenderSteps();
     }
@@ -1831,7 +1842,7 @@ public partial class MainWindow : Window
     {
         if (gameSought || gameSoughtAt != default && Moments.Now - gameSoughtAt < TimeSpan.FromSeconds(10)) return;
         gameSought = true;
-        try { gameFound = await Task.Run(gameRunning); }
+        try { gameRuns = await Task.Run(gameRunning) || capture is { Looked.Connected: true }; }
         finally { gameSought = false; gameSoughtAt = Moments.Now; }
     });
     private void RenderSteps() => ShowRows(settings.StepList, watch.Steps.Select(s => (object)new StepRow(s.Name, s.Line, s.Help,
@@ -1996,6 +2007,7 @@ public partial class MainWindow : Window
             SetReaderState(kind switch { CaptureStatus.Listening or CaptureStatus.Resumed => ReaderState.Listening, CaptureStatus.Midstream or CaptureStatus.Resyncing => ReaderState.Midstream, CaptureStatus.Problem or CaptureStatus.TwoClients => ReaderState.Problem, _ => ReaderState.Waiting }, message);
         });
         next.Candidate += observation => Dispatcher.BeginInvoke(() => OnCandidate(next, observation));
+        next.SnapshotObserved += snapshot => { if (!snapshot.Read) Dispatcher.BeginInvoke(() => { if (capture == next) attribution.SnapshotUnread = true; }); };
         next.SnapshotWithoutOdyle += () => Dispatcher.BeginInvoke(() => OnSnapshotWithoutOdyle(next));
         next.CharacterChanged += character => Dispatcher.BeginInvoke(async () => await Guarded("A character switch", () => CharacterChangedAsync(next, character)));
         next.IdentityObserved += identity => Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character", () => SaveDetectedCharacterAsync(next, identity)));
@@ -2185,10 +2197,10 @@ public partial class MainWindow : Window
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
             publishFailure = (ServerFact.Refused, T(error.Message)); publishBlockedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
-            if (error.StatusCode == HttpStatusCode.Forbidden) link.NeedsReconnect = true;
+            if (error.StatusCode == HttpStatusCode.Forbidden) link.Failed(error);
             SetReaderState(ReaderState.Problem, T("The server refused the reading: {0}", T(error.Message)));
         }
-        catch (Exception error) { link.NeedsReconnect = true; publishFailure = (ServerFact.Unreachable, T("Connection problem")); SetReaderState(ReaderState.Problem, T("Could not send the reading: {0}", Describe(error))); }
+        catch (Exception error) { link.Failed(error); publishFailure = (ServerFact.Unreachable, T("Connection problem")); SetReaderState(ReaderState.Problem, T("Could not send the reading: {0}", Describe(error))); }
         RenderHero();
         if (readerPaused) await FollowReaderPauseAsync();
     }
@@ -2257,7 +2269,7 @@ public partial class MainWindow : Window
                     RenderHero(); return;
                 }
                 var saved = await api.SaveCharacterAsync(identity.CharacterName, identity.Server, identity.Region);
-                currentCharacterId = saved.Id; attribution.DetectedKey = key; await ReloadAsync();
+                currentCharacterId = saved.Id; attribution.DetectedKey = key; connection.CharacterRefused = null; await ReloadAsync();
                 Log.Info($"{identity.CharacterName} · {identity.Server} is saved to the account."); Status("");
             }
             if (attribution.OdyleMissingKey == key) _ = MarkNoOdyleAsync();
@@ -2282,6 +2294,8 @@ public partial class MainWindow : Window
         {
             // Offline or busy: the game does not name the character again until the next login, so try after the next heartbeat.
             if (error is HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } or TaskCanceledException) pendingIdentity = (next, identity, said);
+            // Anything else is an answer: asked the same again, the server says the same (a 31st character, say).
+            else if (attribution.DetectedKey != ReaderAttribution.KeyOf(identity)) connection.CharacterRefused = (ReaderAttribution.KeyOf(identity), Describe(error));
             Status(T("Could not save the detected character: {0}", Describe(error)));
             RenderHero();
         }
@@ -2773,7 +2787,7 @@ public partial class MainWindow : Window
             if (!IsVisible) Notify(T("Odyle is no longer paired"), Unpaired);
         }
         catch (ServerBusyException error) { link.LastTick = error.Until; Log.Warn($"Server busy (429); requests pause until {error.Until.ToLocalTime():HH:mm:ss}."); RenderBusy(); }
-        catch (Exception error) { link.NeedsReconnect = true; Log.Warn($"Heartbeat failed: {error.Message}"); Status(Describe(error)); }
+        catch (Exception error) { link.Failed(error); Log.Warn($"Heartbeat failed: {error.Message}"); Status(Describe(error)); }
         finally { operations.Release(); }
     }
     private async Task DisconnectAsync(string message, bool clearSaved)

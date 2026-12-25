@@ -41,6 +41,10 @@ namespace Odyle.Reader;
 // name for two minutes since the first world load after the last one, or since it lost its owner when that was later. Later loads do not restart that; a name
 // ends it (heardAt, also one not handled yet), and so does the game closing. A switch to a character it cannot name does not.
 //
+// NamedSinceLogin: how often the game named a character since it last came up, while the reader saw that login from its start:
+// 0 once a connection was joined midstream or lost packets, or the PC slept, since the login's snapshot may have passed then.
+// SnapshotUnread: a snapshot came since in which no Odyle was found. Both tell a game patch from a quiet game (ReaderWatch).
+//
 // The publish delay (the window's timer) runs while a reading waits for its owner; when it runs out the
 // window calls AttributePending.
 internal sealed class ReaderAttribution
@@ -79,13 +83,14 @@ internal sealed class ReaderAttribution
     internal bool NamedSaved => GameId != 0 && DetectedKey == GameKey;
     internal void Reset()
     {
-        Named = null; GameKey = ""; GameName = ""; DetectedKey = ""; OwnerKey = ""; GameId = 0; NameDue = false; NamedHasReading = false; OdyleMissingDue = false; OdyleMissingKey = ""; IdentityDue = false; ConnectionNamed = false; ConnectionRead = false; gone = false; goneAt = SaidAt = LoadedAt = LoadingSince = heardAt = default;
+        Named = null; GameKey = ""; GameName = ""; DetectedKey = ""; OwnerKey = ""; GameId = 0; NameDue = false; NamedHasReading = false; OdyleMissingDue = false; OdyleMissingKey = ""; IdentityDue = false; ConnectionNamed = false; ConnectionRead = false; gone = false; loginSeen = SnapshotUnread = false; names = 0; goneAt = SaidAt = LoadedAt = LoadingSince = heardAt = default;
         reset?.Invoke();
     }
     // What the capture says of the game's connection. The game closed: who plays next is not known until it names them.
     internal void Reported(CaptureStatus status, TimeSpan at)
     {
-        if (status is CaptureStatus.Waiting or CaptureStatus.TwoClients) ConnectionRead = false;
+        if (status is CaptureStatus.Waiting or CaptureStatus.TwoClients) { ConnectionRead = SnapshotUnread = false; names = 0; loginSeen = status == CaptureStatus.Waiting; }
+        if (status == CaptureStatus.Midstream) loginSeen = false;
         if (status == CaptureStatus.Waiting) { ConnectionNamed = false; goneAt = at; LoadingSince = default; }
         if (status is CaptureStatus.Waiting or CaptureStatus.Listening or CaptureStatus.Midstream) gone = status == CaptureStatus.Waiting;
     }
@@ -100,9 +105,18 @@ internal sealed class ReaderAttribution
         if (!gone && LoadingSince <= heardAt) LoadingSince = at;
     }
     // The game said a name at said; it is handled once the app's requests allow (NamesWaiting).
-    internal void Heard(TimeSpan said) { NamesWaiting++; if (said > heardAt) heardAt = said; }
+    internal void Heard(TimeSpan said) { NamesWaiting++; if (said <= heardAt) return; heardAt = said; if (!gone) names++; }
+    private bool loginSeen;
+    private int names;
+    internal int NamedSinceLogin => loginSeen ? names : 0;
+    internal bool SnapshotUnread;
+    // The PC slept: the character may have been played elsewhere, and what the game said meanwhile is not known.
+    internal void Slept() => ConnectionRead = loginSeen = false;
     internal static readonly TimeSpan UnnamedAfter = TimeSpan.FromMinutes(2);
-    internal bool Unnamed(TimeSpan now) => Latest is not null && OwnerKey.Length == 0 && LoadingSince > heardAt && now - LoadingSince > UnnamedAfter;
+    internal bool Unnamed(TimeSpan now) => Latest is not null && OwnerKey.Length == 0 && Overdue(now);
+    // The same without a reading, or with one from before the game last came up: nothing is read for anybody.
+    internal bool NameMissing(TimeSpan now) => (OwnerKey.Length == 0 || !ConnectionNamed) && Overdue(now);
+    private bool Overdue(TimeSpan now) => LoadingSince > heardAt && now - LoadingSince > UnnamedAfter;
     // Latest belongs to the character the game named: its updates follow it from now on.
     internal void Attribute(string key) { OwnerKey = key; NamedHasReading = true; if (OdyleMissingKey == key) OdyleMissingKey = ""; }
     // A decoded reading. False for the same frame arriving again on a second capture interface within milliseconds
@@ -145,7 +159,7 @@ internal sealed class ReaderAttribution
     // A game connection resynced: the bytes it lost may have held a switch to another character (its snapshot and
     // identity), so the next reading waits for the game to name its character, and an unnamed snapshot no longer
     // goes to the named one after 30 seconds. The reading on the card stays where it is.
-    internal void Resync(TimeSpan now) { IdentityDue = true; ResyncedAt = now; NamedHasReading = false; }
+    internal void Resync(TimeSpan now) { IdentityDue = true; ResyncedAt = now; NamedHasReading = loginSeen = false; }
     // A second game client appeared: false when two already ran.
     internal bool TwoClientsStarted(TimeSpan now)
     {

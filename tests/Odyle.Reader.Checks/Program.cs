@@ -29,7 +29,7 @@ using Odyle.Reader;
 //   --notifications-screenshots <dir>  all of Settings with the sound of notifications off and on, in English and Czech (NotificationsScreenshots)
 //   --names-screenshots <dir>   the card while a reading waits for a name: after a loading screen of two minutes (also in compact mode) and after a start in the middle of the game, in English and Czech (NamesScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
-//   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap and a silent game, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
+//   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap a silent game and a character the server refuses, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -131,6 +131,8 @@ static partial class ReaderChecks
         Add("interruption", InterruptionScenario);
         Add("interruption-npcap", InterruptionWithoutNpcapScenario);
         Add("steps-server", ServerStepScenario);
+        Add("steps-character", CharacterStepScenario);
+        Add("steps-patch", PatchStepScenario);
         Add("steps-report", ReportScenario);
         AddStatic("unpair", UnpairScenario);
         Add("position", PositionScenario);
@@ -797,6 +799,8 @@ static partial class ReaderChecks
         public string LastPlan = "";
         public string? Refusal = PartyApi.AdapterRefused;
         public bool? Paused;
+        // What the server answers to a character it does not save, and with which status.
+        public string? CharacterRefusal; public HttpStatusCode CharacterStatus = HttpStatusCode.BadRequest;
         const string Saved = """{"id":"c9","user":"u","characterName":"Newcomer","server":"Lumiel","region":"GLOBAL_EU","value":0,"confirmed":false,"valid":false,"lastReadingAt":""}""";
         const string Read = """{"id":"c9","user":"u","characterName":"Newcomer","server":"Lumiel","region":"GLOBAL_EU","value":15,"confirmed":true,"valid":true,"lastReadingAt":"2026-10-15 12:00:00.000Z"}""";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -808,6 +812,7 @@ static partial class ReaderChecks
             var pause = Paused is { } paused ? $$""","readerPaused":{{(paused ? "true" : "false")}}""" : "";
             var (status, body) = route switch
             {
+                "/api/odyle/character" when CharacterRefusal is { } refusal => (CharacterStatus, System.Text.Json.JsonSerializer.Serialize(new { message = refusal, data = new { } })),
                 "/api/odyle/character" => (HttpStatusCode.OK, $$"""{"character":{{Saved}}}"""),
                 "/api/collections/characters/records" => (HttpStatusCode.OK, $$"""{"items":[{{Saved}}]}"""),
                 "/api/odyle/rooms" => (HttpStatusCode.OK, $$"""{"rooms":[],"odylePerCube":40,"announcement":null{{pause}}}"""),

@@ -36,7 +36,7 @@ static class WatchChecks
     const string Fine = "Capture Works / Game Works / Character Works / Reading Works / Server Works / Realtime Works";
     public static void Run()
     {
-        Localizer.Use("en"); Unchanged(); Steps(); Missing(); Adapters(); Unnamed(); Server(); Outdated(); Realtime(); Interruptions(); Held(); Sleep(); Silence(); Texts();
+        Localizer.Use("en"); Unchanged(); Refused(); Patched(); Since(); Soon(); Partly(); Steps(); Missing(); Adapters(); Unnamed(); Server(); Outdated(); Realtime(); Interruptions(); Held(); Sleep(); Silence(); Texts();
         Counted(); Report();
         Console.WriteLine("The steps of a reading, the one warning of an interruption, unchanged Odyle and the reader's counters passed.");
     }
@@ -50,7 +50,8 @@ static class WatchChecks
         // The game repeats the same value after a teleport: still unchanged since noon.
         e.Facts = e.Facts with { ReadAt = e.Clock }; e.Tick(1); Check(e.Step(StepKind.Reading).Text == "825 Odyle · no change since 12:00, the reader works", "the same value said again is no change: " + e.Step(StepKind.Reading).Text); e.Play(7 * 60);
         Check(e.Told.Count == 0 && e.All == Fine && e.Step(StepKind.Reading).Text == "825 Odyle · no change since 12:00, the reader works", "after seven hours too: " + e.All + e.Said);
-        e.Play(12 * 60); Check(e.Step(StepKind.Reading).Text == "825 Odyle · no change since Fri 12:00, the reader works", "the next day it names the day: " + e.Step(StepKind.Reading).Text);
+        e.Play(12 * 60); Check(e.Step(StepKind.Reading).Text == "825 Odyle · no change since yesterday 12:00, the reader works", "the next day it says so: " + e.Step(StepKind.Reading).Text);
+        e.Play(2 * 24 * 60); Check(e.Step(StepKind.Reading).Text == "825 Odyle · no change since 25 Dec 12:00, the reader works", "later it has a date: " + e.Step(StepKind.Reading).Text);
         // The same silence of the value without the game's data is not fine.
         e.Sends = false; e.Play(1);
         Check(e.Step(StepKind.Game).State == StepState.Fails && !e.Step(StepKind.Reading).Text.Contains("the reader works"), "without the game's data nothing says that the reader works: " + e.Is(StepKind.Reading));
@@ -72,22 +73,22 @@ static class WatchChecks
         Check(e.Told.Count == 0 && e.Step(StepKind.Game).State == StepState.Waits && e.Step(StepKind.Game).Text == "The game runs, but no character is in the world", "an hour at the character selection neither: " + e.Is(StepKind.Game));
         // Another program holds its connection.
         e.Facts = e.Facts with { Missing = new(true, "ExitLag") }; e.Play(6);
-        Check(e.Told.Count == 1 && e.Told[0].Text.StartsWith("The game's connection runs through ExitLag · since 12:01.", StringComparison.Ordinal), "a proxy hides the game: " + e.Said);
+        Check(e.Told.Count == 1 && e.Told[0].Text.StartsWith("The game's connection runs through ExitLag · since 13:31.", StringComparison.Ordinal), "a proxy hides the game, since it does, not since the game was last read: " + e.Said);
         // Two clients.
         e = new Evening(); e.Play(1); e.Facts = e.Facts with { TwoClients = true }; e.Play(1);
         Check(e.Step(StepKind.Game).State == StepState.Fails && e.Step(StepKind.Game).Text == "Two games are running", "two games: " + e.Is(StepKind.Game));
         // Nothing read yet, joined in the middle of the game, and a character without Odyle.
-        e = new Evening(); e.Facts = e.Facts with { Total = null, Character = CharacterFact.Unknown }; e.Play(90);
+        e = new Evening(); e.Facts = e.Facts with { Total = null, ReadHere = false, Character = CharacterFact.Unknown }; e.Play(90);
         Check(e.Told.Count == 0 && e.Watch.Failing is null && e.Is(StepKind.Character) == "Waits: The game has not said yet which one you play" && e.Is(StepKind.Reading) == "Waits: None yet", "started in the middle of the game: " + e.Is(StepKind.Character));
-        e.Facts = e.Facts with { NoOdyle = true, Character = CharacterFact.Named }; e.Tick(1);
+        e.Facts = e.Facts with { NoOdyle = true, ReadHere = true, Character = CharacterFact.Named }; e.Tick(1);
         Check(e.Is(StepKind.Reading) == "Works: This character has no Odyle yet", "a character without Odyle: " + e.Is(StepKind.Reading));
     }
     static void Missing()
     {
         var e = new Evening { Facts = new() { Capture = CaptureFact.NoNpcap, Server = ServerFact.Works, Realtime = true, GameRuns = false } }; e.Play(60);
         Check(e.Told.Count == 0 && e.Is(StepKind.Capture) == "Fails: Npcap is not installed" && e.Step(StepKind.Capture).Help == "Install Npcap; reading then starts by itself.", "without Npcap and without the game nobody is warned: " + e.Said);
-        e.Facts = e.Facts with { GameRuns = true }; e.Play(4.9); Check(e.Told.Count == 0, "nor at once when the game starts: " + e.Said);
-        e.Play(120); Check(e.Told.Count == 1 && e.Told[0].At is >= 3900 and <= 3902 && e.Told[0].Title == "Odyle cannot read the game" && e.Told[0].Text == "Npcap is not installed · since 13:00.\nInstall Npcap; reading then starts by itself.", "five minutes later, once: " + e.Said);
+        e.Facts = e.Facts with { GameRuns = true }; e.Play(0.9); Check(e.Told.Count == 0, "nor at once when the game starts: " + e.Said);
+        e.Play(120); Check(e.Told.Count == 1 && e.Told[0].At is >= 3660 and <= 3662 && e.Told[0].Title == "Odyle cannot read the game" && e.Told[0].Text == "Npcap is not installed · since 13:00.\nInstall Npcap; reading then starts by itself.", "a minute later, once: only the player can install it: " + e.Said);
         foreach (var (fact, text) in new[] { (CaptureFact.Restricted, "Npcap lets only administrators read"), (CaptureFact.NoLibrary, "Npcap does not work"), (CaptureFact.NoAdapter, "Npcap shows no network adapter") })
         {
             e.Facts = e.Facts with { Capture = fact }; e.Tick(1); Check(e.Step(StepKind.Capture).State == StepState.Fails && e.Step(StepKind.Capture).Text == text, fact + ": " + e.Is(StepKind.Capture));
@@ -111,7 +112,7 @@ static class WatchChecks
         var e = new Evening(); e.Play(1); e.Facts = e.Facts with { Character = CharacterFact.Loading }; e.Play(2);
         Check(e.Told.Count == 0 && e.Is(StepKind.Character).StartsWith("Waits: The game is loading", StringComparison.Ordinal), "a loading screen: " + e.Is(StepKind.Character));
         e.Facts = e.Facts with { Character = CharacterFact.Silent }; e.Play(6);
-        Check(e.Told is [{ Title: "Your Odyle is not being saved", Text: "The game does not say which character you play · since 12:01.\nA teleport, a channel change or a new login helps." }], "a character the game does not name: " + e.Said);
+        Check(e.Told is [{ Title: "Your Odyle is not being saved", Text: "The game does not say which character you play · since 12:03.\nA teleport, a channel change or a new login helps." }], "a character the game does not name: " + e.Said);
         e.Facts = e.Facts with { Character = CharacterFact.Unsupported }; e.Tick(1); Check(e.Watch.Failing?.Text == "The server of TestHero is not supported yet", "a server the app does not know: " + e.Is(StepKind.Character));
     }
     // A timeout now and then is nothing; a server that is gone is told once, and again only after it was back.
@@ -136,6 +137,64 @@ static class WatchChecks
         e.Facts = e.Facts with { Server = ServerFact.Refused, Refusal = "Outdated reading." }; e.Tick(1); Check(e.Watch.Failing?.Text == "The server refused the reading: Outdated reading", "a refusal says why: " + e.Is(StepKind.Server));
         // Not paired: nothing is expected.
         e = new Evening(); e.Facts = e.Facts with { Server = ServerFact.Unpaired, Capture = CaptureFact.NoNpcap }; e.Play(20); Check(e.Told.Count == 0 && e.Step(StepKind.Server).State == StepState.Off, "an app never paired is not warned: " + e.Said);
+    }
+    // The server does not take the character (a 31st one), or has not yet: nothing is saved, whatever else works.
+    static void Refused()
+    {
+        var e = new Evening(); e.Play(1); e.Facts = e.Facts with { Character = CharacterFact.Refused, CharacterRefusal = "You can keep up to 30 characters. Delete one you no longer play under My rooms & characters." }; e.Play(6);
+        Check(e.Told is [{ Title: "Your Odyle is not being saved", Text: "The server refused this character: You can keep up to 30 characters. Delete one you no longer play under My rooms & characters · since 12:01.\nOdyle tries again after a teleport, a channel change or a login." }], "a refused character: " + e.Said);
+        e.Facts = e.Facts with { Character = CharacterFact.Unsaved }; e.Tick(1); Check(e.Watch.Failing is { Kind: StepKind.Character, Text: "The server has not saved this character", Help: "Odyle keeps trying." }, "one that is asked for again: " + e.Is(StepKind.Character));
+        e = new Evening(); e.Facts = e.Facts with { Character = CharacterFact.Saving }; e.Tick(1); Check(e.Watch.Failing is null && e.Is(StepKind.Character) == "Waits: TestHero", "one on its way: " + e.Is(StepKind.Character));
+    }
+    // A game patch: frames come, but the snapshot or the Odyle in it is not found any more.
+    static void Patched()
+    {
+        var e = new Evening(); e.Facts = e.Facts with { Total = null, ReadHere = false, NamedSinceLogin = 2 }; e.Play(60);
+        Check(e.Told.Count == 0 && e.Is(StepKind.Reading) == "Waits: None yet", "two names without a reading are nothing yet: " + e.Is(StepKind.Reading));
+        e.Facts = e.Facts with { NamedSinceLogin = 3 }; var from = e.Seconds; e.Play(6);
+        Check(e.Told is [{ Title: "Odyle cannot read the game" } told] && told.At - from == 301 && told.Text.StartsWith("The game does not say how much Odyle you have · since 13:00.\nAfter a game update, wait for a new Odyle.", StringComparison.Ordinal), "a third is a patch: " + e.Said);
+        // The value of the game's last run stays on the card, and says nothing of this one.
+        e = new Evening(); e.Facts = e.Facts with { ReadHere = false }; e.Play(60); Check(e.Is(StepKind.Reading) == "Waits: 825 Odyle at 12:00" && e.Step(StepKind.Reading).Help == "The next one comes with a login or a change of Odyle.", "an old value does not say that the reader works: " + e.Is(StepKind.Reading));
+        e.Facts = e.Facts with { NamedSinceLogin = 3 }; e.Tick(1); Check(e.Watch.Failing?.Kind == StepKind.Reading, "nor hide a patch: " + e.All);
+        // A snapshot in which no Odyle was found: a patch for a character that had some, else perhaps a low level.
+        e = new Evening(); e.Facts = e.Facts with { Total = null, ReadHere = false, SnapshotUnread = true, NamedSinceLogin = 30 }; e.Play(60);
+        Check(e.Told.Count == 0 && e.Is(StepKind.Reading) == "Waits: The game's data holds no Odyle for this character" && e.Step(StepKind.Reading).Help == "Below level 22 a character has none yet. Otherwise wait for a new Odyle.", "a new character is not warned of: " + e.Is(StepKind.Reading) + e.Said);
+        e.Facts = e.Facts with { HadOdyle = true }; e.Tick(1); Check(e.Watch.Failing?.Text == "The game does not say how much Odyle you have", "one that had Odyle is a patch: " + e.Is(StepKind.Reading));
+        // Joined in the middle of the game, where 48 loads in a row brought no snapshot.
+        e = new Evening(); e.Facts = e.Facts with { Total = null, ReadHere = false, NamedSinceLogin = 0 }; e.Play(300); Check(e.Told.Count == 0 && e.Watch.Failing is null, "a reader started later waits: " + e.Is(StepKind.Reading));
+    }
+    // Since when: this interruption, not the last time the step happened to work.
+    static void Since()
+    {
+        var e = new Evening(); e.Play(1); e.Game(false); e.Facts = e.Facts with { Server = ServerFact.Unreachable }; e.Play(3 * 24 * 60); e.Game(true); e.Play(6);
+        Check(e.Told is [{ } told] && told.Text.StartsWith("The server does not answer · since 12:01.", StringComparison.Ordinal) && e.Is(StepKind.Server) == "Fails: The server does not answer · last worked on 25 Dec at 12:01", "three days without the game are no interruption, the list still says when it worked: " + e.Said + " / " + e.Is(StepKind.Server));
+        Check(e.Clock.Day == 28, "it is three days later");
+        // One that began yesterday.
+        e = new Evening(); e.Play(11.5 * 60); e.Facts = e.Facts with { Server = ServerFact.Unreachable, Quiet = true }; e.Play(60); e.Facts = e.Facts with { Quiet = false }; e.Tick(1); Check(e.Told is [{ } night] && night.Text.StartsWith("The server does not answer · since yesterday 23:30.", StringComparison.Ordinal), "one from before midnight: " + e.Said);
+    }
+    // What only the player can end is told after a minute of the game, what mostly passes after five.
+    static void Soon()
+    {
+        foreach (var (facts, soon) in new (Func<ReaderFacts, ReaderFacts>, bool)[]
+        {
+            (f => f with { Capture = CaptureFact.NoNpcap, Connected = false }, true), (f => f with { Capture = CaptureFact.Restricted, Connected = false }, true), (f => f with { Capture = CaptureFact.NoLibrary, Connected = false }, true), (f => f with { Capture = CaptureFact.NoAdapter, Connected = false }, true), (f => f with { TwoClients = true }, true),
+            (f => f with { Capture = CaptureFact.Broken, Connected = false }, false), (f => f with { GameAdapterDown = true }, false), (f => f with { Connected = false, Missing = new(true, "ExitLag") }, false), (f => f with { Character = CharacterFact.Silent }, false), (f => f with { Character = CharacterFact.Refused }, false), (f => f with { Server = ServerFact.Unreachable }, false), (f => f with { Server = ServerFact.Outdated }, false),
+        })
+        {
+            var e = new Evening(); e.Play(2); e.Facts = facts(e.Facts); e.Play(0.95); var early = e.Told.Count; e.Play(0.2); var minute = e.Told.Count; e.Play(3.7); var before = e.Told.Count; e.Play(0.3);
+            Check(early == 0 && minute == (soon ? 1 : 0) && before == minute && e.Told.Count == 1, $"{e.Watch.Failing?.Text}: {early}, {minute}, {before}, {e.Told.Count}");
+        }
+        // A minute of its own, also inside another interruption.
+        var two = new Evening(); two.Play(1); two.Facts = two.Facts with { Server = ServerFact.Unreachable }; two.Play(3); two.Facts = two.Facts with { TwoClients = true }; two.Play(0.5); Check(two.Told.Count == 0, "a second game for half a minute: " + two.Said);
+        two.Facts = two.Facts with { TwoClients = false }; two.Tick(1); two.Facts = two.Facts with { TwoClients = true }; two.Play(0.9); Check(two.Told.Count == 0, "and again: " + two.Said); two.Play(0.2); Check(two.Told.Count == 1, "a whole minute of it: " + two.Said);
+    }
+    // One of the game's connections given up while another brings frames.
+    static void Partly()
+    {
+        var e = new Evening(); e.Play(1); e.Facts = e.Facts with { GivenUp = true }; e.Play(1);
+        Check(e.All == "Capture Works / Game Fails / Character Works / Reading Works / Server Works / Realtime Works" && e.Watch.Failing is { Text: "Part of the game's data cannot be read", Help: "Restart the game. After a game update, wait for a new Odyle." }, "a connection given up: " + e.All + e.Is(StepKind.Game));
+        e.Facts = e.Facts with { Server = ServerFact.Trouble, GivenUp = false }; e.Tick(1); Check(e.Watch.Failing is { Text: "The server has a problem", Help: "Odyle keeps trying." } && e.Step(StepKind.Realtime).State == StepState.Works, "a server that answers with an error: " + e.Is(StepKind.Server));
+        e.Facts = e.Facts with { Realtime = false }; e.Play(5); Check(e.Step(StepKind.Realtime).Held, "takes the live updates with it: " + e.Is(StepKind.Realtime));
     }
     static void Outdated()
     {
@@ -183,8 +242,13 @@ static class WatchChecks
             e = new Evening(); e.Play(1); e.Facts = held(e.Facts with { Server = ServerFact.Unreachable }, true); e.Play(120); e.Facts = e.Facts with { Server = ServerFact.Works }; e.Play(1.1); e.Facts = held(e.Facts, false); e.Play(20);
             Check(e.Told.Count == 0, "what is over by then is not: " + e.Said);
         }
-        var shown = new Evening(); shown.Play(1); shown.Facts = shown.Facts with { Server = ServerFact.Unreachable, Shown = true }; shown.Play(6); shown.Facts = shown.Facts with { Shown = false }; shown.Play(60);
-        Check(shown.Told.Count == 0, "a window that shows it when it is due stands for the warning: " + shown.Said);
+        // The player looks at the card, then goes back to the game with the problem still there.
+        var seen = new Evening(); seen.Play(1); seen.Facts = seen.Facts with { Server = ServerFact.Unreachable, InFront = true }; seen.Play(60); Check(seen.Told.Count == 0, "nothing while the card is in front: " + seen.Said);
+        seen.Facts = seen.Facts with { InFront = false }; seen.Play(30); Check(seen.Told.Count == 1, "once back in the game it comes: " + seen.Said);
+        seen = new Evening(); seen.Play(1); seen.Facts = seen.Facts with { Server = ServerFact.Unreachable, InFront = true }; seen.Play(10); seen.Facts = seen.Facts with { Server = ServerFact.Works }; seen.Tick(1); seen.Facts = seen.Facts with { InFront = false }; seen.Play(60); Check(seen.Told.Count == 0, "over by then, it does not: " + seen.Said);
+        // Another notice told the same: once is enough.
+        var shown = new Evening(); shown.Play(1); shown.Facts = shown.Facts with { Server = ServerFact.Outdated, Announced = true }; shown.Play(6); shown.Facts = shown.Facts with { Announced = false }; shown.Play(60);
+        Check(shown.Told.Count == 0, "another notice stands for the warning: " + shown.Said);
         shown.Facts = shown.Facts with { Server = ServerFact.Works }; shown.Play(2); shown.Facts = shown.Facts with { Server = ServerFact.Unreachable }; shown.Play(6); Check(shown.Told.Count == 1, "the next interruption is told again: " + shown.Said);
     }
     // A night's sleep is no interruption of eight hours.
@@ -231,6 +295,8 @@ static class WatchChecks
             var cs = new Evening(); cs.Play(11);
             Check(cs.Step(StepKind.Reading).Text == "825 Odyle · od 12:00 beze změny, čtečka funguje" && cs.Step(StepKind.Capture).Text == "Čte 3 síťové adaptéry", "in Czech: " + cs.Step(StepKind.Reading).Text);
             cs.Facts = cs.Facts with { Server = ServerFact.Unreachable, Adapters = 5 }; cs.Play(6);
+            var old = new Evening(); old.Play(1); old.Facts = old.Facts with { Server = ServerFact.Unreachable }; old.Seconds += 24 * 3600; old.Tick(1); var yesterday = old.Is(StepKind.Server); old.Seconds += 24 * 3600; old.Tick(1);
+            Check(yesterday == "Fails: Server neodpovídá · naposledy fungovalo včera v 12:01" && old.Is(StepKind.Server) == "Fails: Server neodpovídá · naposledy fungovalo 25. 12. v 12:01" && old.Step(StepKind.Reading).Text == "825 Odyle · od 25. 12. 12:00 beze změny, čtečka funguje", "older days: " + yesterday + " / " + old.Is(StepKind.Server) + " / " + old.Step(StepKind.Reading).Text);
             Check(cs.Told is [{ Title: "Tvoje Odyle se neukládá", Text: "Server neodpovídá · od 12:11.\nZkontroluj připojení k internetu. Odyle to zkouší dál a párování zůstává." }] && cs.Step(StepKind.Capture).Text == "Čte 5 síťových adaptérů", "and the warning: " + cs.Said);
         }
         finally { Localizer.Use("en"); }
@@ -254,17 +320,19 @@ static class WatchChecks
         next += 200; Data(beat); streams.Feed(Flow, next + 600_000, 0x18, other); Check(c.Resyncs(ResyncReason.Overflow) == 1 && c.AllResyncs == 3, "more than fits behind a gap");
         next += 700_000; Data([.. beat, .. beat]); Data([1, 0, 0, 0, 0, 0]); Check(c.Resyncs(ResyncReason.Unreadable) == 1 && c.Refused == 1 && c.AllResyncs == 4 && c.Blocked == 0, $"bytes that are no frame: {c.Resyncs(ResyncReason.Unreadable)}, {c.Refused}");
         for (var i = 0; i < 2; i++) { next += 200; Data([.. beat, .. beat]); Data([1, 0, 0, 0, 0, 0]); }
-        Check(c.Blocked == 1 && c.Refused == 3, "a connection given up is counted once: " + c.Blocked); var segments = c.Segments; Data(beat); Check(c.Segments == segments + 1 && c.Blocked == 1, "its segments still count");
+        streams.Maintain([Flow], DateTimeOffset.UtcNow); Check(c.Blocked == 1 && c.Refused == 3 && c.GivenUp == 1, "a connection given up is counted once: " + c.Blocked); var segments = c.Segments; Data(beat); Check(c.Segments == segments + 1 && c.Blocked == 1, "its segments still count"); streams.Feed(Flow, next, 0x14, []); streams.Maintain([Flow], DateTimeOffset.UtcNow); Check(c.GivenUp == 0 && c.Blocked == 1, "closed, it is not given up any more");
         // Npcap's numbers: 32 bits, from zero with each handle, and not there at all until it gives some.
         var a = new AdapterCounters("Wi-Fi"); Check(a.Captured is null && a.Dropped is null, "not available is not zero");
-        a.HandleOpened(); a.Counted(0, 0); Check(a.Captured == 0 && a.Dropped == 0, "zero is zero"); a.Counted(100, 2); a.Counted(150, 2);
-        a.HandleOpened(); a.Counted(30, 1); Check(a.Captured == 180 && a.Dropped == 3 && a.Opened == 2, $"a handle opened again starts from zero: {a.Captured}, {a.Dropped}");
+        a.HandleOpened(); a.Capturing(); a.Counted(0, 0); Check(a.Captured == 0 && a.Dropped == 0, "zero is zero"); a.Counted(100, 2); a.Counted(150, 2);
+        a.HandleOpened(); a.Capturing(); a.Counted(30, 1); Check(a.Captured == 180 && a.Dropped == 3 && a.Opened == 2, $"a handle opened again starts from zero: {a.Captured}, {a.Dropped}");
         a.Counted(uint.MaxValue, 1); a.Counted(9, 1); Check(a.Captured == 180L + (uint.MaxValue - 30) + 10, "a counter that wraps goes on: " + a.Captured);
+        // Opened again, but it failed at its filter: its last look must not take the numbers of the handle before.
+        a = new AdapterCounters("Wi-Fi"); a.HandleOpened(); a.Capturing(); a.Counted(500, 3); a.Streams.GivenUp = a.Streams.WaitingBytes = 7; a.HandleOpened(); a.Counted(0, 0); Check(a.Captured == 500 && a.Dropped == 3 && a.Opened == 1 && a.Streams.GivenUp == 0 && a.Streams.WaitingBytes == 0, $"a handle that failed at once adds nothing: {a.Captured}, {a.Dropped}");
     }
     // The report's lines hold numbers only, and its masks cover them like everything else.
     static void Report()
     {
-        var wifi = new AdapterCounters("Intel(R) Wi-Fi 6E"); wifi.HandleOpened(); wifi.Counted(182_311, 4); wifi.Packets = 96_214; var vpn = new AdapterCounters("VPN"); vpn.HandleOpened(); var never = new AdapterCounters("Bluetooth"); var idle = new AdapterCounters("Hyper-V"); idle.HandleOpened(); idle.Counted(0, 0);
+        var wifi = new AdapterCounters("Intel(R) Wi-Fi 6E"); wifi.HandleOpened(); wifi.Capturing(); wifi.Counted(182_311, 4); wifi.Packets = 96_214; var vpn = new AdapterCounters("VPN"); vpn.HandleOpened(); vpn.Capturing(); var never = new AdapterCounters("Bluetooth"); var idle = new AdapterCounters("Hyper-V"); idle.HandleOpened(); idle.Capturing(); idle.Counted(0, 0);
         var s = wifi.Streams; s.Segments = 96_210; s.Gaps = 31; s.Duplicates = 412; s.Frames = 412_876; s.Refused = 1; s.WaitingBytes = 1_460; s.WaitingSegments = 1; s.Resynced(ResyncReason.Lost); s.Resynced(ResyncReason.Lost); s.Resynced(ResyncReason.Unreadable);
         var lines = Diagnostics.Counters([wifi, idle, vpn, never], TimeSpan.FromSeconds(3.4)).ToArray();
         Check(lines.SequenceEqual([
@@ -278,7 +346,7 @@ static class WatchChecks
         var report = Diagnostics.Report(DateTimeOffset.UnixEpoch, [], ["Game works: Its data comes in", @"from C:\Users\Player Name\x, account abcdefghij12345"], lines, [], []);
         Check(report.Contains("Where reading stops:") && report.Contains("  Game works: Its data comes in") && report.Contains("  frames: 412,876 read") && !report.Contains("Player Name") && !report.Contains("abcdefghij12345"), "steps and counters are masked like the rest: " + report);
         // A connection full of what must stay on the PC: names, addresses, payload. None of it is in what is counted.
-        var counted = new AdapterCounters("Wi-Fi"); counted.HandleOpened(); var streams = new GameStreams(_ => { }, (_, _) => { }, counted.Streams); var payload = Frame(Identity(0x1234_5678, "SecretHero"));
+        var counted = new AdapterCounters("Wi-Fi"); counted.HandleOpened(); counted.Capturing(); var streams = new GameStreams(_ => { }, (_, _) => { }, counted.Streams); var payload = Frame(Identity(0x1234_5678, "SecretHero"));
         streams.Feed(Flow, 1, 0x12, []); streams.Feed(Flow, 2, 0x18, payload); streams.Feed(Flow, 2, 0x18, payload);
         var text = Diagnostics.Report(DateTimeOffset.UnixEpoch, [], [], Diagnostics.Counters([counted], TimeSpan.Zero), [], []);
         Check(counted.Streams.Frames == 1 && counted.Streams.Duplicates == 1 && !text.Contains("SecretHero") && !text.Contains("10.0.0.2") && !text.Contains("203.0.113.5") && !text.Contains("50000") && !text.Contains(Convert.ToHexString(payload), StringComparison.OrdinalIgnoreCase), "no name, address, port or payload: " + text);
