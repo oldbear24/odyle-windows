@@ -82,13 +82,14 @@ static partial class ReaderChecks
             // Clicked with the mouse, a row has no outline afterwards; with the keyboard it keeps both the keyboard and the outline.
             // (In the app the window is at the root and takes the keyboard; here it is the hosted card.)
             var root = (FrameworkElement)hosted.Source.RootVisual; root.Focusable = true; var opened = MateButton(window, "a")!; double Outline(Button row) => ((Border)row.Template.FindName("Focus", row)).Opacity;
-            void Up(Button row) => row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.MouseUpEvent });
+            void Up(Button row, MouseButton button = MouseButton.Left) => row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, button) { RoutedEvent = Mouse.MouseUpEvent });
             // The mouse's own press needs a pointer over the row: the row is told it is pressed instead.
             opened.Focus(); typeof(ButtonBase).GetProperty("IsPressed")!.SetValue(opened, true); Check(opened.IsKeyboardFocused && Outline(opened) == 0.8, "a row that is pressed has the keyboard"); Up(opened); HostedCard.Settle();
             Check(MateButton(window, "a") == opened && Says(opened).Contains("to the next cube", StringComparison.Ordinal) && Visuals(opened).OfType<StackPanel>().Count(p => p.Visibility == Visibility.Visible) == 2, "the mouse opens it");
             Check(window.Focusable && !opened.IsKeyboardFocused && Outline(opened) == 0 && Keyboard.FocusedElement == root, "and leaves no outline on it: " + Outline(opened) + " " + Keyboard.FocusedElement);
             opened.Focus(); opened.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent }); HostedCard.Settle();
             Check(MateButton(window, "a") == opened && Visuals(opened).OfType<StackPanel>().Count(p => p.Visibility == Visibility.Visible) == 1 && opened.IsKeyboardFocused && Outline(opened) == 0.8, "Enter closes it, and the keyboard stays on it with the outline");
+            Up(opened, MouseButton.Right); Check(opened.IsKeyboardFocused && Outline(opened) == 0.8, "a right click, which opens nothing, leaves the keyboard on its row");
             // The time alone: a player who stops reporting turns stale after 45 seconds, counts the seconds, and is gone after 90.
             var offset = Field("serverOffset"); void Later(int seconds) { offset.SetValue(window, TimeSpan.FromSeconds(seconds)); Call(window, "RenderParty"); HostedCard.Settle(); }
             Render(Hold("r1", Mate("b", 315, seen: Stamp(now.AddDays(1))), Mate("d", 235))); b = MateButton(window, "b")!; var d = MateButton(window, "d")!; var amber = window.FindResource("Amber");

@@ -771,7 +771,7 @@ public partial class MainWindow : Window
     // outline is for who moves along the rows with the keyboard, and their row keeps it.
     private void PartyList_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (Keyboard.FocusedElement is not Button row || !PartyList.IsAncestorOf(row) || PresentationSource.FromVisual(row)?.RootVisual is not UIElement root) return;
+        if (e.ChangedButton != MouseButton.Left || Keyboard.FocusedElement is not Button row || !PartyList.IsAncestorOf(row) || PresentationSource.FromVisual(row)?.RootVisual is not UIElement root) return;
         // Forgotten first: a window that gets the keyboard hands it on to what it remembers, which is the row.
         FocusManager.SetFocusedElement(FocusManager.GetFocusScope(row), null); root.Focus();
     }

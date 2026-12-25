@@ -9,6 +9,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 
 ### Fixed
 - A tooltip open in the party list no longer closes when something changes for another player, as long as the rows stay in their places.
+- Opening a player in the party list with the keyboard keeps the keyboard on that row.
 
 ## 1.12.0 · 2026-12-25
 
