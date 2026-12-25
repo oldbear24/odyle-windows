@@ -549,7 +549,7 @@ public partial class MainWindow : Window
             // The operators' announcement, when there is one, says why; it moves into the card meanwhile.
             : readerPaused ? (announcement is { } reason ? T("Paused by the server · {0}", reason.Text) : T("Paused by the server · reading resumes by itself when the operators allow it again."))
             : Unnamed ? T("Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps.")
-            : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character within a few minutes, or at once after a relog or channel change.") : T("Waiting for the game to name the character."))
+            : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character after a loading screen: a teleport, channel change or login.") : T("Waiting for the game to name the character."))
             : reading is not null ? (connection.AdapterOutdated ? OutdatedHint : publishFailure ?? "")
             // The game's snapshot of the named character has no Odyle record; it is thought to unlock at level 22.
             // Waiting for the snapshot needs no caption: the reader line says so.
@@ -2053,9 +2053,9 @@ public partial class MainWindow : Window
         if (api is null || capture is null || attribution.Latest is not { } reading) return;
         if (attribution.OwnerKey.Length == 0)
         {
-            // Without any identity this run (a start after login) the game names the character when it
-            // repeats its identity every few minutes, or at once at a relog or channel change; after a
-            // snapshot it names it by itself once the loading screen ends. The card's caption says which.
+            // Without any identity this run (a start after login) the game names the character after the
+            // next loading screen (a teleport, channel change or login); after a snapshot it is on one
+            // already and names it once that ends. The card's caption says which.
             if (!GameClosed) SetReaderState(ReaderState.Listening, T("Listening to AION2"));
             RenderHero(); return;
         }
@@ -2196,7 +2196,7 @@ public partial class MainWindow : Window
             if (attribution.OdyleMissingKey == key) _ = MarkNoOdyleAsync();
             // A world load still waiting for its owner is where the character just named arrived.
             if (attribution.DetectedKey == key && currentCharacterId.Length > 0 && locations.Named(currentCharacterId, said, attribution.NamesWaiting > 1) is { } arrived) _ = SendLocationAsync(arrived);
-            // Its party and force, each time the game names it (every few minutes): a reading that ended cleared them on the server.
+            // Its party and force, each time the game names it (after every loading screen): a reading that ended cleared them on the server.
             _ = SendGroupAsync();
             // Party and force members' names read before the character was saved.
             _ = SendTeammatesAsync();

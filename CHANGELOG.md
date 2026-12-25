@@ -11,6 +11,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 
 ### Changed
 - Your entries go to the dashboard only when the game has just shown them, no longer again after every reconnect. So the dashboard knows which counts are from this week.
+- When Odyle starts while you already play, it now says when the game names your character: after a loading screen (a teleport, channel change or login), not within a few minutes.
 
 ### Fixed
 - When you switched characters while the server was answering slowly, the new character's Odyle and entries could be saved to the one you left, and the new one's got lost, its party or force too. Each reading now waits for its own character's name, also when saving a name is tried again later.

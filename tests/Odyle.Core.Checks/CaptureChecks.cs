@@ -25,7 +25,9 @@ static class CaptureChecks
     // trace with that property put back in hashes to 85C2852D… as before, so the decoder's output is the same.
     // And again in 1.6.1 (#134): a FIN behind a gap waits for the missing segment, so 13 of the runs end with
     // "connections 1" instead of 0. The other 125,218 lines, every event and byte count among them, are the same.
-    const string PinnedTrace = "0208F5C51054E163D24201E1F3F47AE5BD59BCED47865F788BD93B350E7BD6E9";
+    // And in 1.11.0: the trace holds the status messages, and the one of a start in the middle of the game was reworded.
+    // With the old sentence put back in the trace it hashes to 0208F5C5… as before.
+    const string PinnedTrace = "F24865334B5FA73AECAB96C05E65B0ACF8591DF69F81F7B0946263B384C99492";
     const int PinnedLines = 125231;
     public static void Run()
     {

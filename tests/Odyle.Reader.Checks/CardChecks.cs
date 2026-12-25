@@ -214,7 +214,7 @@ static partial class ReaderChecks
         // A reader started after login (no snapshot this run) shows the next live update and says the game names the character soon.
         window.Attribution.Reset();
         Call(window, "OnCandidate", inert, new PacketCandidate(380, OdyleDecoder.Version, CandidateSource.Update) { Base = 0, Bonus = 380 });
-        Check(Control<TextBlock>(window, "ValueLabel").Text == "380" && Control<TextBlock>(window, "ReadingLabel").Text == "The game names the character within a few minutes, or at once after a relog or channel change.", "a live update read without a snapshot is shown and waits for the game's name");
+        Check(Control<TextBlock>(window, "ValueLabel").Text == "380" && Control<TextBlock>(window, "ReadingLabel").Text == "The game names the character after a loading screen: a teleport, channel change or login.", "a live update read without a snapshot is shown and waits for the game's name");
         ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop();
     }
     static async Task PublishingScenario(MainWindow window)

@@ -5,8 +5,8 @@ using Odyle.Core;
 
 namespace Odyle.Reader;
 // The live character a restarting Odyle (update, language) hands to the next start. The
-// game names a character at login, at a channel change and every few minutes, so without
-// it the new start would wait for that. Total is the last reading, already saved on the
+// game names a character only after a loading screen (login, teleport, channel change), so
+// without it the new start would wait for the next one. Total is the last reading, already saved on the
 // account; the next start sends it again under its own session, with the adapter name that
 // read it. Base and Bonus are the game's two numbers of that reading, for the Odyle clock and the
 // card's rings; builds before 1.2.1 hand over the total only. Party and Force are the game's ids of

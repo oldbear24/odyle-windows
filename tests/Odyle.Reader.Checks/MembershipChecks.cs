@@ -29,7 +29,7 @@ static partial class ReaderChecks
             await (Task)Call(window, "SaveDetectedCharacterAsync", inert, new GameIdentity(7, "Hero", 2304, "Lumiel", "GLOBAL_EU"))!;
             await Until(() => server.Requests.Count == 1, 100);
             Check(server.Requests is [var first] && first == """{"sessionId":"s1","adapter":"global-reference-v2","until":"2026-12-30T16:55:35.687Z"}""", "the naming sends the end under the session and the decoder's adapter: " + string.Join(" | ", server.Requests));
-            // The game names the character again every few minutes, and a second login brings the same end: sent once.
+            // The game names the character again after every loading screen, and a second login brings the same end: sent once.
             await (Task)Call(window, "SaveDetectedCharacterAsync", inert, new GameIdentity(7, "Hero", 2304, "Lumiel", "GLOBAL_EU"))!;
             Call(window, "OnMembership", inert, Login(end));
             await Task.Delay(50);

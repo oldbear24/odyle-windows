@@ -285,7 +285,7 @@ static partial class ReaderChecks
                 Field("characters").SetValue(window, new[] { Own("c1", "TestHero", 390, 0, 0.05) }); Field("currentCharacterId").SetValue(window, "c1"); Call(window, "ShowConnected", true);
                 var capture = await StartInertReader(window); var line = "";
                 new GameStreams(_ => { }, (_, message) => line = message).Feed(new TcpFlow(FlowAddress.FromIPv4([10, 0, 0, 1]), 5000, FlowAddress.FromIPv4([10, 0, 0, 2]), 13328), 9000, 0x18, new byte[] { 1 });
-                await Raise(capture, "Status", CaptureStatus.Midstream, line); File.WriteAllText(Path.Combine(directory, language + "-reader-tooltip.txt"), (string)Control<FrameworkElement>(window, "ReaderChip").ToolTip);
+                await Raise(capture, "Status", CaptureStatus.Midstream, line); Call(window, "RenderHero"); File.WriteAllText(Path.Combine(directory, language + "-reader-tooltip.txt"), (string)Control<FrameworkElement>(window, "ReaderChip").ToolTip);
                 await Raise(capture, "Candidate", Changed(380)); Call(window, "RenderHero");
                 Snapshot(window, Path.Combine(directory, language + "-started-in-game.png"));
                 await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Raise(capture, "Candidate", Loaded(510)); await Raise(capture, "LocationObserved", new GameLocation(1110, 1, 2, 3, 0, GameLocation.Load));

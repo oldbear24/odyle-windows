@@ -719,7 +719,7 @@ static partial class ReaderChecks
         Snapshot(window, Path.Combine(directory, "tasks-preview.png"), (int)MainWindow.CardWidth + 240);
         Call(window, "SetTasksShown", false, false); Call(window, "SetStayOnTop", false, false);
         window.Attribution.Latest = null; Call(window, "RenderHero");
-        Call(window, "SetReaderState", Enum.Parse(state, "Midstream"), "Started after login · the value appears at the next Odyle change; the game names your character within a few minutes, or at once after a relog or channel change.");
+        Call(window, "SetReaderState", Enum.Parse(state, "Midstream"), "Started after login · the value appears at the next Odyle change; the game names your character after a loading screen: a teleport, channel change or login.");
         Snapshot(window, Path.Combine(directory, "midstream-preview.png"));
         Call(window, "ShowAnnouncement", new Announcement("Server maintenance on Thursday 10:00–11:00 UTC. Readings pause meanwhile.", "warning"));
         Snapshot(window, Path.Combine(directory, "announcement-preview.png"));
