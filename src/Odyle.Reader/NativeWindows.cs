@@ -101,6 +101,11 @@ internal static class NativeWindows
         width = client.Right - client.Left; height = client.Bottom - client.Top;
         return true;
     }
+    // Minimized, also while WPF has not heard of it yet, or while Windows brings it back: it is moved to the place where
+    // Windows keeps minimized windows, far off the screens, before its state changes, and says so once more when it no longer
+    // is minimized.
+    internal static bool Minimized(IntPtr window) => window != IntPtr.Zero && (IsIconic(window) || GetWindowRect(window, out var at) && at.Left == Parked && at.Top == Parked);
+    private const int Parked = -32000;
     // Has the whole window drawn again.
     internal static void Repaint(IntPtr window) => InvalidateRect(window, IntPtr.Zero, false);
     internal static void ReleaseIcon(IntPtr handle) => DestroyIcon(handle);
@@ -115,6 +120,8 @@ internal static class NativeWindows
     [DllImport("user32.dll")] internal static extern bool SetLayeredWindowAttributes(IntPtr window, uint key, byte alpha, uint flags);
     [StructLayout(LayoutKind.Sequential)] private struct ClientRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out ClientRect rect);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out ClientRect rect);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool InvalidateRect(IntPtr window, IntPtr rect, bool erase);
 
     // Fading while the game is in front (W#18): a layered window, so the game shows through. One per window: it lets

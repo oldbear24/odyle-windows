@@ -28,7 +28,7 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 
 ### Fixed
 - Every run you joined is watched now. When one is cancelled or moved, the card says so also while it shows another run, with the date when it is more than a day ahead.
-- When something that opens on the card pushes it up from the edge of the screen, the card goes back to its place once that closes, and Odyle no longer remembers the pushed place as yours.
+- When something that opens on the card pushes it up from the edge of the screen, the card goes back to its place once that closes, and Odyle no longer remembers the pushed place as yours. For the moment of a double-click after the card moved by itself, a mouse press does nothing, so it never lands on a button that was not there.
 - An answer to a run or a ticked task that fails after you disconnected or changed the account no longer leaves an error at the bottom of the card.
 - When the server does not answer in time, the run and the checklist say so in your language.
 - The Czech party line counts players who are not live correctly: *2 nejsou živě*, *5 není živě*.

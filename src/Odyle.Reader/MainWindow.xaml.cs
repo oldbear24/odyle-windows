@@ -1586,8 +1586,12 @@ public partial class MainWindow : Window
     // Growing (the checklist opened, a longer party list) must not push the window off its screen.
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (IsVisible) KeepOnScreen();
+        if (!IsVisible) return;
+        // Minimized it has no place on the screen: it is looked at once it is back (FitWindow).
+        if (Away) sizedAway = true; else KeepOnScreen();
     }
+    private bool sizedAway;
+    private bool Away => WindowState != WindowState.Normal || NativeWindows.Minimized(new WindowInteropHelper(this).Handle);
     // Pushed from the player's place, it goes back there once it fits again (RestingPlace).
     private readonly RestingPlace resting = new();
     private bool placing;
@@ -1600,13 +1604,26 @@ public partial class MainWindow : Window
     }
     private void Place(double width, double height, ScreenArea area)
     {
-        var (left, top) = resting.Fit(Left, Top, width, height, area); placing = true;
+        var (left, top) = resting.Fit(Left, Top, width, height, area);
+        if (left == Left && top == Top) return;
+        placing = true;
         try
         {
             if (left != Left) Left = left;
             if (top != Top) Top = top;
         }
-        finally { placing = false; }
+        finally { placing = false; movedItself = true; movedAt = Environment.TickCount; }
+    }
+    // The card moved by itself, so something else than the player aimed at is under the pointer: the second press of a
+    // double-click on the run would land on Can't come. For one double-click after it (Windows' own time) the mouse presses
+    // nothing on the card, whatever moved it; a press from before the move that comes only now is meant for the old place
+    // too. The keyboard goes by what it is on, not by where that is.
+    private bool movedItself;
+    private int movedAt;
+    private void Card_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!movedItself) return;
+        if (unchecked(e.Timestamp - movedAt) < Forms.SystemInformation.DoubleClickTime) e.Handled = true; else movedItself = false;
     }
     // The window sizes itself to its content. Now and then it came up with a dark strip on the right
     // and its bottom cut off: a frame drawn before its size settled, or a size that missed a change of
@@ -1631,7 +1648,7 @@ public partial class MainWindow : Window
             SizeToContent = SizeToContent.Manual; SizeToContent = SizeToContent.WidthAndHeight;
         }
         // What pushed it may have gone while it was hidden.
-        if (resting.Pushed) KeepOnScreen();
+        if (resting.Pushed || sizedAway) { sizedAway = false; KeepOnScreen(); }
         NativeWindows.Repaint(source.Handle);
     }
     // The window opens where it was last, while that is still on a connected screen;
@@ -1648,8 +1665,7 @@ public partial class MainWindow : Window
     // Only the player's moves count: where the card was pushed to stay on its screen is never remembered.
     private void Window_LocationChanged(object? sender, EventArgs e)
     {
-        if (placing) return;
-        resting.Moved();
+        if (placing || Away || !resting.Moved(Left, Top)) return;
         if (IsVisible) { positionTimer.Stop(); positionTimer.Start(); }
     }
     private void SavePosition() { if (IsVisible && WindowState == WindowState.Normal) RememberPosition(); }

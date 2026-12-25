@@ -133,6 +133,7 @@ static partial class ReaderChecks
         Add("run-answers", RunAnswersScenario);
         Add("run-answer-gone", RunAnswerGoneScenario);
         Add("run-focus", RunFocusScenario);
+        Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
@@ -592,8 +593,15 @@ static partial class ReaderChecks
         // The next run opened at the bottom edge (#126) pushes the card up, and closed the card is back where it was.
         ShowRun(window, new RunServer { Room = () => RunRoom(DateTimeOffset.UtcNow.AddMinutes(50), ["l", "k", "n", "b", "u"], []) }); Settle();
         var bottom = SystemParameters.WorkArea.Bottom; var low = Math.Floor(bottom - window.ActualHeight); window.Top = low; Settle();
-        Click(window, "RunToggle"); Settle(); Call(window, "SavePosition");
+        var aimed = Aim(window, "RunToggle"); Check(PressAt(window, aimed, Environment.TickCount) == "RunToggle", "a press opens the run"); Settle(); Call(window, "SavePosition");
+        Check(PressAt(window, aimed, Environment.TickCount) == "" && Seen(window, "RunDetails"), "the second press of a double-click falls on nothing");
         Check(window.Top < low && window.Top + window.ActualHeight <= bottom + 1 && PreferencesStore.Load().Top == low, $"the opened run pushes the card from {low} to {window.Top}, which is not remembered: {PreferencesStore.Load().Top}");
+        // Minimized from outside, as Win+D does, and back.
+        var card = new System.Windows.Interop.WindowInteropHelper(window).Handle; var pushed = window.Top;
+        ShowWindow(card, 6); Settle(); Check(window.WindowState == WindowState.Minimized, "minimized"); Call(window, "RememberPosition");
+        Check(PreferencesStore.Load().Top == low, $"minimized while pushed, {PreferencesStore.Load().Top} is remembered");
+        ShowWindow(card, 9); Settle(); Settle(); Call(window, "SavePosition");
+        Check(window.WindowState == WindowState.Normal && window.Top == pushed && PreferencesStore.Load().Top == low, $"restored it is at {window.Top}, still pushed from {PreferencesStore.Load().Top}");
         Click(window, "RunToggle"); Settle();
         Check(window.Top == low, $"closed, the card is back at {low}: {window.Top}");
         Click(window, "RunToggle"); Settle(); window.Top -= 50; var moved = window.Top; Settle(); Click(window, "RunToggle"); Settle();
@@ -850,6 +858,9 @@ static partial class ReaderChecks
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     // The layered state and opacity of a window (W#18).
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr window, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr window, int index, int value);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDoubleClickTime();
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr window, out uint key, out byte alpha, out uint flags);
     static bool Layered(IntPtr window) => (GetWindowLong(window, -20) & 0x80000) != 0;
     static byte Alpha(IntPtr window) => GetLayeredWindowAttributes(window, out _, out var alpha, out _) ? alpha : (byte)0;

@@ -207,8 +207,10 @@ static partial class ReaderChecks
         try
         {
             var first = new DiscordActivity("TestHero · 390 Odyle", "9 cubes", null); var second = first with { Details = "TestHero · 405 Odyle" };
-            status.Show("100000000000000001", first);
-            await Until(() => status.Now == DiscordStatus.State.Shown && fake.Activities.Count == 1, 200);
+            // Windows' list of pipes now and then leaves one out while other programs open and close theirs, and the app then
+            // looks again later: so do the checks, which would else fail on that one look.
+            async Task Looking(DiscordStatus one, string application, Func<bool> found) { one.LookEvery = TimeSpan.Zero; for (var i = 0; i < 200 && !found(); i++) { one.Show(application, first); await Task.Delay(25); } Check(found(), "found Discord"); }
+            await Looking(status, "100000000000000001", () => status.Now == DiscordStatus.State.Shown && fake.Activities.Count == 1); status.LookEvery = TimeSpan.FromSeconds(30);
             Check(fake.Handshakes == 1 && fake.Activities[0].Contains("390 Odyle") && fake.Activities[0].Contains($"\"pid\":{Environment.ProcessId}"), "the status is shown for Odyle's own process");
             status.Show("100000000000000001", second); await Task.Delay(200);
             Check(fake.Activities.Count == 1, "a change within 15 seconds of the last waits");
@@ -220,16 +222,14 @@ static partial class ReaderChecks
             await Until(() => status.Now == DiscordStatus.State.NotRunning, 200);
             status.Show("100000000000000001", first); await Task.Delay(200);
             Check(status.Now == DiscordStatus.State.NotRunning, "a Discord that is gone is not looked for again before the wait");
-            fake.Listen(); status.LookEvery = TimeSpan.Zero; status.Show("100000000000000001", first);
-            await Until(() => status.Now == DiscordStatus.State.Shown && fake.Activities.Count == 3, 200);
+            fake.Listen(); await Looking(status, "100000000000000001", () => status.Now == DiscordStatus.State.Shown && fake.Activities.Count == 3);
             Check(fake.Handshakes == 2, "once Discord is back the status connects again and is shown");
             status.Show("100000000000000001", null);
             await Until(() => status.Now == DiscordStatus.State.Off, 200);
             Check(status.Now == DiscordStatus.State.Off, "clearing the status closes the pipe");
             // Discord turns the application down: said once, and that application is not tried again.
             fake.Refuse = true; fake.Listen(); var refused = new DiscordStatus { PipePrefix = prefix, LookEvery = TimeSpan.Zero };
-            refused.Show("123", first);
-            await Until(() => refused.Now == DiscordStatus.State.Refused, 200);
+            await Looking(refused, "123", () => refused.Now == DiscordStatus.State.Refused);
             Check(refused.Problem == "Invalid Client ID" && fake.Handshakes == 3, "a status Discord turns down says why: " + refused.Problem);
             refused.Show("123", second); await Task.Delay(300);
             Check(fake.Handshakes == 3 && refused.Now == DiscordStatus.State.Refused, "and the application Discord turned down is not tried again");

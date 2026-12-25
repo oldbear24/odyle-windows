@@ -8,7 +8,7 @@
       rings. The controls light up while the pointer is on the card. The glass frame reaches over the whole window, so the
       acrylic background (Settings → Window) shows wherever the window's background lets it through. -->
  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="-1" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
- <Border x:Name="RootBorder" BorderBrush="#26352C" BorderThickness="0">
+ <Border x:Name="RootBorder" BorderBrush="#26352C" BorderThickness="0" PreviewMouseDown="Card_PreviewMouseDown">
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="CardColumn" Width="310"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <!-- Compact mode, as floating chips: your pill (ring, name, Odyle, cubes and the next +15), then a chip for each
