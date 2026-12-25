@@ -81,7 +81,7 @@ public static class GameBands
             var k = key(rows[i].Band);
             for (end = i + 1; end < rows.Count && key(rows[end].Band) == k; end++) { }
             var run = rows.Skip(i).Take(end - i).ToArray();
-            if (k.Length == 0) nested.AddRange(inner(run)); else nested.Add(new(default, kind, yours(rows[i].Band), inner(run)));
+            if (k.Length == 0) nested.AddRange(inner(run)); else nested.Add(new(default, kind, yours(rows[i].Band), inner(run)) { Id = k });
         }
         return nested.ToArray();
     }
@@ -90,6 +90,8 @@ public static class GameBands
 // Children. Rows counts the rows in it, a player each.
 public sealed record Nested<T>(T? Item, string Kind = "", bool Yours = false, Nested<T>[]? Children = null)
 {
+    // The game's id of the band's party or force.
+    public string Id { get; init; } = "";
     public bool IsBand => Kind.Length > 0;
     public int Rows => IsBand ? Children!.Sum(c => c.Rows) : 1;
 }
