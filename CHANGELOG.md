@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.8.2 · 2026-12-25
+
+### Changed
+- Nothing you can see: the next run, the checklist, your party and compact mode were tidied up inside, so the changes planned for them are easier to make and to check.
+
 ## 1.8.1 · 2026-12-24
 
 ### Fixed

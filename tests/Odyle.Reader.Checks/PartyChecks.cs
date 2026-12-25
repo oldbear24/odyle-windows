@@ -220,19 +220,21 @@ static partial class ReaderChecks
         Check(Silent(), "a disconnect cancels nothing: " + notice.Text);
         // Pairing again as somebody else without disconnecting first: the first account's notice and party go with it.
         var server = new PairingServer(); Join(50); Fetch(Of());
-        Field("tasks").SetValue(window, new[] { new UserTask("t1", "u", "Daily dungeon", "daily") }); Field("tasksLoaded").SetValue(window, true);
-        Call(window, "UseApi", new PartyApi("https://party.example", "token", "key", server));
+        Field("checklist").SetValue(window, new AccountTasks([new UserTask("t1", "u", "Daily dungeon", "daily")], new(), Loaded: true));
+        var first = window.Link.Api!; Call(window, "UseApi", new PartyApi("https://party.example", "token", "key", server));
         await (Task)Call(window, "ConnectAsync", new AuthResponse("token", new User("other", "Somebody")))!;
-        Check(Silent() && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && ((UserTask[])Field("tasks").GetValue(window)!).Length == 0, "another account never sees the previous one's notice, party or checklist: " + notice.Text);
+        Check(Silent() && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && Field("checklist").GetValue(window) is AccountTasks { Tasks.Length: 0 }, "another account never sees the previous one's notice, party or checklist: " + notice.Text);
+        // The first account's checklist, asked for before and answered only now, stays its own (AccountTasks.Answered).
+        Check(!(bool)Call(window, "ApplyTasks", first, new TasksResponse([new UserTask("t1", "u", "Daily dungeon", "daily")]))! && Field("checklist").GetValue(window) is AccountTasks { Tasks.Length: 0 }, "an answer the previous account asked for changes nothing");
         await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!;
     }
     // The next run at its dungeon's own cost (#124): the card and compact mode name the cost of both counts while they
     // differ, whichever room comes first, and say nothing more when they do not.
     static void RunCostScenario(MainWindow window)
     {
-        Character Hero(int value, int read = 60, bool shared = true) => new("c1", "u", "TestHero", "Lumiel", "GLOBAL_EU", value, true, true, Stamp(DateTimeOffset.UtcNow.AddSeconds(-read)), Stamp(DateTimeOffset.UtcNow.AddSeconds(-2)), "packet", Shared: shared);
+        Character Hero(int value, int read = 60) => new("c1", "u", "TestHero", "Lumiel", "GLOBAL_EU", value, true, true, Stamp(DateTimeOffset.UtcNow.AddSeconds(-read)), Stamp(DateTimeOffset.UtcNow.AddSeconds(-2)), "packet", Shared: true);
         var start = Stamp(DateTimeOffset.UtcNow.AddMinutes(50)); CatalogDungeon[] catalog = [new("Fire Temple", 80), new("Ice Cave")];
-        RoomSnapshot Of(string id, Character hero, string? dungeon, CatalogDungeon[]? listed, string role = "reporter") => new(new Room(id, "Room " + id, 40, role, true, ["c1"]), [new RoomMember("m1", "u", role, "You", [hero], true)], DateTime.UtcNow.ToString("O"), dungeon is null ? [] : [new PlannedRun("run9", dungeon, start, "", "k", ["u"], [])], listed);
+        RoomSnapshot Of(string id, Character hero, string? dungeon, CatalogDungeon[]? listed) => new(new Room(id, "Room " + id, 40, "reporter", true, ["c1"]), [new RoomMember("m1", "u", "reporter", "You", [hero], true)], DateTime.UtcNow.ToString("O"), dungeon is null ? [] : [new PlannedRun("run9", dungeon, start, "", "k", ["u"], [])], listed);
         void Show(Character held, params RoomSnapshot[] snapshots) { Field("rooms").SetValue(window, snapshots.Select(s => s.Room).ToArray()); Field("snapshots").SetValue(window, snapshots); Field("characters").SetValue(window, new[] { held }); Call(window, "ForgetRun"); Call(window, "RenderParty"); Call(window, "RenderHero"); }
         TextBlock line = Control<TextBlock>(window, "RunCubesLabel"), number = Control<TextBlock>(window, "CubeLabel"), word = Control<TextBlock>(window, "CubeWord");
         string Now() => $"{number.Text} {word.Text}|{(line.Visibility == Visibility.Visible ? line.Text : "")}";
@@ -251,15 +253,9 @@ static partial class ReaderChecks
         Show(hero, Of("r1", hero, "Ice Cave", catalog));
         Check(System.Text.RegularExpressions.Regex.IsMatch(Strip(), @"^4 cubes\|RUN \d+:\d\d$"), "compact mode with one cost: " + Strip());
         Call(window, "SetCompact", false, false);
-        // One cost, no more words: a dungeon without its own, one the catalog does not list, no catalog, no run.
-        foreach (var same in new[] { Of("r1", hero, "Ice Cave", catalog), Of("r1", hero, "Nowhere", catalog), Of("r1", hero, "Fire Temple", null), Of("r1", hero, null, catalog) })
-        {
-            Show(hero, plans); Show(hero, same); Check(Now() == "4 cubes|", "one cost needs no naming: " + Now());
-        }
-        // The run's room is gone, the character is not shared there, and a viewer brings nobody.
+        // One cost, no more words: the run's room is gone. (A dungeon without its own cost, one not in the catalog, a viewer
+        // and a character not shared in the room are RunCard.Cubes', in the Core checks.)
         Show(hero, plans); Show(hero, other); Check(Now() == "4 cubes|" && Control<Border>(window, "RunChipBox").Visibility == Visibility.Collapsed, "a room that is gone takes the run's count along: " + Now());
-        Show(hero, Of("r1", Hero(160, shared: false), "Fire Temple", catalog)); Check(Now() == "4 cubes at 40 each|80 Odyle per cube", "a character the run's room does not see is not counted for it: " + Now());
-        Show(hero, Of("r1", hero, "Fire Temple", catalog, "viewer")); Check(Now() == "4 cubes|", "a viewer's card counts nothing for the run: " + Now());
         // A spend: the card's character is read again before the room's next snapshot, and both counts follow.
         Show(Hero(80, read: 1), plans); Check(Now() == "2 cubes at 40 each|1 cube at 80 Odyle", "both counts follow a newer reading: " + Now());
         // Without a value there is no count to name, and a run of an account that was disconnected leaves nothing.
@@ -286,7 +282,8 @@ static partial class ReaderChecks
         Field("snapshots").SetValue(window, new[] { Room(planned) }); Call(window, "RenderRunChip");
         Field("snapshots").SetValue(window, new[] { Room() }); Call(window, "RenderRunChip");
         Check(Control<TextBlock>(window, "RunChipNotice") is { Visibility: Visibility.Visible, Text: var cancelled } && cancelled.StartsWith("Fire Temple at ", StringComparison.Ordinal) && cancelled.EndsWith(" was cancelled", StringComparison.Ordinal) && Control<TextBlock>(window, "RunChipLabel").Visibility == Visibility.Collapsed, "a cancelled run of yours says so");
-        Field("chipNoticeUntil").SetValue(window, DateTimeOffset.MinValue); Call(window, "RenderRunChip");
+        // How long it says so is RunCard's (the Core checks); a forgotten run takes it along.
+        Call(window, "ForgetRun"); Call(window, "RenderRunChip");
         Check(Control<Border>(window, "RunChipBox").Visibility == Visibility.Collapsed, "no run, no chip");
         // A character none of your rooms can see says so on the card, with a link to the dashboard.
         Field("characters").SetValue(window, new[] { Member("c1", "u", "Ayla", 130) }); Field("currentCharacterId").SetValue(window, "c1");

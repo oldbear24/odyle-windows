@@ -66,6 +66,9 @@ public static class Places
 {
     // The map's name, or "Map 1110" until it is named, as the dashboard shows it.
     public static string MapName(int map, IEnumerable<GameMap>? maps) => maps?.FirstOrDefault(m => m.Id == map) is { Name.Length: > 0 } named ? named.Name : Localizer.T("Map {0}", map);
+    // Where a character was last seen and how long ago, "Altgard · 4m ago", or "" without a place.
+    public static string Line(Place? place, IEnumerable<GameMap>? maps, DateTimeOffset now) =>
+        place is { Map: > 0 } p && Readiness.Parse(p.At) is { } at ? $"{MapName(p.Map, maps)} · {Times.Age(at, now)}" : "";
     // How the game reported a place, in the dashboard's words; "" for a source it does not know.
     public static string SourceName(string source) => source switch
     {

@@ -18,20 +18,14 @@ public sealed record CompactMate(string Name, string Value, string Cubes, Brush 
     public Thickness Pad { get; init; }
     public Brush? Edge { get; init; }
 }
-// Place: where the character was last seen while its player shares their location, "" otherwise; it
-// follows the detail with a map pin, in place of the server. Key names the row, which a click opens to show
-// its details under it (Open) and closes again; Progress and Bar draw its ring, filled with its natural pool towards
-// its cap; ToNext says how far to the next cube; Tag follows the name ("party" in yours, or how long ago a stale one was seen) in TagBrush.
-public sealed record PartyMate(string Name, string Detail, string Value, string Cubes, Brush Dot, string Hint, string Place = "")
+// A party row (PartyCard) in its colours: the state's dot, the ring (Bar) and the tag after the name; its place follows
+// the detail with a map pin.
+public sealed record PartyMate : MateRow
 {
-    public string Key { get; init; } = "";
-    public double Progress { get; init; }
-    public Brush? Bar { get; init; }
-    public string ToNext { get; init; } = "";
-    public string Tag { get; init; } = "";
-    public Brush? TagBrush { get; init; }
-    public string Toggle { get; init; } = "";
-    public bool Open { get; init; }
+    public PartyMate(MateRow row, Brush dot, Brush bar, Brush tagBrush) : base(row) { Dot = dot; Bar = bar; TagBrush = tagBrush; }
+    public Brush Dot { get; }
+    public Brush Bar { get; }
+    public Brush TagBrush { get; }
     public Visibility DetailsVisibility => Open ? Visibility.Visible : Visibility.Collapsed;
     public string PlaceGap => Place.Length > 0 && Detail.Length > 0 ? " · " : "";
     public string Pin => Place.Length > 0 ? "\uE707 " : "";
@@ -49,12 +43,6 @@ public sealed record PartyRoom(string Name, PartyMate[] Mates, string Summary = 
     // The party line only while others are online: "nobody live" beside "0 online" says nothing new.
     public Visibility SummaryVisibility => Mates.Length > 0 && Summary.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public object[] Shown => Entries ?? Mates;
-}
-// One checklist task as the panel shows it: done within the current reset period or not.
-public sealed record TaskItem(UserTask Task, bool Done, string Hint)
-{
-    public string Id => Task.Id;
-    public string Title => Task.Title;
 }
 // The daily or weekly list; Reset counts down while the window is open.
 public sealed class TaskGroup(string cadence, TaskItem[] tasks) : INotifyPropertyChanged

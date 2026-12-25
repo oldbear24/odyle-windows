@@ -87,6 +87,10 @@ public static class OdyleClock
         return new ClockState(value, value + items, cap, tick, next, fills, value >= cap, caps.Length == 1, value != natural);
     }
 
+    // The same for a saved character, from its last reading (an estimate), or null without its two numbers.
+    public static ClockState? Saved(Character c, DateTimeOffset now, ClockRules? rules) => c is { Confirmed: true, Parts: { } parts } && Readiness.Parse(c.LastReadingAt) is { } read
+        ? Of(parts.Base, parts.Bonus, read, now, rules, c.RegenTick, c.NaturalMax, c.AnsweredCap) : null;
+
     // Readings that contradict the membership answer: the natural pool held more than the
     // answered cap (the membership started, most likely). The readings stay as read; the card
     // says so under the clock, or "" when they fit.
