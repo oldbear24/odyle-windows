@@ -30,6 +30,7 @@ using Odyle.Reader;
 //   --names-screenshots <dir>   the card while a reading waits for a name: after a loading screen of two minutes (also in compact mode) and after a start in the middle of the game, in English and Czech (NamesScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
 //   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap a silent game and a character the server refuses, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
+//   --readable-screenshots <dir>  the card, compact mode, Settings and What's new in the smallest, the usual and the largest size and in two made-up contrast themes, the reader's tile, and a card taller than its screen, in English and Czech (ReadableScreenshots)
 //   --measure-tick <state>, --measure-seconds <state>  what the app costs each second, on a surface nobody sees (TickMeasure, docs/performance.md)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
@@ -62,6 +63,7 @@ static partial class ReaderChecks
                 if (args is ["--notifications-screenshots", var noticeShots]) { await NotificationsScreenshots(noticeShots); return; }
                 if (args is ["--names-screenshots", var nameShots]) { await NamesScreenshots(nameShots); return; }
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
+                if (args is ["--readable-screenshots", var readableShots]) { await ReadableScreenshots(readableShots); return; }
                 if (args is ["--steps-screenshots", var stepShots]) { await StepsScreenshots(stepShots); return; }
                 if (args is ["--measure-tick", var tick]) { await MeasureTick(tick); return; }
                 if (args is ["--measure-seconds", var state]) { await MeasureSeconds(state); return; }
@@ -96,6 +98,12 @@ static partial class ReaderChecks
     static void Register((string Url, string Code)? online)
     {
         Add("layout", LayoutScenario);
+        Add("contrast-text", ContrastTextScenario);
+        Add("contrast-theme", ContrastThemeScenario);
+        Add("spoken-facts", SpokenFactsScenario);
+        Add("reader-word", ReaderWordScenario);
+        Add("size", SizeScenario);
+        Add("tall-card", TallCardScenario);
         AddStatic("updates", UpdateChecks);
         AddStatic("updater", UpdaterChecks.Run);
         AddStatic("session-store", SessionStoreScenario);
@@ -184,7 +192,7 @@ static partial class ReaderChecks
         foreach (var scenario in chosen)
         {
             // What one scenario changed of the app's static state never reaches the next.
-            Fresh(scratch, $"{++number:00}-{scenario.Name}"); Npcap.Probe = probeNpcap; Npcap.Restricted = restricted; Localizer.Use("en"); runKey.Values.Clear(); Autostart.Key = runKey;
+            Fresh(scratch, $"{++number:00}-{scenario.Name}"); Npcap.Probe = probeNpcap; Npcap.Restricted = restricted; Localizer.Use("en"); runKey.Values.Clear(); Autostart.Key = runKey; Palette.Use(null);
             scenarioName = scenario.Name; var failed = failures.Count; var counted = checks;
             var window = scenario.Window ? NewWindow() : null;
             try

@@ -18,6 +18,7 @@ run.Add("ChecklistCard", ChecklistCardChecks.Run);
 run.Add("Localization", LocalizationChecks.Run);
 run.Add("Connection", ConnectionChecks.Run);
 run.Add("Desktop", DesktopChecks.Run);
+run.Add("Readable", ReadableChecks.Run);
 run.Add("Discord", DiscordChecks.Run);
 run.Add("Setup", SetupChecks.Run);
 run.Add("Watch", WatchChecks.Run);

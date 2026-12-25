@@ -1,0 +1,308 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Odyle.Core;
+using Odyle.Reader;
+
+// How readable the card, compact mode, Settings and What's new are (#16): the contrast of every text on what is under it,
+// Windows' contrast themes, and the size of the card. The windows are laid out on a surface nobody sees and read as drawn,
+// so a new text or colour is covered without being listed here.
+static partial class ReaderChecks
+{
+    // ----- What is drawn -----
+    sealed record Ink(string Text, Shade Color, Shade Back, bool Sign) { public double Contrast => Color.On(Back); }
+    static Shade ShadeOf(Brush brush, double opacity) { var c = ((SolidColorBrush)brush).Color; return new(c.R, c.G, c.B, c.A / 255.0 * brush.Opacity * opacity); }
+    // Lays a window's content out as its window would, up to so tall.
+    static Size Lay(Window window, double tallest = double.PositiveInfinity)
+    {
+        var root = (FrameworkElement)window.Content; root.Width = root.Height = double.NaN;
+        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5;)
+        {
+            last = root.DesiredSize.Height; root.InvalidateMeasure(); root.Measure(new Size(double.IsNaN(window.Width) ? double.PositiveInfinity : window.Width, Math.Min(tallest, window.MaxHeight)));
+            root.Arrange(new Rect(root.DesiredSize)); root.UpdateLayout(); Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+        }
+        return root.DesiredSize;
+    }
+    // Every text of a window laid out, with what is under it: the fills drawn before it that reach under its middle, over
+    // under. pointed: with the pointer on everything, so each row and button wears its wash. A disabled control needs no
+    // contrast (WCAG 1.4.3), and the card's controls are taken as pointed at: they are faint until then, which a text may not be.
+    static List<Ink> Inks(Window window, Shade under, bool pointed)
+    {
+        var root = (Visual)window.Content; var fills = new List<(Rect At, Shade Color)>(); var inks = new List<Ink>();
+        // Under everything, also under what a list has scrolled out of sight.
+        fills.Add((new Rect(-10_000, -10_000, 20_000, 20_000), ShadeOf(window.Background, 1)));
+        void Fill(FrameworkElement on, Brush? brush, double opacity) { if (brush is SolidColorBrush) fills.Add((on.TransformToAncestor(root).TransformBounds(new Rect(on.RenderSize)), ShadeOf(brush, opacity))); }
+        void Walk(DependencyObject at, double opacity)
+        {
+            if (at is UIElement { Visibility: not Visibility.Visible } or UIElement { IsEnabled: false }) return;
+            if (at is FrameworkElement element)
+            {
+                var own = element.Opacity;
+                if (element is Border { Name: "Wash" }) own = pointed ? 1 : 0; else if (element is Border { Name: "Overlay" }) own = pointed ? 0.09 : 0;
+                else if (element is DockPanel { Style: not null } && own == (double)Application.Current.Resources["HeaderRest"]) { Check(!Visuals(element).OfType<TextBlock>().Any(t => t.Text.Any(char.IsLetter) && !Translation.IsGlyph(t.Text)), "no words are faint with the card's controls"); own = 1; }
+                opacity *= own; if (opacity == 0) return;
+                if (element is Border border) Fill(element, border.Background, opacity); else if (element is Panel panel) Fill(element, panel.Background, opacity); else if (element is Shape shape) Fill(element, shape.Fill, opacity);
+                if (element is TextBlock block && block.ActualWidth > 0)
+                {
+                    var box = block.TransformToAncestor(root).TransformBounds(new Rect(block.RenderSize)); var middle = new Point(box.Left + Math.Min(box.Width / 2, 12), box.Top + box.Height / 2);
+                    var back = fills.Where(f => f.At.Contains(middle)).Aggregate(under, (below, f) => f.Color.Over(below));
+                    foreach (var (text, brush) in block.Inlines.Count > 0 ? block.Inlines.OfType<Run>().Select(r => (r.Text, r.Foreground)) : [(block.Text, block.Foreground)])
+                        if (!string.IsNullOrWhiteSpace(text)) inks.Add(new(text, ShadeOf(brush, opacity), back, Translation.IsGlyph(text)));
+                }
+            }
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) Walk(VisualTreeHelper.GetChild(at, i), opacity);
+        }
+        Walk(root, 1); return inks;
+    }
+    // Text needs 4.5 and a sign (a glyph without words) 3.
+    static void Reads(string where, Window window, Shade under, int least)
+    {
+        foreach (var pointed in new[] { false, true })
+        {
+            var inks = Inks(window, under, pointed); var weak = inks.Where(i => i.Contrast < (i.Sign ? Shade.ReadableLarge : Shade.Readable)).Select(i => $"“{i.Text}” {i.Contrast:0.00}").Distinct().ToArray();
+            Check(inks.Count >= least && weak.Length == 0, $"{where}{(pointed ? ", pointed at" : "")}: {inks.Count} texts, too weak: {string.Join(", ", weak)}");
+        }
+    }
+    static readonly Shade black = new(0, 0, 0), white = new(255, 255, 255), dusk = new(0x19, 0x19, 0x19);
+    // The card in every state it has a colour for, compact mode, Settings and What's new, each given to look.
+    static void EveryState(MainWindow window, Action<string, Window, Shade, int> look)
+    {
+        void Card(string name, int least = 40) { Call(window, "RenderHero"); Lay(window); look("card, " + name, window, black, least); }
+        void Set(string name, object? value) => Field(name).SetValue(window, value); void Show(string name, bool on = true) => Control<FrameworkElement>(window, name).Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        FillCard(window); OpenAll(window, tasks: true); Card("everything open", 90); Card("your order");
+        foreach (var state in Enum.GetNames(typeof(MainWindow).GetNestedType("ReaderState", BindingFlags.NonPublic)!)) { Reader(window, state); if (state == "Problem") Show("NpcapLink"); Card("reader " + state); }
+        Reader(window, "Live"); var game = window.Attribution; var keptAt = game.LatestAt;
+        game.LatestAt = DateTimeOffset.UtcNow.AddMinutes(-2); Set("activeCharacterId", ""); Card("stale"); Set("publishFailure", (ServerFact.Unreachable, "Connection problem")); Card("not saved"); Set("publishFailure", null); game.LatestAt = keptAt; Set("activeCharacterId", "c1");
+        foreach (var (natural, name) in new[] { (790, "nearly full"), (840, "full") }) { game.Latest = new PacketCandidate(natural + 70, OdyleDecoder.Version) { Base = natural, Bonus = 70 }; Card(name); Compact(name); }
+        game.Latest = new PacketCandidate(390, OdyleDecoder.Version) { Base = 320, Bonus = 70 };
+        foreach (var level in new[] { "info", "warning" }) { Call(window, "ShowAnnouncement", new Announcement("Maintenance on Thursday.", level)); Card("announcement, " + level); }
+        Call(window, "ShowAnnouncement", new object[] { null! }); foreach (var bar in new[] { "UpdatedBar", "AutostartOffer", "ShareHintButton", "UpdateButton", "CapMismatchLabel", "RunChipNotice" }) Show(bar); Control<TextBlock>(window, "UpdatedText").Text = "Updated"; Call(window, "Status", "Something went wrong."); Lay(window); look("card, every bar", window, black, 50);
+        foreach (var bar in new[] { "UpdatedBar", "AutostartOffer", "UpdateButton" }) Show(bar, false); Call(window, "Status", ""); Compact("in a party");
+        // The saved value, offline and nothing paired.
+        var api = window.Link.Api; Set("capture", null); game.Latest = null; Reader(window, "Stopped"); Card("saved"); Compact("saved"); window.Link.Api = null; window.Link.RetryAt = DateTimeOffset.UtcNow.AddSeconds(15); Card("offline", 20); Compact("offline"); window.Link.RetryAt = null; Card("not connected", 10); window.Link.Api = api;
+        // The see-through background over a dark scene, at no opacity of its own; over anything, at 97 %.
+        void See(int opacity, Shade scene, string name)
+        {
+            FillCard(window); window.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opacity * 2.55), 0x0F, 0x16, 0x13)); Lay(window);
+            var weak = Inks(window, scene, pointed: false).Where(i => i.Contrast < (i.Sign ? Shade.ReadableLarge : Shade.Readable)).Select(i => $"“{i.Text}” {i.Contrast:0.00}").Distinct().ToArray(); Check(weak.Length == 0, $"see-through at {opacity} % over {name}: " + string.Join(", ", weak)); Call(window, "RenderBackdrop");
+        }
+        if (!Palette.Contrast) { See(0, dusk, "a dark scene"); See(97, white, "white"); }
+        void Compact(string name)
+        {
+            Call(window, "SetCompact", true, false); Call(window, "RenderCompact"); Lay(window); foreach (var (scene, over) in new[] { (white, "white"), (black, "black") }) look($"compact mode, {name}, over {over}", window, scene, 3); Call(window, "SetCompact", false, false);
+        }
+        var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "RenderSteps"); foreach (var note in new[] { "HotkeyProblemLabel", "AcrylicNoteLabel", "DiscordNoteLabel", "ServerNoticeLabel", "LanguageRestartPanel", "InstallUpdateButton", "RetryButton" }) ((UIElement)settings.FindName(note)).Visibility = Visibility.Visible;
+        foreach (var note in new[] { "HotkeyProblemLabel", "AcrylicNoteLabel", "DiscordNoteLabel", "ServerNoticeLabel" }) ((TextBlock)settings.FindName(note)).Text = "A note.";
+        foreach (var paired in new[] { true, false }) { Call(window, "ShowConnected", paired); ((Expander)settings.FindName("ServerOptions")).IsExpanded = true; Lay(settings); look(paired ? "Settings" : "Settings, not paired", settings, black, 50); }
+        var news = new WhatsNewWindow(Changelog.Parse("# Changelog\n\n## 9.9.9 · 2026-12-25\n\n### New\n- **Bold** and plain.\n\n### Fixed\n- One.\n\n## 9.9.8 · 2026-12-24\n\n### Changed\n- Two.\n"), "9.9.9"); Lay(news); look("What's new", news, black, 12); news.Close();
+        Call(window, "ShowConnected", true); FillCard(window);
+    }
+    // What stands in windows of their own or shows for a moment: tooltips, the lists dropping down, what is typed, a press.
+    static void Elsewhere(MainWindow window, string where)
+    {
+        Shade Of(string key) => ShadeOf((Brush)window.FindResource(key), 1);
+        void Pair(string ink, double wash, params string[] fills) { var back = fills.Aggregate(black, (below, key) => Of(key).Over(below)); if (wash > 0) back = (white with { Opacity = wash }).Over(back); var contrast = Of(ink).On(back); Check(contrast >= Shade.Readable, $"{where}: {ink} on {string.Join(" + ", fills)}{(wash > 0 ? $" washed {wash}" : "")}: {contrast:0.00}"); }
+        Pair("Text", 0, "Bg", "Raised"); Pair("Text", 0, "Bg", "Field"); Pair("Muted", 0, "Bg", "Panel"); Pair("MintInk", 0.18, "Bg", "Mint"); Pair("TextSoft", 0.18, "Bg", "Raised"); Pair("LitInk", 0, "Bg", "MintFill");
+        foreach (var item in new[] { "ItemHover", "ItemPicked" }) { Pair("Text", 0, "Bg", "Raised", item); Pair("Muted", 0, "Bg", "Raised", item); Pair("Mint", 0, "Bg", "Raised", item); }
+        // Pressed, a quiet button's words turn into the usual text (Ghost); the coloured ones stay.
+        foreach (var under in new[] { new[] { "Bg" }, ["Bg", "TileFill"], ["Bg", "PillLive"] }) { Pair("Text", 0.18, under); Pair("Mint", 0.18, under); }
+    }
+    static void ContrastTextScenario(MainWindow window)
+    {
+        EveryState(window, Reads); Elsewhere(window, "own colours"); Empty(window);
+        var ghost = new Button { Style = (Style)window.FindResource("Ghost") }; typeof(ButtonBase).GetProperty("IsPressed")!.GetSetMethod(true)!.Invoke(ghost, [true]);
+        Check(ReferenceEquals(((Style)window.FindResource("Ghost")).Triggers.OfType<Trigger>().Single().Property, ButtonBase.IsPressedProperty) && ((SolidColorBrush)ghost.Foreground).Color == ((SolidColorBrush)window.FindResource("Text")).Color, "a pressed quiet button is written in the usual text");
+    }
+
+    // ----- Contrast themes -----
+    // Every colour drawn, whatever it is used for.
+    static IEnumerable<(string Where, Color Color)> Colors(DependencyObject at)
+    {
+        if (at is UIElement { Visibility: not Visibility.Visible } or UIElement { Opacity: 0 } or FrameworkElement { ActualWidth: 0 } or FrameworkElement { ActualHeight: 0 }) yield break;
+        var used = at switch
+        {
+            Border b => [("fill", b.Background), ("edge", b.BorderThickness == default ? null : b.BorderBrush)],
+            Panel p => [("fill", p.Background)],
+            Shape s => [("fill", s.Fill), ("line", s.StrokeThickness > 0 ? s.Stroke : null)],
+            Ring r => [("ring", r.Fill), ("track", r.Track)],
+            TextBlock t => t.Inlines.Count > 0 ? t.Inlines.OfType<Run>().Select(r => ("text " + r.Text, (Brush?)r.Foreground)).ToArray() : [("text " + t.Text, t.Foreground)],
+            _ => Array.Empty<(string, Brush?)>(),
+        };
+        foreach (var (what, brush) in used) if (brush is SolidColorBrush { Color.A: > 0 } solid) yield return ($"{at.GetType().Name} {(at as FrameworkElement)?.Name} {what}", solid.Color);
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) foreach (var below in Colors(VisualTreeHelper.GetChild(at, i))) yield return below;
+    }
+    static async Task ContrastThemeScenario(MainWindow window)
+    {
+        Color Own(string key) => ((SolidColorBrush)window.FindResource(key)).Color; var own = new[] { "Bg", "Text", "Mint", "Faint", "ChipFill", "Amber", "LitInk" }.ToDictionary(k => k, Own);
+        // As Windows says it, which it does for much else too: the window asks which theme is on and follows.
+        ContrastTheme? on = null; Field("contrastTheme").SetValue(window, (Func<ContrastTheme?>)(() => on));
+        async Task Wear(ContrastTheme? theme) { on = theme; await Task.Run(() => Call(window, "WindowsChanged", null!, EventArgs.Empty)); await Until(() => Palette.Theme == theme, 200); }
+        // Switched while the card is open: the same elements, in the theme's colours only, and every text reads.
+        FillCard(window); Lay(window);
+        foreach (var (theme, name) in new[] { (nightTheme, "a dark theme"), (paperTheme, "a light theme") })
+        {
+            var before = Visuals((Visual)window.Content).ToArray(); await Wear(theme); Color[] worn = [.. new[] { theme.Window, theme.WindowText, theme.Highlight, theme.HighlightText, theme.Link }.Select(Palette.ColorOf)];
+            Check(Visuals((Visual)window.Content).SequenceEqual(before) && Own("Bg") == worn[0] && Own("Text") == worn[1] && Own("Mint") == worn[2] && Own("MintInk") == worn[3] && Own("Bonus") == worn[4], name + " puts its colours under the same keys, in the open window");
+            EveryState(window, (where, at, under, least) =>
+            {
+                Reads($"{name}, {where}", at, under, least);
+                var strange = Colors((Visual)at.Content).Where(c => !worn.Contains(c.Color)).Select(c => $"{c.Where} {c.Color}").Distinct().ToArray(); Check(strange.Length == 0 && (at == window && where.StartsWith("compact", StringComparison.Ordinal) || ((SolidColorBrush)at.Background).Color == worn[0]), $"{name}, {where}: only the theme's colours: {string.Join(", ", strange)}");
+            });
+            Elsewhere(window, name); Lay(window);
+        }
+        // Told by more than the colour: the header's switches are filled while on; a stale player's dot is hollow; a ring's
+        // track is thinner than what fills it; a warning and a pool near its cap have a sign.
+        Call(window, "SetStayOnTop", true, false); Button pin = Control<Button>(window, "PinButton"), tasks = Control<Button>(window, "TasksButton"); Call(window, "SetTasksShown", false, false);
+        Check(((SolidColorBrush)pin.Background).Color == Own("Mint") && ((SolidColorBrush)pin.Foreground).Color == Own("MintInk") && ((SolidColorBrush)tasks.Background).Color.A == 0, "a switched on control of the card is filled, one that is off is not"); Call(window, "SetStayOnTop", false, false);
+        Call(window, "SetCompact", true, false); Call(window, "RenderCompact"); Lay(window);
+        var dots = Visuals(Control<Border>(window, "CompactPanel")).OfType<Ellipse>().Where(e => e.DataContext is CompactMate).Select(e => (((CompactMate)e.DataContext).Name, Hollow: ((SolidColorBrush)e.Fill).Color == Own("Bg"), e.StrokeThickness, Line: ((SolidColorBrush)e.Stroke).Color)).ToArray();
+        Check(dots.Length == 7 && dots.All(d => d.Hollow == (d.Name == "Kaelen") && d.StrokeThickness == 1 && d.Line == Own("Text")), "only a stale player's dot is hollow: " + string.Join(", ", dots));
+        string Tick() => string.Concat(Control<TextBlock>(window, "CompactRefill").Inlines.OfType<Run>().Select(r => r.Text)); Check(Tick().StartsWith("+15 ", StringComparison.Ordinal), "a pool far from its cap has no sign: " + Tick());
+        window.Attribution.Latest = new PacketCandidate(790, OdyleDecoder.Version) { Base = 790, Bonus = 0 }; Call(window, "RenderHero"); Check(Tick().StartsWith("⚠ +15 ", StringComparison.Ordinal), "one near its cap has one: " + Tick());
+        window.Attribution.Latest = new PacketCandidate(840, OdyleDecoder.Version) { Base = 840, Bonus = 0 }; Call(window, "RenderHero"); Check(Tick() == "⚠ full" && Seen(window, "CompactRefill"), "and a full one: " + Tick()); Call(window, "SetCompact", false, false);
+        Call(window, "ShowAnnouncement", new Announcement("Maintenance", "warning")); var bar = Control<TextBlock>(window, "AnnouncementText"); Check(bar.Text == "⚠ Maintenance", "a warning has a sign: " + bar.Text);
+        double Track() { var pens = new List<double>(); void Look(DrawingGroup? group) { foreach (var part in group?.Children ?? []) if (part is DrawingGroup inner) Look(inner); else if (part is GeometryDrawing { Pen: { } pen }) pens.Add(pen.Thickness); } Look(VisualTreeHelper.GetDrawing(Control<Ring>(window, "EnergyTrack"))); return pens[0]; }
+        Lay(window); Check(Track() == 1, "a ring's track is a hairline: " + Track());
+        // The focus, and nothing of the game through the card: neither the blur nor the fading.
+        Check((Thickness)Application.Current.FindResource("FocusLine") == new Thickness(3) && Control<Button>(window, "RunToggle").Template.FindName("Focus", Control<Button>(window, "RunToggle")) is Border { BorderThickness.Left: 3 }, "the keyboard's focus is a wide line");
+        var handle = new WindowInteropHelper(window).EnsureHandle(); Field("gameInFront").SetValue(window, (Func<bool>)(() => true)); Call(window, "SetFadeInGame", true, false); Call(window, "SetAcrylic", true, 40, false); var note = (TextBlock)Settings(window).FindName("AcrylicNoteLabel");
+        Check(Alpha(handle) == 255 && ((SolidColorBrush)window.Background).Color == Own("Bg") && note is { Visibility: Visibility.Visible } && note.Text.StartsWith("While a Windows contrast theme is on", StringComparison.Ordinal), $"the card stays solid ({window.Background}, {Alpha(handle)}), and Settings say why: {note.Text}");
+        // The tray's dot stands on its own dark ring and keeps the usual colours.
+        Call(window, "SetReaderState", Enum.Parse(typeof(MainWindow).GetNestedType("ReaderState", BindingFlags.NonPublic)!, "Live"), "Live"); Check(Palette.Usual((Brush)window.FindResource("Amber")) == own["Amber"], "the tray's colours stay");
+        // Switched off again while it runs: everything as before.
+        await Wear(null); Lay(window);
+        Check(own.All(o => Own(o.Key) == o.Value) && bar.Text == "Maintenance" && Track() == 6 && Alpha(handle) == 153 && ((SolidColorBrush)window.Background).Color.A == 102 && note.Visibility == Visibility.Collapsed && (double)Application.Current.Resources["HeaderRest"] == 0.35, $"without the theme the card is as it was: {bar.Text}, {Track()}, {Alpha(handle)}, {window.Background}");
+        Call(window, "SetFadeInGame", false, false); Call(window, "ShowAnnouncement", new object[] { null! }); Empty(window);
+    }
+
+    // What the tooltips of the ring, the first tile and compact mode's chip say reaches a screen reader with the number it
+    // finds there: neither a ring nor a tile is anything to it.
+    static void SpokenFactsScenario(MainWindow window)
+    {
+        FillCard(window); Lay(window); string Help(string name) => UIElementAutomationPeer.CreatePeerForElement(Control<TextBlock>(window, name)).GetHelpText();
+        Check(Help("ValueLabel") == "natural 320 · items 70", "the ring's two numbers: " + Help("ValueLabel"));
+        Check(Help("RefillCountdown").Length > 0 && Help("RefillCountdown") == Control<Border>(window, "NextTile").ToolTip as string && Help("RefillCountdown").Contains("full", StringComparison.Ordinal), "the clock's whole line: " + Help("RefillCountdown"));
+        Call(window, "SetCompact", true, false); Call(window, "RenderCompact"); Check(Help("CompactValue") == "TestHero · Lumiel · Live · double-click for the full card\nIn your party in game\nIn your force in game", "whose chip it is: " + Help("CompactValue"));
+        Call(window, "SetCompact", false, false); Empty(window); Call(window, "RenderHero"); Check(Help("ValueLabel") == "" && Help("RefillCountdown") == "", "nothing once there is nothing: " + Help("ValueLabel") + Help("RefillCountdown"));
+    }
+
+    // ----- Size -----
+    // Texts of a window laid out that something they are in cuts off, at the side or below. One that ends in an ellipsis
+    // ends inside; what a list has scrolled away is not cut.
+    static string[] Cut(object? content)
+    {
+        static IEnumerable<DependencyObject> Shows(DependencyObject at) { if (at is UIElement { Visibility: not Visibility.Visible }) yield break; yield return at; for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) foreach (var below in Shows(VisualTreeHelper.GetChild(at, i))) yield return below; }
+        var cut = new List<string>();
+        foreach (var block in Shows((Visual)content!).OfType<TextBlock>().Where(t => t.ActualWidth > 0 && !string.IsNullOrWhiteSpace(Shown(t))))
+        {
+            var below = true;
+            for (DependencyObject at = block; at is not null; at = VisualTreeHelper.GetParent(at))
+            {
+                if (at is ScrollContentPresenter) below = false;
+                if (at is not FrameworkElement element || LayoutInformation.GetLayoutClip(element) is not { Bounds: var clip }) continue;
+                var box = element == block ? new Rect(block.RenderSize) : block.TransformToAncestor(element).TransformBounds(new Rect(block.RenderSize));
+                if (box.Right > clip.Right + 1 || box.Left < clip.Left - 1 || below && (box.Bottom > clip.Bottom + 1.5 || box.Top < clip.Top - 1.5)) { cut.Add($"“{Shown(block)}” in {element.GetType().Name} {element.Name}: {box} of {clip}"); break; }
+            }
+        }
+        return [.. cut.Distinct()];
+    }
+    static void ReaderWordScenario(MainWindow window)
+    {
+        foreach (var language in new[] { "en", "cs" })
+        {
+            Localizer.Use(language); FillCard(window); var said = new List<string>(); var word = Control<TextBlock>(window, "ReaderChipText");
+            foreach (var state in Enum.GetNames(typeof(MainWindow).GetNestedType("ReaderState", BindingFlags.NonPublic)!))
+            {
+                Reader(window, state); Lay(window); var cut = Cut(window.Content); said.Add($"{word.Text} {word.FontSize}");
+                Check(cut.Length == 0, $"{language}, {state}: nothing is cut off: " + string.Join("; ", cut));
+            }
+            Check(said.Contains(language == "cs" ? "Poslouchá 13" : "Listening 13") && said.All(s => double.Parse(s.Split(' ')[^1]) >= 11), $"{language}: the usual words keep their size, a long one stays readable: " + string.Join(", ", said));
+        }
+        Localizer.Use("en"); Empty(window);
+    }
+    static async Task SizeScenario(MainWindow window)
+    {
+        var settings = (SettingsWindow)Settings(window); var card = Control<Border>(window, "RootBorder"); double Drawn() => card.LayoutTransform.Value.M11;
+        // The usual size unless chosen; chosen in Settings it applies at once, also to an open What's new, and is kept.
+        Check(PreferencesStore.Load().Size == 100 && (int)settings.SizeInput.SelectedValue == 100 && settings.SizeInput.Items.Cast<SizeChoice>().Select(s => s.Name).SequenceEqual(["90 %", "100 %", "115 %", "130 %", "150 %"]) && Drawn() == 1 && settings.Width == 340 && settings.MaxHeight == 680, "the size is as it was until one is chosen");
+        Call(window, "OpenWhatsNew"); var news = (WhatsNewWindow)Field("whatsNew").GetValue(window)!; 
+        settings.SizeInput.SelectedValue = 150;
+        Check(PreferencesStore.Load().Size == 150 && Drawn() == 1.5 && settings.Width == 510 && settings.RootBorder.LayoutTransform.Value.M11 == 1.5 && news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"150 % applies at once and is kept: {Drawn()}, {settings.Width}, {news.Width}x{news.Height}");
+        var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; settings.SizeInput.RaiseEvent(turn); Check(turn.Handled && (int)settings.SizeInput.SelectedValue == 150, "the wheel over the closed box chooses nothing");
+        // Scaled, letters stand by their true widths and edges on whole pixels.
+        Check(new FrameworkElement[] { card, settings.RootBorder, news.RootBorder }.All(c => TextOptions.GetTextFormattingMode(c) == TextFormattingMode.Ideal && c.SnapsToDevicePixels), "sharp at 150 %");
+        var tip = new ToolTip { Content = "Settings" }; tip.Measure(new Size(2000, 2000)); var large = tip.DesiredSize.Width; settings.SizeInput.SelectedValue = 100; tip = new ToolTip { Content = "Settings" }; tip.Measure(new Size(2000, 2000));
+        Check(large > tip.DesiredSize.Width * 1.45 && tip.DesiredSize.Width > 20, $"tooltips follow: {large}, {tip.DesiredSize.Width}"); tip = new ToolTip { Content = string.Join(" ", Enumerable.Repeat("a long line", 60)) }; tip.Measure(new Size(5000, 2000)); Check(tip.DesiredSize is { Width: <= 910, Height: > 60 }, "a very long one has lines: " + tip.DesiredSize);
+        Check(news is { Width: 380, Height: 560 } && Drawn() == 1 && PreferencesStore.Load().Size == 100 && TextOptions.GetTextFormattingMode(card) == TextFormattingMode.Display && !card.SnapsToDevicePixels, $"and back as it was: {news.Width}x{news.Height}"); news.Close();
+        // The card may be as tall as the screen it is on has room for, on this PC's screen: its window gets its content as when
+        // it shows, but is never shown.
+        new WindowInteropHelper(window).EnsureHandle(); typeof(Window).GetMethod("SetRootVisual", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null); var area = SystemParameters.WorkArea;
+        foreach (var percent in new[] { 150, 100 }) { settings.SizeInput.SelectedValue = percent; Check(card.MaxHeight == CardSize.Tallest(new ScreenArea(area.Left, area.Top, area.Right, area.Bottom), percent), $"at {percent} % the card is at most {card.MaxHeight} tall in an area of {area.Height}"); }
+        // Preferences of an installed version, and a size no version offers.
+        File.WriteAllText(PreferencesStore.FilePath, """{"StayOnTop":true,"AcrylicOpacity":55}"""); Check(PreferencesStore.Load() is { StayOnTop: true, AcrylicOpacity: 55, Size: 100 }, "an older file keeps the usual size");
+        foreach (var (odd, step) in new[] { (100_000, 150), (int.MinValue, 90), (0, 90), (120, 115) }) { var other = new MainWindow(false, new Preferences(Size: odd)); Check(((Border)other.FindName("RootBorder")).LayoutTransform.Value.M11 == step / 100.0 && (int)((SettingsWindow)Settings(other)).SizeInput.SelectedValue == step, $"a size of {odd} starts at {step} %"); other.EndApp = (_, _) => { }; await Retire(other); }
+
+        // In every size and both languages no text is cut off, in the card, compact mode and the other windows.
+        foreach (var language in new[] { "en", "cs" })
+        {
+            Localizer.Use(language); var own = NewWindow();
+            foreach (var percent in CardSize.Steps)
+            {
+                Call(own, "SetSize", percent, false); FillCard(own); if (!Seen(own, "RunDetails")) OpenAll(own, tasks: true);
+                var size = Lay(own); var cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 550 * percent / 100.0) < 1.5, $"{language}, {percent} %: the card is {size}, cut off: {string.Join("; ", cut)}");
+                Call(own, "SetCompact", true, false); Call(own, "RenderCompact"); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %: compact mode is {size}, cut off: {string.Join("; ", cut)}"); Call(own, "SetCompact", false, false);
+                var its = Settings(own); its.MaxHeight = double.PositiveInfinity; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %: Settings, cut off: {string.Join("; ", cut)}");
+            }
+            Empty(own); await Retire(own);
+        }
+        Localizer.Use("en");
+    }
+    // Everything open at the largest size on a 1920x1080 screen with its taskbar: the card ends with the screen, its controls
+    // stay, and every control and the last row can be reached with the wheel and the keyboard.
+    static void TallCardScenario(MainWindow window)
+    {
+        FillCard(window); OpenAll(window, tasks: true); Call(window, "Status", "The server did not answer in time."); Call(window, "SetSize", 150, false); var screen = new ScreenArea(0, 0, 1920, 1032);
+        Control<Border>(window, "RootBorder").MaxHeight = CardSize.Tallest(screen, 150); new WindowInteropHelper(window).EnsureHandle();
+        using var hosted = new HostedCard(window); var card = Control<Border>(window, "RootBorder"); hosted.Source.SizeToContent = SizeToContent.WidthAndHeight; HostedCard.Settle();
+        ScrollViewer scroll = Control<ScrollViewer>(window, "CardScroll"), party = (ScrollViewer)VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(Control<ItemsControl>(window, "PartyList"))));
+        Rect At(FrameworkElement element) => element.TransformToAncestor(card).TransformBounds(new Rect(element.RenderSize));
+        bool Inside(FrameworkElement element) { var at = At(element); return at.Top >= -1 && at.Bottom <= card.ActualHeight + 1 && at.Left >= -1 && at.Right <= card.ActualWidth + 1; }
+        Check(card.DesiredSize.Height <= 1032.5 && card.DesiredSize.Width < 1920 && scroll.ScrollableHeight > 100, $"the card is {card.DesiredSize}, and {scroll.ScrollableHeight:0} of it scrolls");
+        Check(Inside(Control<Button>(window, "HideButton")) && Inside(Control<Border>(window, "Footer")) && Inside(Control<TextBlock>(window, "TasksHint")) && Cut(card).Length == 0, "its controls, its footer and the checklist's note stay in sight: " + string.Join("; ", Cut(card)));
+        Check(At((FrameworkElement)VisualTreeHelper.GetParent(Control<ItemsControl>(window, "TaskGroups"))).Top < 60, "the checklist starts under its heading, however tall the card is");
+        // The scrollbar takes the margin, so nothing in the card moves aside for it.
+        Check(At(Control<Grid>(window, "RefillBox")) is { Left: 14 } tiles && Math.Abs(tiles.Width - 282) < 1, "the card's content keeps its width: " + At(Control<Grid>(window, "RefillBox")));
+        Check(scroll.Template.FindName("PART_VerticalScrollBar", scroll) is ScrollBar { IsVisible: true } bar && At(bar) is { Left: >= 14 + 282, Right: <= 310, Width: >= 8 } && bar.Maximum == scroll.ScrollableHeight, "its bar stands in the margin");
+        var all = Visuals(card).OfType<Control>().Where(c => c is (ButtonBase and not RepeatButton) or ComboBox && c.IsVisible && c.TemplatedParent is not System.Windows.Controls.Control).ToArray();
+        var lost = all.Where(c => { c.BringIntoView(); HostedCard.Settle(); return !Inside(c); }).Select(c => $"{c.GetType().Name} {c.Name} {(c as ContentControl)?.Content} {At(c)}").ToArray();
+        Check(all.Length > 25 && lost.Length == 0, $"the keyboard brings each of {all.Length} controls into sight: " + string.Join("; ", lost));
+        // No text draws the box of a sign its font does not have. (An empty run in the font of the icons drew two, after the
+        // details of every opened player.)
+        static IEnumerable<ushort> Glyphs(Drawing? part) => part switch { DrawingGroup group => group.Children.SelectMany(Glyphs), GlyphRunDrawing { GlyphRun: { } run } => run.GlyphIndices, _ => [] };
+        var boxed = Visuals(card).OfType<TextBlock>().Where(t => Glyphs(VisualTreeHelper.GetDrawing(t)).Contains((ushort)0)).Select(Shown).ToArray(); Check(boxed.Length == 0, "drawn with a box: " + string.Join("; ", boxed));
+        // The wheel: over the card it scrolls it; over a list it scrolls the list, and at the list's end the card.
+        void Wheel(UIElement over, int delta) { foreach (var kind in new[] { UIElement.PreviewMouseWheelEvent, UIElement.MouseWheelEvent }) { var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta) { RoutedEvent = kind }; over.RaiseEvent(turn); if (turn.Handled) break; } HostedCard.Settle(); }
+        scroll.ScrollToTop(); party.ScrollToTop(); HostedCard.Settle(); Wheel(Control<TextBlock>(window, "ValueLabel"), -120); Check(scroll.VerticalOffset is > 40 and < 60, "a turn of the wheel: " + scroll.VerticalOffset);
+        var row = MateButton(window, "l1")!; var from = scroll.VerticalOffset; Wheel(row, -120); Check(party.VerticalOffset > 0 && scroll.VerticalOffset == from, $"over the party list it moves the list: {party.VerticalOffset}, {scroll.VerticalOffset}");
+        party.ScrollToEnd(); HostedCard.Settle(); Wheel(row, -120); Check(scroll.VerticalOffset > from, "at its end the card: " + scroll.VerticalOffset); Wheel(Control<ComboBox>(window, "RunBringInput"), -120 * 40);
+        var last = Visuals(party).OfType<Button>().Last(); Check(Math.Abs(scroll.VerticalOffset - scroll.ScrollableHeight) < 1 && Inside(last), "to the last row: " + At(last));
+        Check(scroll.Focusable && AutomationProperties.GetName(scroll) == "Card", "the keyboard scrolls it too");
+        // A list dropping down is as large as the box it drops from, its text laid out for that.
+        var bring = Control<ComboBox>(window, "RunBringInput"); bring.IsDropDownOpen = true; HostedCard.Settle(); var list = (FrameworkElement)((Popup)bring.Template.FindName("PART_Popup", bring)).Child;
+        Check(Math.Abs(list.TransformToAncestor(PresentationSource.FromVisual(list).RootVisual).TransformBounds(new Rect(0, 0, 100, 10)).Width - 150) < 0.5 && TextOptions.GetTextFormattingMode(list) == TextFormattingMode.Ideal, "the open list has the size too: " + TextOptions.GetTextFormattingMode(list)); var stay = scroll.VerticalOffset; Wheel(list, 120); Check(scroll.VerticalOffset == stay, "and keeps the wheel"); bring.IsDropDownOpen = false;
+        // At the usual size it needs no more than its content, and nothing scrolls.
+        Call(window, "RunToggle_Click", window, new RoutedEventArgs()); Call(window, "AltToggle_Click", window, new RoutedEventArgs()); Call(window, "SetSize", 100, false); card.MaxHeight = CardSize.Tallest(screen, 100); HostedCard.Settle();
+        Check(scroll.ScrollableHeight == 0 && !scroll.Focusable && scroll.ComputedVerticalScrollBarVisibility == Visibility.Collapsed && card.ActualHeight < 760, $"a card that fits is only as tall as its content: {card.ActualHeight}");
+        Empty(window);
+    }
+}
