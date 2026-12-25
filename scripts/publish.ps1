@@ -42,9 +42,10 @@ if ($Installer) {
   # Inno Setup, Chocolatey installs it.
   $innoVersion = '6.7.1'
   function Find-Iscc {
+    # The folders of version 6 first: the path may lead to a newer major version installed beside it.
+    foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) { if (Test-Path -LiteralPath $candidate) { return $candidate } }
     $command = Get-Command iscc -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) { if (Test-Path -LiteralPath $candidate) { return $candidate } }
     return $null
   }
   # ISCC.exe carries no version in its file properties; the compiler names it before it refuses the empty script.
