@@ -77,6 +77,12 @@ public sealed record RunPlayer(RunRow Row, Brush Dot, Brush Ink)
 {
     public string Character => Row.Character.Length > 0 ? "  " + Row.Character : "";
 }
+// A step between the game and the party (ReaderWatch) in Settings → Troubleshooting, in its state's colour; Spoken is the
+// whole step for screen readers.
+public sealed record StepRow(string Name, string Text, string Help, Brush Dot, Brush Ink, string Spoken)
+{
+    public Visibility HelpVisibility => Help.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+}
 // The daily or weekly list; Reset counts down while the window is open.
 public sealed class TaskGroup(string cadence, TaskItem[] tasks) : INotifyPropertyChanged
 {

@@ -15,14 +15,16 @@ public enum CaptureStatus { Waiting, Listening, Midstream, Resumed, Problem, Res
 // A FIN may carry the last bytes, and may arrive before a segment it follows: the connection ends once
 // everything before the FIN was read, or three seconds later without what is missing. An RST ends it at
 // once. For five seconds after either, late duplicates of its packets open nothing (#134).
-public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatus, string> status)
+// counters: what happens to the segments, for the report; the checks may leave them out.
+public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatus, string> status, StreamCounters? counters = null)
 {
     private static readonly TimeSpan GapLimit = TimeSpan.FromSeconds(3), ResyncWindow = TimeSpan.FromMinutes(1), ClosedFor = TimeSpan.FromSeconds(5);
     private const int ResyncLimit = 5;
-    private sealed class Stream(bool aligned)
+    private readonly StreamCounters counted = counters ?? new();
+    private sealed class Stream(bool aligned, StreamCounters counters)
     {
-        public readonly TcpReceiveStream Tcp = new();
-        public readonly OdyleDecoder Decoder = new(aligned);
+        public readonly TcpReceiveStream Tcp = new() { Counters = counters };
+        public readonly OdyleDecoder Decoder = new(aligned) { Counters = counters };
         public readonly Queue<DateTimeOffset> Resyncs = new();
         public bool Blocked, Resyncing;
         // The SYN's sequence number, null for a connection joined midstream.
@@ -49,6 +51,7 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
         bool aligned = (flags & 2) != 0, ending = (flags & 1) != 0;
         // What an RST carries is no stream data.
         if ((flags & 4) != 0) { Close(flow); return 0; }
+        if (payload.Length > 0) counted.Segments++;
         // A new connection on the ports of one that is ending.
         if (streams.TryGetValue(flow, out var stream) && aligned && sequence != stream.Initial && (stream.Gone || stream.Final is not null)) { streams.Remove(flow); stream = null; }
         if (stream is null)
@@ -62,7 +65,7 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
                 if (aligned ? sequence == before.Initial : DateTimeOffset.UtcNow - before.At < ClosedFor) return 0;
                 closed.Remove(flow);
             }
-            streams[flow] = stream = new Stream(aligned) { Initial = aligned ? sequence : null }; attach(stream.Decoder);
+            streams[flow] = stream = new Stream(aligned, counted) { Initial = aligned ? sequence : null }; attach(stream.Decoder);
             // The SYN names the sequence number the stream starts after, so a first data segment
             // that is lost or arrives after the second is waited for instead of skipped.
             if (aligned) stream.Tcp.Start(sequence);
@@ -80,10 +83,11 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
         try { stream.Tcp.Feed(sequence, payload, stream, Deliver); }
         catch (InvalidDataException)
         {
+            var reason = stream.Tcp.Refusal; if (reason == ResyncReason.Unreadable) counted.Refused++;
             // Only the damaged connection resyncs; the game's other connections keep being read. One that is
             // ending has nothing left to resync with.
             if (stream.Final is not null) Close(flow);
-            else Resync(stream, DateTimeOffset.UtcNow, T("Unreadable game packets · resyncing with the game…"));
+            else Resync(stream, DateTimeOffset.UtcNow, reason, T("Unreadable game packets · resyncing with the game…"));
             return stream.Decoded;
         }
         var decoded = stream.Decoded;
@@ -103,7 +107,7 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
     // dropped when it is ending.
     public void Maintain(IEnumerable<TcpFlow> live, DateTimeOffset now)
     {
-        var current = live as ICollection<TcpFlow> ?? live.ToArray();
+        var current = live as ICollection<TcpFlow> ?? live.ToArray(); int waitingSegments = 0, waitingBytes = 0;
         foreach (var old in closed.Where(c => now - c.Value.At >= ClosedFor).Select(c => c.Key).ToArray()) closed.Remove(old);
         foreach (var (flow, stream) in streams.ToArray())
         {
@@ -111,15 +115,18 @@ public sealed class GameStreams(Action<OdyleDecoder> attach, Action<CaptureStatu
             if (gone && stream.Gone) { streams.Remove(flow); continue; }
             stream.Gone = gone;
             if (stream.Final is not null) { if (now - stream.EndingSince > GapLimit) Close(flow); }
-            else if (!gone && !stream.Blocked && stream.Tcp.GapSince is { } gap && now - gap > GapLimit) Resync(stream, now, T("Game packets were lost on the way · resyncing with the game…"));
+            else if (!gone && !stream.Blocked && stream.Tcp.GapSince is { } gap && now - gap > GapLimit) Resync(stream, now, ResyncReason.Lost, T("Game packets were lost on the way · resyncing with the game…"));
+            waitingSegments += stream.Tcp.WaitingSegments; waitingBytes += stream.Tcp.WaitingBytes;
         }
+        counted.WaitingSegments = waitingSegments; counted.WaitingBytes = waitingBytes;
     }
-    private void Resync(Stream stream, DateTimeOffset now, string message)
+    private void Resync(Stream stream, DateTimeOffset now, ResyncReason reason, string message)
     {
+        counted.Resynced(reason);
         while (stream.Resyncs.TryPeek(out var first) && now - first > ResyncWindow) stream.Resyncs.Dequeue();
         stream.Resyncs.Enqueue(now);
         if (stream.Resyncs.Count > ResyncLimit) { Block(stream, T("Unsupported or incomplete packets · reconnect the game before retrying.")); return; }
         stream.Tcp.Reset(); stream.Decoder.Resync(); stream.Resyncing = true; status(CaptureStatus.Resyncing, message);
     }
-    private void Block(Stream stream, string message) { stream.Blocked = true; stream.Tcp.Reset(); stream.Decoder.Reset(); status(CaptureStatus.Problem, message); }
+    private void Block(Stream stream, string message) { stream.Blocked = true; counted.Blocked++; stream.Tcp.Reset(); stream.Decoder.Reset(); status(CaptureStatus.Problem, message); }
 }

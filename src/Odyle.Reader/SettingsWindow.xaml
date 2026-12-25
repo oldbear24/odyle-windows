@@ -153,7 +153,25 @@
     <TextBlock Style="{StaticResource Group}" Text="TROUBLESHOOTING"/>
     <Border Style="{StaticResource SettingsTile}">
      <StackPanel>
-      <TextBlock x:Name="DiagnosticsLabel" Style="{StaticResource Hint}" Text="Odyle keeps a small log on this PC. Copy diagnostics puts the version, the Npcap check, the reader's last states and the end of the log on the clipboard. Tokens, device keys, pairing codes, your account id, this PC's name and your Windows user name are left out; character names and the server address stay in." Margin="2,0,0,6"/>
+      <!-- Where reading stops (#130): the steps from the game to the party in order, each with its state and what helps (ReaderWatch) -->
+      <TextBlock Style="{StaticResource Hint}" Text="The way your Odyle takes, step by step. The first one that does not work is where it stops." Margin="2,0,0,6"/>
+      <ItemsControl x:Name="StepList" Focusable="False">
+       <ItemsControl.ItemTemplate><DataTemplate>
+        <!-- A Label, so screen readers read the row -->
+        <Label Focusable="False" Padding="2,3" HorizontalContentAlignment="Stretch" Foreground="{StaticResource Text}" Background="Transparent" AutomationProperties.Name="{Binding Spoken}">
+         <DockPanel>
+          <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Fill="{Binding Dot}" Margin="0,4,8,0" VerticalAlignment="Top"/>
+          <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontSize="11" Width="92" TextWrapping="Wrap" VerticalAlignment="Top"/>
+          <StackPanel>
+           <TextBlock Text="{Binding Text}" FontSize="11" Foreground="{Binding Ink}" TextWrapping="Wrap"/>
+           <TextBlock Text="{Binding Help}" Style="{StaticResource Hint}" Visibility="{Binding HelpVisibility}" Margin="0,1,0,0"/>
+          </StackPanel>
+         </DockPanel>
+        </Label>
+       </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Border Height="1" Background="{StaticResource Divider}" Margin="0,10,0,10"/>
+      <TextBlock x:Name="DiagnosticsLabel" Style="{StaticResource Hint}" Text="Odyle keeps a small log on this PC. Copy diagnostics puts the version, the Npcap check, the steps above, how many packets were read or lost, the reader's last states and the end of the log on the clipboard. Tokens, device keys, pairing codes, your account id, this PC's name and your Windows user name are left out; character names and the server address stay in." Margin="2,0,0,6"/>
       <DockPanel><Button x:Name="LogButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Open log folder ↗" VerticalAlignment="Center" ToolTip="The log helps when something does not work · it holds no tokens, device keys or pairing codes"/><Button x:Name="DiagnosticsButton" HorizontalAlignment="Left" Style="{StaticResource Ghost}" Content="Copy diagnostics" Margin="-6,0,0,0" VerticalAlignment="Center" ToolTip="A short report for a bug report · nothing is sent until you paste it somewhere"/></DockPanel>
      </StackPanel>
     </Border>

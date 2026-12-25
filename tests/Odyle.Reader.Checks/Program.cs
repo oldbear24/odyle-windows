@@ -29,6 +29,7 @@ using Odyle.Reader;
 //   --notifications-screenshots <dir>  all of Settings with the sound of notifications off and on, in English and Czech (NotificationsScreenshots)
 //   --names-screenshots <dir>   the card while a reading waits for a name: after a loading screen of two minutes (also in compact mode) and after a start in the middle of the game, in English and Czech (NamesScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
+//   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap and a silent game, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
 static partial class ReaderChecks
@@ -60,6 +61,7 @@ static partial class ReaderChecks
                 if (args is ["--notifications-screenshots", var noticeShots]) { await NotificationsScreenshots(noticeShots); return; }
                 if (args is ["--names-screenshots", var nameShots]) { await NamesScreenshots(nameShots); return; }
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
+                if (args is ["--steps-screenshots", var stepShots]) { await StepsScreenshots(stepShots); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
                 if (args is ["--compact-probe"]) { probe = NewWindow(); CompactProbe(probe); return; }
                 if (args is ["--acrylic-probe", var shots]) { probe = NewWindow(); await AcrylicProbe(probe, shots); return; }
@@ -125,6 +127,11 @@ static partial class ReaderChecks
         Add("autostart", AutostartScenario);
         Add("npcap", NpcapScenario);
         Add("diagnostics", DiagnosticsScenario);
+        Add("steps", ReadingStepsScenario);
+        Add("interruption", InterruptionScenario);
+        Add("interruption-npcap", InterruptionWithoutNpcapScenario);
+        Add("steps-server", ServerStepScenario);
+        Add("steps-report", ReportScenario);
         AddStatic("unpair", UnpairScenario);
         Add("position", PositionScenario);
         Add("keys", KeysScenario);
@@ -193,6 +200,8 @@ static partial class ReaderChecks
     {
         var window = new MainWindow(false);
         window.EndApp = (restart, tray) => Ended = (restart, tray);
+        // The game may run on the PC of the checks.
+        Field("gameRunning").SetValue(window, () => false);
         return window;
     }
     // How the last window that quit would have ended the app: restarted (in the tray or not) or shut down.

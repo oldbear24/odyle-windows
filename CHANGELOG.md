@@ -2,6 +2,16 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.12.0 · 2026-12-25
+
+### New
+- **See where reading stopped.** **Settings → Troubleshooting** now lists the way your Odyle takes, step by step: network reading, the game, your character, the last reading, the server and the live updates. A step that does not work says when it last worked and what helps, and pointing at the reader's tile on the card names the first one.
+- **Unchanged is not broken.** Odyle that has not moved for a while says so there: *825 Odyle · no change since 14:05, the reader works*.
+- **Copy diagnostics tells more**: the same steps, and how many packets were read, lost or repeated since the reader started. It is still only numbers, kept on this PC until you paste them somewhere.
+
+### Changed
+- **One warning in the tray when reading stops for longer.** When something keeps Odyle from reading or saving for five minutes while the game runs, a notification says what stopped and what helps, once until everything works again. It stays away while the card or Settings are on the screen, when you stopped the reader, in your quiet hours and with the Windows tray turned off on the dashboard. The notification that came at once for any problem, also for a single slow answer of the server, is gone.
+
 ## 1.11.0 · 2026-12-25
 
 ### New

@@ -80,6 +80,8 @@ public sealed class ConnectionState
     public string NoOdyleSent = "";
     // The server refused this build's adapter name: Odyle needs an update to keep reading.
     public bool AdapterOutdated;
+    // Since then the tray told that the update is ready: an interrupted reading is not told as well (ReaderWatch).
+    public bool UpdateTold;
     // When the server's game servers were last asked for (the first character named on the connection),
     // and whether that answer was read.
     public DateTimeOffset ServersAskedAt = DateTimeOffset.MinValue;

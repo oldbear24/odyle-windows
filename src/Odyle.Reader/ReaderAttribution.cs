@@ -6,7 +6,7 @@ namespace Odyle.Reader;
 // Which character owns the reading the reader decoded last (W#90: moved out of MainWindow, which renders
 // it and sends it). The character always comes from the game; the user cannot pick one.
 //
-// Latest: the reading decoded last, shown on the card at once; LatestAt when it came.
+// Latest: the reading decoded last, shown on the card at once; LatestAt when it came, ChangedAt since when it is that value.
 // GameKey: identity the game last named (UnknownOwner after a switch it has not named yet), GameName its
 // name and GameId its id in the game, 0 when unknown. DetectedKey: that identity once saved to the
 // account. OwnerKey: identity that owns Latest, "" while undecided.
@@ -31,7 +31,7 @@ namespace Odyle.Reader;
 // The game goes on while a request of the app holds its operations lock, so a name can be handled long after the game
 // said it (said, below), with the next character's snapshot already read. A name does not claim a snapshot that came after
 // it (Moments.Names): HeldAt, ResyncedAt and OdyleMissingAt say when what waits for a name came. All these are Moments,
-// never the wall clock, which Windows may set back; only LatestAt, which is shown, is a time of day.
+// never the wall clock, which Windows may set back; only LatestAt and ChangedAt, which are shown, are times of day.
 // SaidAt: when the game said the last name or switch handled here; an older name tried again is out of date
 // (Outdated). NamesWaiting: names and switches the game said that are not handled yet, the one being handled among them.
 // LoadedAt: the last world load. Every one of 681 snapshots of December 2026 came with a world load within a second, and
@@ -51,7 +51,7 @@ internal sealed class ReaderAttribution
     // reset runs whenever the attribution starts over (the window resets what follows the named character).
     internal ReaderAttribution(DispatcherTimer publishDelay, Action? reset = null) { delay = publishDelay; this.reset = reset; }
     internal PacketCandidate? Latest;
-    internal DateTimeOffset LatestAt;
+    internal DateTimeOffset LatestAt, ChangedAt;
     internal TimeSpan PendingSince, NamedAt, SaidAt, HeldAt, ResyncedAt, OdyleMissingAt, LoadedAt;
     internal TimeSpan LoadingSince { get; private set; }
     private TimeSpan heardAt;
@@ -111,6 +111,7 @@ internal sealed class ReaderAttribution
     {
         ConnectionRead = !gone;
         var duplicate = Latest is not null && Latest.Total == observation.Total && at - latestAt < TimeSpan.FromSeconds(2);
+        if (Latest?.Total != observation.Total) ChangedAt = now;
         LatestAt = now; latestAt = at;
         if (duplicate && OwnerKey.Length > 0) return false;
         Latest = observation;
@@ -237,7 +238,7 @@ internal sealed class ReaderAttribution
         if (NameDue || IdentityDue || GameKey.Length > 0) return false;
         GameKey = DetectedKey = handed.CharacterKey; GameName = handed.CharacterName; ConnectionNamed = ConnectionRead = true;
         Attribute(handed.CharacterKey);
-        if (Latest is null) { Latest = new PacketCandidate(handed.Total, handed.ParserVersion, handed.Source) { Base = handed.Base, Bonus = handed.Bonus }; LatestAt = now; }
+        if (Latest is null) { Latest = new PacketCandidate(handed.Total, handed.ParserVersion, handed.Source) { Base = handed.Base, Bonus = handed.Bonus }; LatestAt = ChangedAt = now; }
         return true;
     }
 }

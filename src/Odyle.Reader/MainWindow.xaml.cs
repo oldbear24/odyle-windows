@@ -74,8 +74,6 @@ public partial class MainWindow : Window
     // The account's own daily and weekly checklist, read while the panel beside the card is open.
     private AccountTasks checklist = AccountTasks.None;
     private bool refreshingTasks;
-    // The reader problem last told in the tray while the window was hidden; cleared once it reads again.
-    private string problemNoticed = "";
     // The reset periods the checklist was drawn for.
     private TaskPeriods? renderedPeriods;
     // The character whose list the checklist shows with the account's (Checklist.Shown).
@@ -99,7 +97,8 @@ public partial class MainWindow : Window
     // regeneration tick or an item), for the reading's kind (OdyleChange) and the card's split line.
     private int? publishedBase;
     private (int Delta, string Kind, DateTimeOffset At, string CharacterId)? lastChange;
-    private string? publishFailure;
+    // Why the last reading was not saved: what that says of the server (Busy, Outdated, Unreachable or Refused), and the text on the card.
+    private (ServerFact Kind, string Text)? publishFailure;
     private ReaderState readerState = ReaderState.Stopped;
     private bool exit, quitting, busy, busyShown;
     // A detected character that could not be saved (offline, busy) is saved after the next heartbeat.
@@ -307,7 +306,7 @@ public partial class MainWindow : Window
     private void OpenSettings()
     {
         // Checked each time: Npcap may have been installed or removed in the meantime.
-        settings.AutostartToggle.IsChecked = Autostart.Enabled; RenderNpcap();
+        settings.AutostartToggle.IsChecked = Autostart.Enabled; RenderNpcap(); FollowReader(); RenderSteps();
         if (settings.Owner is null && IsVisible) settings.Owner = this;
         settings.Show(); settings.WindowState = WindowState.Normal; settings.Activate();
     }
@@ -399,13 +398,6 @@ public partial class MainWindow : Window
         RenderChip();
         tray.ShowState(state == ReaderState.Stopped ? null : dot);
         if (PacketStateLabel.Text != message) { PacketStateLabel.Text = message; Translation.Announce(PacketStateLabel); }
-        // In the tray, a reader that cannot read says so once (odyle-dashboard#48): Npcap missing or
-        // restricted, a capture that failed. It reads again: the next problem is told again.
-        if (state == ReaderState.Live) problemNoticed = "";
-        else if (state == ReaderState.Problem && !IsVisible && reminders.Settings.Where.Tray && message != problemNoticed)
-        {
-            problemNoticed = message; Notify(T("Odyle cannot read the game"), message);
-        }
         // The Npcap link belongs to the line that says Npcap is missing or restricted (ShowNpcapProblem).
         NpcapLink.Visibility = Visibility.Collapsed;
         if (message != lastReaderLog)
@@ -421,10 +413,12 @@ public partial class MainWindow : Window
         StateDot.Fill = Brush(dot); StateText.Foreground = Brush(text); StateText.Text = label;
         StateCaps.Text = label.ToLower(Culture); StateCaps.Foreground = Brush(text);
     }
-    // The reader's tile: its tooltip is the reader line, and a click starts or stops the reader like the line's button.
+    // The reader's tile: its tooltip is the first step that does not work and what helps (ReaderWatch), else the reader
+    // line, and a click starts or stops the reader like the line's button.
+    private string chipStep = "";
     private void RenderChip()
     {
-        var line = PacketStateLabel.Text;
+        chipStep = StepLine; var line = chipStep.Length > 0 ? chipStep : PacketStateLabel.Text;
         ReaderChip.ToolTip = capture is not null ? T("{0} · click to stop the reader", line) : api is not null || Offline ? T("{0} · click to start the reader", line) : line;
         System.Windows.Automation.AutomationProperties.SetName(ReaderChip, capture is not null ? T("Stop reader") : T("Start reader"));
         ReaderChip.IsEnabled = ReportButton.IsEnabled;
@@ -490,7 +484,7 @@ public partial class MainWindow : Window
             if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
             RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
         }
-        RenderRunChip(); RenderDiscord(); FollowUnnamed();
+        RenderRunChip(); RenderDiscord(); FollowUnnamed(); FollowReader();
     }
     // A list's rows are replaced only when they show something else: a render that changes nothing keeps the
     // list's items, and the tooltip open on one of them stays open (#84).
@@ -550,7 +544,7 @@ public partial class MainWindow : Window
             : readerPaused ? (announcement is { } reason ? T("Paused by the server · {0}", reason.Text) : T("Paused by the server · reading resumes by itself when the operators allow it again."))
             : Unnamed ? T("Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps.")
             : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character after a loading screen: a teleport, channel change or login.") : T("Waiting for the game to name the character."))
-            : reading is not null ? (connection.AdapterOutdated ? OutdatedHint : publishFailure ?? "")
+            : reading is not null ? (connection.AdapterOutdated ? OutdatedHint : publishFailure?.Text ?? "")
             // The game's snapshot of the named character has no Odyle record; it is thought to unlock at level 22.
             // Waiting for the snapshot needs no caption: the reader line says so.
             : capture is not null ? (attribution.OdyleMissingKey.Length > 0 && attribution.OdyleMissingKey == attribution.GameKey ? T("No Odyle on {0} yet · it may unlock at level 22.", attribution.GameName)
@@ -1734,6 +1728,7 @@ public partial class MainWindow : Window
     }
     private string DiagnosticsReport()
     {
+        FollowReader();
         string adapters;
         try { var found = PacketCapture.Adapters(); adapters = found.Length + (found.Length > 0 ? " · " + string.Join("; ", found) : ""); }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException) { adapters = "unavailable · " + error.Message; }
@@ -1746,7 +1741,9 @@ public partial class MainWindow : Window
             ("Windows", $"{Environment.OSVersion} · language {Localizer.Language} ({Localizer.Culture.Name})"),
             ("Npcap", npcap), ("Capture interfaces", adapters), ("Account", account), ("Reader", reader),
             ("Adapter", OdyleDecoder.Version + (connection.AdapterOutdated ? " · refused by the server" : "")),
-            ("Server", readerPaused ? "packet readers paused by the operators" : "packet readers allowed")], readerHistory, Log.Tail(80));
+            ("Server", readerPaused ? "packet readers paused by the operators" : "packet readers allowed")],
+            watch.Steps.Select(s => $"{s.Kind} {s.State.ToString().ToLowerInvariant()}: {s.Line}"),
+            counted is null ? ["the reader has not run"] : Diagnostics.Counters(counted.Counters, watch.SinceFrame(Moments.Now)), readerHistory, Log.Tail(80));
     }
     private void RenderNpcap()
     {
@@ -1759,10 +1756,14 @@ public partial class MainWindow : Window
     private void ShowNpcapProblem(Exception? error)
     {
         var installed = Npcap.Probe();
-        var message = !installed ? T("Npcap is not installed · Odyle needs it to read the game.")
-            : error is InvalidOperationException && Npcap.Restricted() ? T("Npcap lets only administrators capture · reinstall it without “Restrict Npcap driver's access to Administrators only”.")
-            : error is InvalidOperationException ? T("Npcap shows this Windows account no network interface · if it was installed for administrators only, reinstall it without that option.")
-            : error is not null ? T(error.Message) : T("Npcap is not installed · Odyle needs it to read the game.");
+        npcapFault = !installed || error is null ? CaptureFact.NoNpcap : error is not InvalidOperationException ? CaptureFact.NoLibrary : Npcap.Restricted() ? CaptureFact.Restricted : CaptureFact.NoAdapter;
+        var message = npcapFault switch
+        {
+            CaptureFact.Restricted => T("Npcap lets only administrators capture · reinstall it without “Restrict Npcap driver's access to Administrators only”."),
+            CaptureFact.NoAdapter => T("Npcap shows this Windows account no network interface · if it was installed for administrators only, reinstall it without that option."),
+            CaptureFact.NoLibrary => T(error!.Message),
+            _ => T("Npcap is not installed · Odyle needs it to read the game."),
+        };
         if (error is not null && message != lastReaderLog) Log.Warn("The reader could not start: " + error.Message);
         SetReaderState(ReaderState.Problem, message);
         NpcapLink.Content = installed ? T("Npcap setup ↗") : T("Install Npcap ↗"); NpcapLink.Visibility = Visibility.Visible;
@@ -1770,6 +1771,72 @@ public partial class MainWindow : Window
         if (settings.IsVisible) RenderNpcap();
     }
     private void NpcapLink_Click(object sender, RoutedEventArgs e) => OpenLink(Npcap.DownloadPage);
+    // Why the reader could not start, while Npcap is looked for (npcapTimer).
+    private CaptureFact npcapFault = CaptureFact.NoNpcap;
+
+    // ----- Where reading stops -----
+    // The steps from the game to the party (ReaderWatch, #130), followed every second from what the window and the capture
+    // know: Settings → Troubleshooting lists them, the reader tile's tooltip names the first that does not work, and the
+    // tray tells an interruption that lasts five minutes once, while the game runs and nothing on the screen shows it.
+    private readonly ReaderWatch watch = new();
+    internal ReaderWatch Watch => watch;
+    // The capture the report's counters are from: the running one, else the last.
+    private PacketCapture? counted;
+    // Without the game's connection only its process says that it runs: looked for every 10 seconds, while something fails.
+    private Func<bool> gameRunning = PacketCapture.GameRunning;
+    private bool gameFound, gameSought;
+    private TimeSpan gameSoughtAt;
+    private string StepLine => watch.Failing is { } step ? step.Alone + ". " + step.Help : "";
+    private ReaderFacts ReaderNow()
+    {
+        var now = DateTimeOffset.UtcNow; var found = capture?.Looked ?? new(); var streams = capture?.Counters.Select(c => c.Streams).ToArray() ?? [];
+        var two = capture is { TwoClients: true }; var (tray, quiet) = reminders.Interruption(now + serverOffset);
+        var identity = attribution.Named?.Identity; var named = attribution.ConnectionNamed && attribution.GameName.Length > 0;
+        return new()
+        {
+            Capture = capture is not null ? (found.Capturing > 0 ? CaptureFact.Works : found.Broken ? CaptureFact.Broken : CaptureFact.Starting)
+                : readerPaused && api is not null ? CaptureFact.Paused : npcapTimer.IsEnabled ? npcapFault : Paired ? CaptureFact.Stopped : CaptureFact.Unpaired,
+            Adapters = found.Capturing, GameAdapterDown = found.GameAdapterDown, Connected = found.Connected || two, TwoClients = two, Missing = found.Missing ?? MissingConnection.Unknown,
+            GameRuns = found.Connected || two || gameFound, Segments = streams.Sum(s => s.Segments), Frames = streams.Sum(s => s.Frames),
+            Character = Unnamed ? CharacterFact.Silent : named ? (identity is not null && attribution.DetectedKey != attribution.GameKey && GameIdentity.ServerOf(identity.ServerId).Server is null ? CharacterFact.Unsupported : CharacterFact.Named)
+                : attribution.Loading ? CharacterFact.Loading : CharacterFact.Unknown,
+            CharacterName = attribution.GameName, Total = attribution.Latest?.Total, ReadAt = attribution.LatestAt, ChangedAt = attribution.ChangedAt,
+            NoOdyle = attribution.OdyleMissingKey.Length > 0 && attribution.OdyleMissingKey == attribution.GameKey,
+            Server = ServerNow(now), Refusal = publishFailure is { Kind: ServerFact.Refused, Text: var refusal } ? refusal : "", UpdateReady = updates.Staged is not null, Realtime = realtime?.IsConnected == true,
+            Tray = tray, Quiet = quiet, Shown = IsVisible && WindowState != WindowState.Minimized || settings.IsVisible || connection is { AdapterOutdated: true, UpdateTold: true },
+        };
+    }
+    private bool Paired => api is not null || Offline || link.Attempt > 0 && link.Endpoint.Length > 0;
+    // The heartbeat runs from the first session on; a connection that failed is made again with the next one (NeedsReconnect).
+    private ServerFact ServerNow(DateTimeOffset now) =>
+        !Paired ? ServerFact.Unpaired
+        : connection.AdapterOutdated ? ServerFact.Outdated
+        : publishFailure is { Kind: ServerFact.Refused } ? ServerFact.Refused
+        : publishFailure is { Kind: ServerFact.Busy } || api?.BusyUntil > now || Offline && link.RetryProblem == "busy" ? ServerFact.Busy
+        : !link.Heartbeat.IsEnabled ? (link.Attempt > 0 ? ServerFact.Unreachable : ServerFact.Connecting)
+        : link.NeedsReconnect || publishFailure is not null ? ServerFact.Unreachable : ServerFact.Works;
+    private void FollowReader()
+    {
+        var facts = ReaderNow(); var now = DateTimeOffset.UtcNow;
+        if (watch.Follow(facts, Moments.Now, now) is { } stopped)
+        {
+            var (title, text) = watch.Notice(stopped, now); Notify(title, text);
+            Log.Warn("Reading has been interrupted for a while: " + text.ReplaceLineEndings(" "));
+        }
+        if (watch.Interrupted is null || facts.Connected) gameFound = false; else SeekGame();
+        if (StepLine != chipStep) RenderChip();
+        if (settings.IsVisible) RenderSteps();
+    }
+    private async void SeekGame() => await Guarded("Looking for the game", async () =>
+    {
+        if (gameSought || gameSoughtAt != default && Moments.Now - gameSoughtAt < TimeSpan.FromSeconds(10)) return;
+        gameSought = true;
+        try { gameFound = await Task.Run(gameRunning); }
+        finally { gameSought = false; gameSoughtAt = Moments.Now; }
+    });
+    private void RenderSteps() => ShowRows(settings.StepList, watch.Steps.Select(s => (object)new StepRow(s.Name, s.Line, s.Help,
+        Brush(s.State switch { StepState.Works => "Mint", StepState.Waits => "Amber", StepState.Fails => "Rose", _ => "Faint" }), Brush(s.State switch { StepState.Works => "Text", StepState.Fails => "Rose", _ => "Muted" }), s.Spoken)).ToArray());
+
     // Every 10 seconds while Npcap is missing or unusable: once it is installed, the reader starts by
     // itself (an Npcap still restricted fails again and keeps the link).
     private async Task NpcapTickAsync()
@@ -1978,7 +2045,7 @@ public partial class MainWindow : Window
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException) { await next.DisposeAsync(); ShowNpcapProblem(error); RenderHero(); return; }
         catch { await next.DisposeAsync(); throw; }
         npcapTimer.Stop();
-        closedConnection = false; capture = next; lastGameBytes = 0; attribution.Latest = null; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue; attribution.Reset();
+        closedConnection = false; capture = counted = next; lastGameBytes = 0; attribution.Latest = null; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue; attribution.Reset();
         RenderReaderButton(); CaptureStatsLabel.Text = T("Waiting for packets…"); ToolTipService.SetIsEnabled(ReaderRow, true);
         SetReaderState(ReaderState.Waiting, T("Waiting for the AION2 game connection…"));
         RenderHero();
@@ -2092,7 +2159,7 @@ public partial class MainWindow : Window
         // The server asked to wait: the reading is sent again once it may.
         catch (ServerBusyException error)
         {
-            publishFailure = T("Server busy"); publishBlockedUntil = error.Until;
+            publishFailure = (ServerFact.Busy, T("Server busy")); publishBlockedUntil = error.Until;
             SetReaderState(ReaderState.Problem, T("Server busy · the reading is sent again in {0}.", Wait(error.Until - DateTimeOffset.UtcNow)));
         }
         // The server no longer lists this build's adapter: a newer Odyle reads differently, or the
@@ -2103,7 +2170,7 @@ public partial class MainWindow : Window
         {
             var now = DateTimeOffset.UtcNow;
             if (!connection.AdapterOutdated) Log.Warn($"The server does not accept the adapter {reading.ParserVersion}; Odyle {Updater.Current} needs an update to keep reading.");
-            connection.AdapterOutdated = true; publishFailure = OutdatedHint; publishBlockedUntil = now.AddMinutes(10);
+            connection.AdapterOutdated = true; publishFailure = (ServerFact.Outdated, OutdatedHint); publishBlockedUntil = now.AddMinutes(10);
             SetReaderState(ReaderState.Problem, T("The server no longer accepts readings from this Odyle version."));
             if (now - outdatedCheckAt >= TimeSpan.FromHours(1)) { outdatedCheckAt = now; _ = updates.CheckAsync(manual: false); }
         }
@@ -2117,11 +2184,11 @@ public partial class MainWindow : Window
         }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            publishFailure = T(error.Message); publishBlockedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
+            publishFailure = (ServerFact.Refused, T(error.Message)); publishBlockedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
             if (error.StatusCode == HttpStatusCode.Forbidden) link.NeedsReconnect = true;
             SetReaderState(ReaderState.Problem, T("The server refused the reading: {0}", T(error.Message)));
         }
-        catch (Exception error) { link.NeedsReconnect = true; publishFailure = T("Connection problem"); SetReaderState(ReaderState.Problem, T("Could not send the reading: {0}", Describe(error))); }
+        catch (Exception error) { link.NeedsReconnect = true; publishFailure = (ServerFact.Unreachable, T("Connection problem")); SetReaderState(ReaderState.Problem, T("Could not send the reading: {0}", Describe(error))); }
         RenderHero();
         if (readerPaused) await FollowReaderPauseAsync();
     }
@@ -2642,7 +2709,7 @@ public partial class MainWindow : Window
     private void NotifyReady(StagedUpdate ready)
     {
         if (preferences.NotifiedUpdate == ready.Version.ToString()) return;
-        Notify(T("Odyle {0} is ready", ready.Version), T("Restart Odyle to update, or it installs at the next start."));
+        Notify(T("Odyle {0} is ready", ready.Version), T("Restart Odyle to update, or it installs at the next start.")); if (connection.AdapterOutdated) connection.UpdateTold = true;
         PreferencesStore.Save(preferences = preferences with { NotifiedUpdate = ready.Version.ToString() });
     }
 

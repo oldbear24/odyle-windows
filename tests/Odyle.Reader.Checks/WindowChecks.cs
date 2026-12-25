@@ -179,7 +179,7 @@ static partial class ReaderChecks
         Field("capture").SetValue(window, inert); window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304";
         window.Attribution.Latest = new PacketCandidate(130, OdyleDecoder.Version, CandidateSource.Update) { Base = 130, Bonus = 0 }; window.Attribution.LatestAt = DateTimeOffset.UtcNow; Field("activeCharacterId").SetValue(window, "c1"); Call(window, "RenderHero");
         Check(Now() == "|" && word.Visibility == Visibility.Collapsed && note.Visibility == Visibility.Collapsed, "a live value needs no word: " + Now());
-        Field("publishFailure").SetValue(window, "Connection problem"); Call(window, "RenderHero");
+        Field("publishFailure").SetValue(window, (ServerFact.Unreachable, "Connection problem")); Call(window, "RenderHero");
         Check(word.Text == "not saved", "one the server did not take is not live: " + Now());
         Field("publishFailure").SetValue(window, null); Field("activeCharacterId").SetValue(window, ""); window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddMinutes(-1); Call(window, "RenderHero");
         Check(word.Text == "stale", "nor is one the game stopped confirming: " + Now());
@@ -212,7 +212,7 @@ static partial class ReaderChecks
                 Field("rooms").SetValue(window, new[] { new Room("r1", "Evening", 40, "owner", true, ["c1"]) }); Field("snapshots").SetValue(window, new[] { PartySnapshot() });
                 window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "TestHero|2304"; window.Attribution.LatestAt = DateTimeOffset.UtcNow; Field("activeCharacterId").SetValue(window, "c1"); Compact("4-live");
                 Field("activeCharacterId").SetValue(window, ""); window.Attribution.LatestAt = DateTimeOffset.UtcNow.AddMinutes(-2); Compact("5-stale");
-                Field("publishFailure").SetValue(window, "Connection problem"); window.Link.NeedsReconnect = true; Compact("6-not-saved"); Field("publishFailure").SetValue(window, null); window.Link.NeedsReconnect = false;
+                Field("publishFailure").SetValue(window, (ServerFact.Unreachable, "Connection problem")); window.Link.NeedsReconnect = true; Compact("6-not-saved"); Field("publishFailure").SetValue(window, null); window.Link.NeedsReconnect = false;
                 Field("capture").SetValue(window, null); window.Attribution.Latest = null; Compact("7-saved");
                 Field("readerPaused").SetValue(window, true); Compact("8-paused"); Field("readerPaused").SetValue(window, false);
                 Call(window, "SetCompact", false, false);
