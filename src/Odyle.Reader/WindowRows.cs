@@ -71,6 +71,47 @@ public sealed class AltRow(RosterRow row, Brush mark) : INotifyPropertyChanged
         while (list.Count > rows.Count) list.RemoveAt(list.Count - 1);
     }
 }
+// A list of rows that contain rows, the party list: given anew (Rows), each row that is still there keeps its place in the
+// window and only what it says changes, down to the rows inside it. A list given new items builds all of them again, which
+// kept the window's thread busy for 55 ms with 20 players and 200 ms with 80, with every reading and place that changed
+// (#128, docs/performance.md), and closed a tooltip open on any of them.
+public sealed class RowList : System.Windows.Controls.ItemsControl
+{
+    public static readonly DependencyProperty RowsProperty = DependencyProperty.Register(nameof(Rows), typeof(IReadOnlyList<object>), typeof(RowList), new PropertyMetadata(null, (list, change) => Bring(((RowList)list).slots, (IReadOnlyList<object>?)change.NewValue ?? [])));
+    // What the list shows; a row's template goes by its type.
+    public IReadOnlyList<object>? Rows { get => (IReadOnlyList<object>?)GetValue(RowsProperty); set => SetValue(RowsProperty, value); }
+    private readonly ObservableCollection<Slot> slots = [];
+    private static readonly DataTemplate template = Presenter();
+    public RowList() { ItemTemplate = template; ItemsSource = slots; }
+    private static DataTemplate Presenter()
+    {
+        var row = new FrameworkElementFactory(typeof(System.Windows.Controls.ContentPresenter)); row.SetBinding(System.Windows.Controls.ContentPresenter.ContentProperty, new System.Windows.Data.Binding(nameof(Slot.Row)));
+        var made = new DataTemplate(typeof(Slot)) { VisualTree = row }; made.Seal(); return made;
+    }
+    // A row's place in the list: its element stays while Row changes to one of the same type.
+    public sealed class Slot(object row) : INotifyPropertyChanged
+    {
+        public object Row { get; private set; } = row;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        internal void Show(object row) { if (MainWindow.SameRows(Row, row)) return; Row = row; PropertyChanged?.Invoke(this, new(nameof(Row))); }
+    }
+    // A row stays the same character's or room's, wherever it moves; a frame has no name of its own and is the next of its kind.
+    private static (Type, string) Of(object row) => (row.GetType(), row switch { PartyMate mate => mate.Key, PartyRoom room => room.Name, MateBand band => band.Icon, _ => "" });
+    private static void Bring(ObservableCollection<Slot> slots, IReadOnlyList<object> rows)
+    {
+        var keys = rows.Select(Of).ToArray(); var left = keys.ToList();
+        for (var i = slots.Count - 1; i >= 0; i--) if (!left.Remove(Of(slots[i].Row))) slots.RemoveAt(i);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var at = i; while (at < slots.Count && Of(slots[at].Row) != keys[i]) at++;
+            if (at == slots.Count) { slots.Insert(i, new(rows[i])); continue; }
+            // One that fell behind others goes to its new place at once, instead of each of them past it.
+            if (at == i + 1) slots.Move(i, Math.Min(slots.Count - 1, Array.IndexOf(keys, Of(slots[i].Row), at)));
+            else if (at != i) slots.Move(at, i);
+            slots[i].Show(rows[i]);
+        }
+    }
+}
 // A player of the opened run (RunPanel) in the row's colours: the dot is mint live, amber for an estimate and faint without
 // a reading, as in the party list; the Odyle is mint once it is enough for a cube.
 public sealed record RunPlayer(RunRow Row, Brush Dot, Brush Ink)

@@ -302,45 +302,44 @@
      <!-- Only while the party does not follow the server's live news: it is fetched every 15 seconds -->
      <TextBlock x:Name="PartyModeLabel" HorizontalAlignment="Right" FontSize="9.5" Foreground="{StaticResource Faint}" Margin="0,2,2,-4" Visibility="Collapsed"/>
      <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <ItemsControl x:Name="PartyList" Focusable="False">
-       <ItemsControl.ItemTemplate><DataTemplate>
-        <StackPanel Margin="0,6,0,2">
-         <DockPanel Margin="2,0,2,0"><TextBlock DockPanel.Dock="Right" Text="{Binding Online}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0"/><TextBlock Text="{Binding Header}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
-         <TextBlock Text="{Binding Summary}" Visibility="{Binding SummaryVisibility}" Foreground="{Binding SummaryBrush}" FontSize="10.5" Margin="2,1,2,3" TextTrimming="CharacterEllipsis"/>
-         <ItemsControl ItemsSource="{Binding Shown}" Focusable="False">
-          <ItemsControl.Resources>
-           <DataTemplate DataType="{x:Type local:PartyMate}">
-            <Button Style="{StaticResource HudRow}" Margin="0,1,0,0" Click="Mate_Click" Tag="{Binding Key}" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding Toggle}">
-             <!-- A small ring with its natural pool, the name and its tag, its cubes and Odyle; opened, where it is and
-                  how far to the next cube -->
-             <StackPanel>
-              <Grid>
-               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-               <Grid Width="22" Height="22" Margin="0,0,10,0"><local:Ring Thickness="3" Value="{Binding Progress}" Fill="{Binding Bar}" Track="{StaticResource CellTrack}"/></Grid>
-               <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Tag, Mode=OneWay}" FontSize="11" Foreground="{Binding TagBrush, Mode=OneWay}"/></TextBlock>
-               <TextBlock Grid.Column="2" Text="{Binding Cubes}" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-               <TextBlock Grid.Column="3" Text="{Binding Value}" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" MinWidth="36" TextAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
-              </Grid>
-              <StackPanel Visibility="{Binding DetailsVisibility}" Margin="32,4,0,2">
-               <TextBlock FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"><Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="{Binding PlaceGap, Mode=OneWay}"/><Run Text="{Binding Pin, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"/><Run Text="{Binding Place, Mode=OneWay}"/></TextBlock>
-               <TextBlock Text="{Binding ToNext}" FontSize="10.5" Foreground="{StaticResource Muted}" Margin="0,2,0,0"/>
-              </StackPanel>
-             </StackPanel>
-            </Button>
-           </DataTemplate>
-           <!-- The players the game put together (GameBands.Nest), in a tinted frame: a party in blue, a force in violet
-                around its parties; the frame's tooltip names it -->
-           <DataTemplate DataType="{x:Type local:MateBand}">
-            <Border Margin="0,3,0,1" Padding="0,2" CornerRadius="10" BorderThickness="1" BorderBrush="{Binding Edge}" Background="{Binding Fill}">
-             <Border.ToolTip><TextBlock><Run Text="{Binding Label, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Count, Mode=OneWay}"/></TextBlock></Border.ToolTip>
-             <ItemsControl ItemsSource="{Binding Items}" Focusable="False" Margin="2,0"/>
-            </Border>
-           </DataTemplate>
-          </ItemsControl.Resources>
-         </ItemsControl>
-        </StackPanel>
-       </DataTemplate></ItemsControl.ItemTemplate>
-      </ItemsControl>
+      <local:RowList x:Name="PartyList" Focusable="False">
+       <local:RowList.Resources>
+        <DataTemplate DataType="{x:Type local:PartyRoom}">
+         <StackPanel Margin="0,6,0,2">
+          <DockPanel Margin="2,0,2,0"><TextBlock DockPanel.Dock="Right" Text="{Binding Online}" FontSize="11" Foreground="{StaticResource Muted}" Margin="8,0,0,0"/><TextBlock Text="{Binding Header}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
+          <TextBlock Text="{Binding Summary}" Visibility="{Binding SummaryVisibility}" Foreground="{Binding SummaryBrush}" FontSize="10.5" Margin="2,1,2,3" TextTrimming="CharacterEllipsis"/>
+          <local:RowList Rows="{Binding Shown}" Focusable="False"/>
+         </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:PartyMate}">
+         <Button Style="{StaticResource HudRow}" Margin="0,1,0,0" Click="Mate_Click" Tag="{Binding Key}" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding Toggle}">
+          <!-- A small ring with its natural pool, the name and its tag, its cubes and Odyle; opened, where it is and
+               how far to the next cube -->
+          <StackPanel>
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid Width="22" Height="22" Margin="0,0,10,0"><local:Ring Thickness="3" Value="{Binding Progress}" Fill="{Binding Bar}" Track="{StaticResource CellTrack}"/></Grid>
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Tag, Mode=OneWay}" FontSize="11" Foreground="{Binding TagBrush, Mode=OneWay}"/></TextBlock>
+            <TextBlock Grid.Column="2" Text="{Binding Cubes}" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <TextBlock Grid.Column="3" Text="{Binding Value}" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" MinWidth="36" TextAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+           </Grid>
+           <StackPanel Visibility="{Binding DetailsVisibility}" Margin="32,4,0,2">
+            <TextBlock FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"><Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="{Binding PlaceGap, Mode=OneWay}"/><Run Text="{Binding Pin, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9"/><Run Text="{Binding Place, Mode=OneWay}"/></TextBlock>
+            <TextBlock Text="{Binding ToNext}" FontSize="10.5" Foreground="{StaticResource Muted}" Margin="0,2,0,0"/>
+           </StackPanel>
+          </StackPanel>
+         </Button>
+        </DataTemplate>
+        <!-- The players the game put together (GameBands.Nest), in a tinted frame: a party in blue, a force in violet
+             around its parties; the frame's tooltip names it -->
+        <DataTemplate DataType="{x:Type local:MateBand}">
+         <Border Margin="0,3,0,1" Padding="0,2" CornerRadius="10" BorderThickness="1" BorderBrush="{Binding Edge}" Background="{Binding Fill}">
+          <Border.ToolTip><TextBlock><Run Text="{Binding Label, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Count, Mode=OneWay}"/></TextBlock></Border.ToolTip>
+          <local:RowList Rows="{Binding Items}" Focusable="False" Margin="2,0"/>
+         </Border>
+        </DataTemplate>
+       </local:RowList.Resources>
+      </local:RowList>
      </ScrollViewer>
      <TextBlock x:Name="PartyEmptyLabel" Style="{StaticResource Hint}" Text="No one else is online in your rooms." Margin="2,6,0,0"/>
     </StackPanel>
