@@ -134,7 +134,7 @@ public sealed class ReaderStep
             CharacterFact.Unsaved => (T("The server has not saved this character"), T("Odyle keeps trying.")),
             CharacterFact.Refused => (T("The server refused this character: {0}", facts.CharacterRefusal.TrimEnd('.')), T("Odyle tries again after a teleport, a channel change or a login.")),
             CharacterFact.Loading => (T("The game is loading"), ""),
-            CharacterFact.Silent => (T("The game does not say which character you play"), T("A teleport, a channel change or a new login helps.")),
+            CharacterFact.Silent => (T("The game does not say which character you play"), T("A teleport, a channel change or a new login helps.") + " " + T("After a game update, wait for a new Odyle.")),
             CharacterFact.Unsupported => (T("The server of {0} is not supported yet", facts.CharacterName), T("Its Odyle is not saved until an update adds the server.")),
             _ => (T("The game has not said yet which one you play"), T("It does after a teleport, a channel change or a login.")),
         },

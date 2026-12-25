@@ -1815,7 +1815,8 @@ public partial class MainWindow : Window
         : attribution.Named is { Identity: var identity } && GameIdentity.ServerOf(identity.ServerId).Server is null ? CharacterFact.Unsupported
         : api is null ? CharacterFact.Named
         : connection.CharacterRefused is { } refusal && refusal.Key == attribution.GameKey ? CharacterFact.Refused
-        : pendingIdentity is not null && api.BusyUntil <= now ? CharacterFact.Unsaved : CharacterFact.Saving;
+        // In an outage the server's step says what is wrong; the character only waits for it.
+        : connection.Unsaved == attribution.GameKey && !link.NeedsReconnect && api.BusyUntil <= now ? CharacterFact.Unsaved : CharacterFact.Saving;
     private bool Paired => api is not null || Offline || link.Attempt > 0 && link.Endpoint.Length > 0;
     // The heartbeat runs from the first session on; a connection that failed is made again with the next one (NeedsReconnect).
     // failure: why the last reading was not saved, while there is one.
@@ -2140,7 +2141,14 @@ public partial class MainWindow : Window
         }
         if (attribution.OwnerKey != attribution.DetectedKey || CurrentCharacter is not Character character)
         {
-            SetReaderState(ReaderState.Listening, T("This character's server is not supported, so it is not saved.")); RenderHero(); return;
+            SetReaderState(ReaderState.Listening, CharacterNow(DateTimeOffset.UtcNow) switch
+            {
+                CharacterFact.Refused => T("The server refused this character: {0}", connection.CharacterRefused!.Value.Message.TrimEnd('.')),
+                CharacterFact.Unsupported => T("This character's server is not supported, so it is not saved."),
+                CharacterFact.Unsaved => T("The server has not saved this character"),
+                _ => T("Saving…"),
+            });
+            RenderHero(); return;
         }
         if (DateTimeOffset.UtcNow < publishBlockedUntil) return;
         // A fresh snapshot of the value already saved (reconnect, channel change) is live again.
@@ -2269,7 +2277,7 @@ public partial class MainWindow : Window
                     RenderHero(); return;
                 }
                 var saved = await api.SaveCharacterAsync(identity.CharacterName, identity.Server, identity.Region);
-                currentCharacterId = saved.Id; attribution.DetectedKey = key; connection.CharacterRefused = null; await ReloadAsync();
+                currentCharacterId = saved.Id; attribution.DetectedKey = key; connection.CharacterRefused = null; connection.SaveAsked = connection.Unsaved = ""; await ReloadAsync();
                 Log.Info($"{identity.CharacterName} · {identity.Server} is saved to the account."); Status("");
             }
             if (attribution.OdyleMissingKey == key) _ = MarkNoOdyleAsync();
@@ -2293,7 +2301,11 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             // Offline or busy: the game does not name the character again until the next login, so try after the next heartbeat.
-            if (error is HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } or TaskCanceledException) pendingIdentity = (next, identity, said);
+            if (error is HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError } or TaskCanceledException)
+            {
+                pendingIdentity = (next, identity, said);
+                if (connection.SaveAsked == ReaderAttribution.KeyOf(identity)) connection.Unsaved = connection.SaveAsked;
+            }
             // Anything else is an answer: asked the same again, the server says the same (a 31st character, say).
             else if (attribution.DetectedKey != ReaderAttribution.KeyOf(identity)) connection.CharacterRefused = (ReaderAttribution.KeyOf(identity), Describe(error));
             Status(T("Could not save the detected character: {0}", Describe(error)));
@@ -2732,6 +2744,8 @@ public partial class MainWindow : Window
     {
         if (api is not { } current) return;
         var session = await link.RenewSessionAsync(current);
+        // After an outage the character is asked for anew.
+        connection.SaveAsked = connection.Unsaved = "";
         activeCharacterId = ""; publishedTotal = -1; publishFailure = null; publishBlockedUntil = DateTimeOffset.MinValue;
         Log.Info("Started a new publisher session."); NoteServerVersion(); Status(""); NoteReaderPause(session.ReaderPaused); NoteShareLocation(session.ShareLocation); NotePvpStats(session.PvpStats); NoteShareTeammates(session.ShareTeammates);
         if (readerPaused) await FollowReaderPauseAsync();
@@ -2777,7 +2791,7 @@ public partial class MainWindow : Window
             // Key counts waiting for their owner or for a retry are looked at with each heartbeat too.
             ScheduleKeys();
             if (busyShown || StatusLabel.Text == T("Server busy · retrying now.")) { busyShown = false; Status(""); }
-            if (pendingIdentity is { } retry) { pendingIdentity = null; _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character", () => NamedAsync(retry.Capture, retry.Identity, retry.Said))); }
+            if (pendingIdentity is { } retry) { pendingIdentity = null; connection.SaveAsked = ReaderAttribution.KeyOf(retry.Identity); _ = Dispatcher.BeginInvoke(async () => await Guarded("Saving the named character", () => NamedAsync(retry.Capture, retry.Identity, retry.Said))); }
         }
         // With a device key the request already signed in again; still 401 means the pairing
         // ended (Disconnect elsewhere, Sign out everywhere, the PC removed on the dashboard).

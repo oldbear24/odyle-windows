@@ -112,7 +112,7 @@ static class WatchChecks
         var e = new Evening(); e.Play(1); e.Facts = e.Facts with { Character = CharacterFact.Loading }; e.Play(2);
         Check(e.Told.Count == 0 && e.Is(StepKind.Character).StartsWith("Waits: The game is loading", StringComparison.Ordinal), "a loading screen: " + e.Is(StepKind.Character));
         e.Facts = e.Facts with { Character = CharacterFact.Silent }; e.Play(6);
-        Check(e.Told is [{ Title: "Your Odyle is not being saved", Text: "The game does not say which character you play · since 12:03.\nA teleport, a channel change or a new login helps." }], "a character the game does not name: " + e.Said);
+        Check(e.Told is [{ Title: "Your Odyle is not being saved", Text: "The game does not say which character you play · since 12:03.\nA teleport, a channel change or a new login helps. After a game update, wait for a new Odyle." }], "a character the game does not name: " + e.Said);
         e.Facts = e.Facts with { Character = CharacterFact.Unsupported }; e.Tick(1); Check(e.Watch.Failing?.Text == "The server of TestHero is not supported yet", "a server the app does not know: " + e.Is(StepKind.Character));
     }
     // A timeout now and then is nothing; a server that is gone is told once, and again only after it was back.
@@ -292,6 +292,24 @@ static class WatchChecks
                                 Check(step.Text.Length > 0 && (step.State != StepState.Fails || step.Help.Length > 0) && step.Name.Length > 0, $"{language} {capture} {server} {character}: {step.Kind} {step.Text}");
                         }
             }
+            // No warning is longer than what Windows shows of it, also with the longest date and every message of the server.
+            var longest = "";
+            foreach (var language in new[] { "en", "cs" })
+            {
+                Localizer.Use(language, null, System.Globalization.CultureInfo.GetCultureInfo(language == "cs" ? "cs-CZ" : "en-GB"));
+                void Measure(Func<ReaderFacts, ReaderFacts> fails)
+                {
+                    var e = new Evening(); e.Facts = e.Facts with { CharacterName = "Sixteenletters16", Missing = new(true, "Some game accelerator service") }; e.Play(0.1); e.Facts = fails(e.Facts) with { Quiet = true }; e.Play(5.1);
+                    var (title, text) = e.Watch.Notice(e.Watch.Interrupted!, e.Clock.AddDays(10)); if (text.Length > longest.Length) longest = text;
+                    Check(title.Length <= TrayText.TitleLimit && text.Length <= TrayText.TextLimit, $"{language}: {title.Length}, {text.Length} characters: {text}");
+                }
+                foreach (var capture in Enum.GetValues<CaptureFact>().Where(c => c > CaptureFact.Works)) Measure(f => f with { Capture = capture });
+                foreach (var character in new[] { CharacterFact.Silent, CharacterFact.Unsupported, CharacterFact.Unsaved }) Measure(f => f with { Character = character });
+                foreach (var server in new[] { ServerFact.Unreachable, ServerFact.Trouble, ServerFact.Outdated }) Measure(f => f with { Server = server });
+                foreach (var message in LocalizationChecks.ServerMessages) { Measure(f => f with { Character = CharacterFact.Refused, CharacterRefusal = Localizer.T(message) }); Measure(f => f with { Server = ServerFact.Refused, Refusal = Localizer.T(message) }); }
+                Measure(f => f with { TwoClients = true }); Measure(f => f with { Connected = false }); Measure(f => f with { GivenUp = true }); Measure(f => f with { GameAdapterDown = true }); Measure(f => f with { ReadHere = false, NamedSinceLogin = 3 });
+            }
+            Console.WriteLine($"The longest warning has {longest.Length} characters.");
             var cs = new Evening(); cs.Play(11);
             Check(cs.Step(StepKind.Reading).Text == "825 Odyle · od 12:00 beze změny, čtečka funguje" && cs.Step(StepKind.Capture).Text == "Čte 3 síťové adaptéry", "in Czech: " + cs.Step(StepKind.Reading).Text);
             cs.Facts = cs.Facts with { Server = ServerFact.Unreachable, Adapters = 5 }; cs.Play(6);

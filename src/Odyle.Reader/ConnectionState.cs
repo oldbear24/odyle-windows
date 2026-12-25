@@ -84,6 +84,9 @@ public sealed class ConnectionState
     public bool UpdateTold;
     // The character this server did not take, by its key in the game (ReaderAttribution.KeyOf), and why; until it takes one.
     public (string Key, string Message)? CharacterRefused;
+    // A character that could not be saved is asked for again once a heartbeat was answered (SaveAsked, its key). When that
+    // fails too, the server works and does not save it (Unsaved); a failure alone may be the start of an outage.
+    public string SaveAsked = "", Unsaved = "";
     // When the server's game servers were last asked for (the first character named on the connection),
     // and whether that answer was read.
     public DateTimeOffset ServersAskedAt = DateTimeOffset.MinValue;

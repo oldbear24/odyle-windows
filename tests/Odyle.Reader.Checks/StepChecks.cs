@@ -181,8 +181,14 @@ static partial class ReaderChecks
         server.CharacterRefusal = Full; await Switch(51, "Extra");
         Check(Step() is { State: StepState.Fails, Help: "Odyle tries again after a teleport, a channel change or a login." } && Step().Text == "The server refused this character: " + Full.TrimEnd('.') && window.Watch.Steps[(int)StepKind.Server].State == StepState.Works, "a 31st character: " + Step().Text);
         await w.Play(310); Check(Notice(window) is { Title: "Your Odyle is not being saved" } told && told.Text.StartsWith("The server refused this character: You can keep up to 30", StringComparison.Ordinal), "is told: " + Notice(window));
+        // The reader line, which the tray's menu and the report show, gives the server's reason too.
+        window.Attribution.OwnerKey = window.Attribution.GameKey; Field("publishBlockedUntil").SetValue(window, DateTimeOffset.MinValue); await (Task)Call(window, "PublishLatestAsync")!; Call(window, "TrayMenuOpening");
+        Check(Control<TextBlock>(window, "PacketStateLabel").Text == "The server refused this character: " + Full.TrimEnd('.') && ((string)TrayItem(window, "Status").GetType().GetProperty("Text")!.GetValue(TrayItem(window, "Status"))!).StartsWith("The server refused this character: You can keep", StringComparison.Ordinal) && ((string)Call(window, "DiagnosticsReport")!).Contains("Listening · The server refused this character: You can keep"), "the reader line says why: " + Control<TextBlock>(window, "PacketStateLabel").Text);
+        var known = window.Attribution.Named!.Value; window.Attribution.Named = (known.Capture, known.Identity with { ServerId = 2399 }); await (Task)Call(window, "PublishLatestAsync")!; Check(Control<TextBlock>(window, "PacketStateLabel").Text == "This character's server is not supported, so it is not saved.", "a server the app does not know keeps its line: " + Control<TextBlock>(window, "PacketStateLabel").Text); window.Attribution.Named = known;
         server.CharacterRefusal = null; await Switch(52, "Newcomer"); Check(Step().State == StepState.Works, "another one it takes: " + Step().Line);
-        server.CharacterRefusal = "Something went wrong."; server.CharacterStatus = HttpStatusCode.InternalServerError; await Switch(53, "Later"); Check(Step().Text == "The server has not saved this character", "a server error is asked again: " + Step().Text);
+        server.CharacterRefusal = "Something went wrong."; server.CharacterStatus = HttpStatusCode.InternalServerError; await Switch(53, "Later"); Check(Step().State == StepState.Waits, "one failure may be an outage: " + Step().Text);
+        await (Task)Call(window, "PulseAsync")!; await Until(() => Conn(window).Unsaved.Length > 0, 100); await w.Play(1); Check(Step().Text == "The server has not saved this character" && Step(StepKind.Server).State == StepState.Works, "a server that answers and does not save it: " + Step().Text);
+        window.Attribution.OwnerKey = window.Attribution.GameKey; await (Task)Call(window, "PublishLatestAsync")!; Check(Control<TextBlock>(window, "PacketStateLabel").Text == "The server has not saved this character", "and the reader line: " + Control<TextBlock>(window, "PacketStateLabel").Text);
         server.CharacterRefusal = null; Field("pendingIdentity").SetValue(window, null); await Switch(54, "Newcomer");
         // The refusal of a reading that is not sent any more: the character played now has none.
         server.Refusal = "Outdated reading."; Field("publishBlockedUntil").SetValue(window, DateTimeOffset.MinValue); await Raise(w.Capture!, "Candidate", Changed(490)); await (Task)Call(window, "PublishLatestAsync")!; await w.Play(1); Check(Step(StepKind.Server).Text.StartsWith("The server refused the reading", StringComparison.Ordinal), "a refused reading: " + Step(StepKind.Server).Text);
@@ -193,6 +199,30 @@ static partial class ReaderChecks
             window.Link.Failed(error); await w.Play(1); Check(Step(StepKind.Server).Text == text, error.Message + ": " + Step(StepKind.Server).Text);
         }
         window.Link.ScheduleRetry(new HttpRequestException("Something went wrong.", null, HttpStatusCode.ServiceUnavailable), DateTimeOffset.UtcNow); window.Link.Drop(); await w.Play(1); Check(Step(StepKind.Server).Text == "The server has a problem", "also at the start: " + Step(StepKind.Server).Text); window.Link.StopRetrying();
+    }
+    // The server or the internet is down before, during and after a character switch: the server is what does not work, never
+    // the character, which only waits for it; once it is back the character is saved.
+    static async Task OutageStepScenario(MainWindow window)
+    {
+        var server = new FakeServer { Refusal = null }; using var w = await Watched(window, server); var publishDelay = (DispatcherTimer)Field("publishDelay").GetValue(window)!; var id = 60UL; await w.Play(2);
+        ReaderStep Step(StepKind kind) => window.Watch.Steps[(int)kind];
+        async Task Settle() { await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle); publishDelay.Stop(); await w.Play(1); }
+        async Task Beat() { await (Task)Call(window, "PulseAsync")!; await Settle(); }
+        async Task Switch() { id++; await Raise(w.Capture!, "CharacterChanged", id); await Raise(w.Capture!, "Candidate", Loaded(500)); await Raise(w.Capture!, "IdentityObserved", new GameIdentity(id, "Other" + (char)('a' + (int)(id - 60)), 2304, "Lumiel", "GLOBAL_EU")); await Settle(); }
+        foreach (var (status, text, help) in new (HttpStatusCode?, string, string)[] { (null, "The server does not answer", "Check your internet connection. Odyle keeps trying, and your pairing stays."), (HttpStatusCode.BadGateway, "The server has a problem", "Odyle keeps trying.") })
+        {
+            void Named(string when) => Check(w.Failing == text && Step(StepKind.Character).State == StepState.Waits && Step(StepKind.Character).Text.StartsWith("Other", StringComparison.Ordinal) && w.Tile.StartsWith(text + ". " + help, StringComparison.Ordinal), $"{when} ({status}): {w.Failing} / {Step(StepKind.Character).Text} / {w.Tile}");
+            async Task Told(string when) { ClearNotice(window); await w.Play(310); Check(Notice(window) is { } told && told.Text.StartsWith(text + " · since ", StringComparison.Ordinal) && told.Text.EndsWith("\n" + help, StringComparison.Ordinal), $"the warning, {when} ({status}): {Notice(window)}"); }
+            async Task Back(string when) { server.Down = false; await Beat(); await Until(() => window.Attribution.Playing, 100); await Settle(); Check(Step(StepKind.Character).State == StepState.Works && Step(StepKind.Server).State == StepState.Works, $"the server is back, {when} ({status}): {StepsOf(window)}"); await w.Play(90); }
+            server.DownStatus = status;
+            // Before the switch.
+            server.Down = true; await Beat(); await Switch(); Named("down before the switch"); await Beat(); Named("and tried again"); await Told("down before the switch"); await Back("down before the switch");
+            // With the switch: until a heartbeat says so nothing fails, least of all the character.
+            server.Down = true; await Switch(); Check(Step(StepKind.Character).State == StepState.Waits && window.Watch.Interrupted is null, $"the first failure ({status}): {w.Failing}"); await Beat(); Named("down with the switch"); await Told("down with the switch"); await Back("down with the switch");
+            // After it, and after the server did not save the character for a reason of its own.
+            server.CharacterRefusal = "Something went wrong."; server.CharacterStatus = HttpStatusCode.InternalServerError; await Switch(); await Beat(); await Until(() => Conn(window).Unsaved.Length > 0, 100); await w.Play(1); Check(w.Failing == "The server has not saved this character", "a server that works and does not save: " + w.Failing);
+            server.Down = true; await Beat(); Named("down after the switch"); await Told("down after the switch"); server.Down = false; await (Task)Call(window, "ReconnectAsync")!; await w.Play(1); Check(Step(StepKind.Character).State == StepState.Waits && window.Watch.Interrupted is null, "after an outage it is asked for anew first: " + w.Failing); server.CharacterRefusal = null; await Back("down after the switch");
+        }
     }
     // A game patch that leaves the frames whole: a login that names nobody, and logins that name everybody without Odyle.
     static async Task PatchStepScenario(MainWindow window)

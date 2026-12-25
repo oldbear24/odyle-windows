@@ -11,7 +11,7 @@ static class LocalizationChecks
 {
     // English messages of the backend (odyle-dashboard backend/odyle) and PocketBase that
     // reach the app's status lines through T(error.Message).
-    static readonly string[] ServerMessages = [
+    internal static readonly string[] ServerMessages = [
         "Request could not be completed.", "Something went wrong.", "Something went wrong while processing your request.", "The request requires valid record authorization token.",
         "Too Many Requests.", "The requested resource wasn't found.", "You are not a member of this room.", "This character no longer exists.", "This character belongs to another account.",
         "Publisher session expired. Reconnect.", "Publisher session changed. Reconnect your client.", "This run is no longer planned.", "Viewers cannot join runs.", "The room owner turned planned runs off.", "Pick a character you share in this room.", "This task no longer exists.", "This task belongs to another account.",

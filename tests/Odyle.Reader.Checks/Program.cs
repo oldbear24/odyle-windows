@@ -132,6 +132,7 @@ static partial class ReaderChecks
         Add("interruption-npcap", InterruptionWithoutNpcapScenario);
         Add("steps-server", ServerStepScenario);
         Add("steps-character", CharacterStepScenario);
+        Add("steps-outage", OutageStepScenario);
         Add("steps-patch", PatchStepScenario);
         Add("steps-report", ReportScenario);
         AddStatic("unpair", UnpairScenario);
@@ -800,12 +801,15 @@ static partial class ReaderChecks
         public string? Refusal = PartyApi.AdapterRefused;
         public bool? Paused;
         // What the server answers to a character it does not save, and with which status.
+        // Down: nothing answers, or everything with DownStatus.
+        public bool Down; public HttpStatusCode? DownStatus;
         public string? CharacterRefusal; public HttpStatusCode CharacterStatus = HttpStatusCode.BadRequest;
         const string Saved = """{"id":"c9","user":"u","characterName":"Newcomer","server":"Lumiel","region":"GLOBAL_EU","value":0,"confirmed":false,"valid":false,"lastReadingAt":""}""";
         const string Read = """{"id":"c9","user":"u","characterName":"Newcomer","server":"Lumiel","region":"GLOBAL_EU","value":15,"confirmed":true,"valid":true,"lastReadingAt":"2026-10-15 12:00:00.000Z"}""";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var route = request.RequestUri!.AbsolutePath;
+            if (Down) return DownStatus is { } answer ? Task.FromResult(new HttpResponseMessage(answer) { Content = new StringContent("{}", Encoding.UTF8, "application/json") }) : throw new HttpRequestException("No such host is known.");
             if (route == "/api/odyle/report") { Reports++; LastReport = request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult(); }
             if (route == "/api/odyle/notifications") LastNotifications = request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult();
             if (route == "/api/odyle/plan") LastPlan = request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult();
@@ -817,6 +821,7 @@ static partial class ReaderChecks
                 "/api/collections/characters/records" => (HttpStatusCode.OK, $$"""{"items":[{{Saved}}]}"""),
                 "/api/odyle/rooms" => (HttpStatusCode.OK, $$"""{"rooms":[],"odylePerCube":40,"announcement":null{{pause}}}"""),
                 "/api/odyle/heartbeat" => (HttpStatusCode.OK, $$"""{"serverNow":"2026-10-15 20:00:00.000Z"{{pause}}}"""),
+                "/api/odyle/session" => (HttpStatusCode.OK, """{"sessionId":"s","sequence":0}"""),
                 "/api/odyle/report" when Paused == true => (HttpStatusCode.ServiceUnavailable, System.Text.Json.JsonSerializer.Serialize(new { message = PartyApi.ReadersPaused, data = new { } })),
                 "/api/odyle/report" when Refusal is { } message => (HttpStatusCode.BadRequest, System.Text.Json.JsonSerializer.Serialize(new { message, data = new { } })),
                 "/api/odyle/report" => (HttpStatusCode.OK, $$"""{"character":{{Read}}}"""),
