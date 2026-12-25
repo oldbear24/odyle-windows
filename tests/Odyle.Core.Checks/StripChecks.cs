@@ -59,6 +59,12 @@ static class StripChecks
         var one = Show(new("r2")); Check(Names(one) == "Lumina Zed" && Mates(one)[0].Cubes == "2 cubes" && Mates(Show(new()))[0].Cubes == "4 cubes", "one room, at its cost: " + Names(one));
         Check(Names(Show(new("gone"))) == Names(Show(new())), new StripOptions(null).Whose([evening]) == "", new StripOptions("r1").Whose([]) == "", new StripOptions(StripOptions.Party).Whose([]) == StripOptions.Party, "a room that is gone, or a file without one, is everyone");
         var party = Show(new(StripOptions.Party)); Check(Names(party) == "Lumina" && party is { Note: "", OwnParty: not null }, "your party, not the rest of its force: " + Names(party));
+        // A player of your party whose reader went quiet is still in it, and shows or not as everybody else who is not live.
+        var quiet = M(C("s1", "s", "Sol", 500, ours, seen: 60)); var room = Rooms(ours)[0]; var held = Facts(ours, [room with { Members = [.. room.Members, quiet] }]);
+        Check(Mates(Show(new(StripOptions.Party), held)) is [{ Name: "Lumina", Live: true }, { Name: "Sol", Live: false }], "your party with its player who is not live: " + Names(Show(new(StripOptions.Party), held)));
+        Check(Names(Show(new(StripOptions.Party, Stale: false), held)) == "Lumina" && Show(new(StripOptions.Party), Facts(ours, [room with { Members = [room.Members[0], quiet] }])) is { Note: "" } last && Names(last) == "Sol", "unless those are off, and one alone needs no note");
+        // Two of a player's characters are on: the one in your party is listed, whichever is listed first.
+        var two = new RoomMember("mt", "x", "reporter", "x", [C("x1", "x", "Xan", 900, new("p7")), C("x2", "x", "Xia", 80, ours)]); var both = Names(Show(new(StripOptions.Party), Facts(ours, [room with { Members = [.. room.Members, two] }]))); Check(both == "Lumina Xia", "a player with two characters: " + both);
         Check(Show(new(StripOptions.Party), Facts()) is { Note: "Odyle knows of no party of yours in the game." } none && Names(none) == "" && none.NoteHint.StartsWith("The game tells it when a party forms or changes.", StringComparison.Ordinal), "no known party says so");
         Check(Show(new(StripOptions.Party), Facts(new(Force: "f1"))).Note == "Odyle knows of no party of yours in the game.", "a force alone is no party");
         Check(Show(new(StripOptions.Party), Facts(new("p9"))) is { Note: "Nobody else of your party is online in your rooms.", NoteHint: "" }, "a party of strangers says that");

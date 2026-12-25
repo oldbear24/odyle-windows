@@ -33,10 +33,10 @@ public static class CompactStrip
     // however many rooms show it: live ones first, then the most Odyle, with the players of one
     // party or force in the game together, yours first. Like the card's party list, offline
     // characters and your own are left out; Own is your row's band. whose: all your rooms ("") or one of them, or your
-    // party in the game (StripOptions.Whose); stale: with the ones that are not live.
+    // party in the game (StripOptions.Whose), also its players who are not live; stale: with the ones that are not.
     public static (Mate[] Mates, int More, Band Own) Mates(IEnumerable<RoomSnapshot> snapshots, string accountId, DateTimeOffset now, int perCube, int limit = MateLimit, string whose = "", bool stale = true)
     {
-        var all = snapshots.ToArray(); var seen = new HashSet<string>(); var found = new List<(Mate Mate, string User, GameGroup? Group)>(); var party = whose == StripOptions.Party;
+        var all = snapshots.ToArray(); var seen = new HashSet<string>(); var found = new List<(Mate Mate, string User, GameGroup? Group)>(); var mine = GameBands.Own(all, accountId, now); var party = whose == StripOptions.Party;
         foreach (var snapshot in all)
         {
             if (whose.Length > 0 && !party && snapshot.Room.Id != whose) continue;
@@ -44,14 +44,14 @@ public static class CompactStrip
             foreach (var member in snapshot.Members.Where(m => m.User != accountId))
                 foreach (var c in member.Characters.Where(c => c.Shared ?? true))
                 {
+                    if (party && (mine?.Party is not { Length: > 0 } ours || c.GameGroup?.Party != ours)) continue;
                     var state = Readiness.Of(c, now);
                     if ((state == Presence.Live || stale && state == Presence.Stale) && seen.Add(c.Id.Length > 0 ? c.Id : member.User + "|" + c.CharacterName))
                         found.Add((new(c.CharacterName, c.Value, c.Value / cost, state == Presence.Live, member.DisplayName, c.Location), member.User, state == Presence.Live ? c.GameGroup : null));
                 }
         }
         var ordered = found.OrderByDescending(f => f.Mate.Live).ThenByDescending(f => f.Mate.Value).ToArray();
-        var (own, rows) = GameBands.Arrange(ordered, f => (f.User, f.Group), accountId, GameBands.Own(all, accountId, now));
-        if (party) rows = [.. rows.Where(r => r.Band.YourParty)];
+        var (own, rows) = GameBands.Arrange(ordered, f => (f.User, f.Group), accountId, mine);
         return (rows.Take(limit).Select(r => r.Item.Mate with { Band = r.Band }).ToArray(), Math.Max(0, rows.Length - limit), own);
     }
 
