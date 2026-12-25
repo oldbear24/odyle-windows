@@ -490,7 +490,7 @@ public partial class MainWindow : Window
             if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
             RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
         }
-        RenderRunChip(); RenderDiscord();
+        RenderRunChip(); RenderDiscord(); FollowUnnamed();
     }
     // A list's rows are replaced only when they show something else: a render that changes nothing keeps the
     // list's items, and the tooltip open on one of them stays open (#84).
@@ -548,6 +548,7 @@ public partial class MainWindow : Window
             : !connected ? T("Open settings to pair with the dashboard.")
             // The operators' announcement, when there is one, says why; it moves into the card meanwhile.
             : readerPaused ? (announcement is { } reason ? T("Paused by the server · {0}", reason.Text) : T("Paused by the server · reading resumes by itself when the operators allow it again."))
+            : Unnamed ? T("Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps.")
             : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character within a few minutes, or at once after a relog or channel change.") : T("Waiting for the game to name the character."))
             : reading is not null ? (connection.AdapterOutdated ? OutdatedHint : publishFailure ?? "")
             // The game's snapshot of the named character has no Odyle record; it is thought to unlock at level 22.
@@ -574,7 +575,7 @@ public partial class MainWindow : Window
         var owned = reading is not null && attribution.OwnerSaved;
         if (api is null) SetPill("Faint", "Muted", T("Offline"));
         else if (readerPaused) SetPill("Amber", "Amber", T("Paused"));
-        else if (reading is not null && publishFailure is not null) SetPill("Rose", "Rose", T("Not saved"));
+        else if (reading is not null && (publishFailure is not null || Unnamed)) SetPill("Rose", "Rose", T("Not saved"));
         else if (owned && activeCharacterId.Length > 0) SetPill("Mint", "Mint", T("Live"), live: true);
         // A snapshot waits for the loading screen to end before the game names its character.
         else if (reading is not null) SetPill("Amber", "Amber", DateTimeOffset.UtcNow - attribution.LatestAt < TimeSpan.FromSeconds(attribution.NameDue ? 30 : 6) ? T("Sending") : T("Stale"));
@@ -2007,7 +2008,27 @@ public partial class MainWindow : Window
     // What the heartbeat tells the backend's reader health about this PC's reader.
     private string ReaderStatus() =>
         readerPaused ? "paused" : attribution.TwoClients ? "two-clients" : capture is null ? (npcapTimer.IsEnabled ? "npcap" : "stopped")
-        : readerState switch { ReaderState.Waiting => "waiting", ReaderState.Midstream => "midstream", ReaderState.Problem => "problem", ReaderState.Live => "reading", _ => attribution.ConnectionRead ? "reading" : "listening" };
+        : readerState switch { ReaderState.Waiting => "waiting", ReaderState.Problem => "problem", _ when Unnamed => "listening", ReaderState.Midstream => "midstream", ReaderState.Live => "reading", _ => attribution.ConnectionRead ? "reading" : "listening" };
+    // The game loaded a character and has not said for two minutes who it is (ReaderAttribution.Unnamed): the reading is
+    // saved to nobody, never guessed. The card says so, the rooms no longer call the character's last value live, and the
+    // heartbeat reports "listening", which after ten minutes counts for the operators' alert (a game patch, most likely).
+    // It ends by itself with the next name. Looked at every second and before each heartbeat.
+    private bool Unnamed => capture is not null && attribution.Unnamed(Moments.Now);
+    private bool unnamedShown;
+    private TimeSpan unnamedLogged;
+    private void FollowUnnamed()
+    {
+        var unnamed = Unnamed;
+        if (unnamed) _ = InvalidateActiveAsync();
+        if (unnamed == unnamedShown) return;
+        unnamedShown = unnamed;
+        if (unnamed && unnamedLogged != attribution.LoadingSince)
+        {
+            unnamedLogged = attribution.LoadingSince;
+            Log.Warn("The game loaded a character but has not said which one for two minutes; what is read is not saved until it does.");
+        }
+        RenderHero();
+    }
     // Two game clients run on this PC: nothing is read or published until one closes, and the live reading turns
     // stale meanwhile.
     private void OnTwoClients()
@@ -2035,7 +2056,8 @@ public partial class MainWindow : Window
             // Without any identity this run (a start after login) the game names the character when it
             // repeats its identity every few minutes, or at once at a relog or channel change; after a
             // snapshot it names it by itself once the loading screen ends. The card's caption says which.
-            SetReaderState(ReaderState.Listening, T("Listening to AION2")); RenderHero(); return;
+            if (!GameClosed) SetReaderState(ReaderState.Listening, T("Listening to AION2"));
+            RenderHero(); return;
         }
         if (attribution.OwnerKey != attribution.DetectedKey || CurrentCharacter is not Character character)
         {
@@ -2126,7 +2148,7 @@ public partial class MainWindow : Window
     // name tried again, so it only takes what the game had sent by then (ReaderAttribution).
     private async Task NamedAsync(PacketCapture next, GameIdentity identity, TimeSpan said)
     {
-        attribution.NamesWaiting++;
+        attribution.Heard(said);
         await operations.WaitAsync();
         try
         {
@@ -2236,7 +2258,7 @@ public partial class MainWindow : Window
     private void OnLocation(PacketCapture source, GameLocation location)
     {
         if (capture != source || attribution.TwoClients) return;
-        if (location.Source == GameLocation.Load) attribution.LoadedAt = Moments.Now;
+        if (location.Source == GameLocation.Load) attribution.Loaded(Moments.Now);
         if (locations.Observe(location, Moments.Now) is { } report) _ = SendLocationAsync(report);
     }
     // Paused readers, an expired session, no connection: the position is dropped, and the next one is tried.
@@ -2662,6 +2684,7 @@ public partial class MainWindow : Window
                 if (alive) { if (SendsAgain) await PublishCoreAsync(); }
                 else if (activeCharacterId.Length > 0) { await InvalidateActiveAsync(); SetReaderState(ReaderState.Stale, T("No readable game packets for 20 seconds · the last value read here is stale.")); RenderHero(); }
             }
+            FollowUnnamed();
             var answer = await api.HeartbeatAsync(link.SessionId, activeCharacterId.Length > 0 ? activeCharacterId : null, ReaderStatus(), gameVersion); link.LastTick = DateTimeOffset.UtcNow;
             if (Readiness.Parse(answer.ServerNow) is { } server) serverOffset = server - link.LastTick;
             // A server updated while the app runs says so within one heartbeat.

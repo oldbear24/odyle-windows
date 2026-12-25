@@ -62,6 +62,7 @@ public static class Czech
         ["Stale"] = "Starší", ["stale"] = "starší", ["Listening"] = "Poslouchá", ["No character"] = "Bez postavy", ["Saved"] = "Uloženo", ["No reading"] = "Bez hodnoty",
         ["Open settings to pair with the dashboard."] = "Otevři nastavení a spáruj aplikaci s dashboardem.",
         ["The game names the character within a few minutes, or at once after a relog or channel change."] = "Hra postavu pojmenuje během několika minut, nebo hned po novém přihlášení či změně kanálu.",
+        ["Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps."] = "Neuloženo · hra neřekla, za kterou postavu hraješ. Pomůže teleport, změna kanálu nebo nové přihlášení.",
         ["Waiting for the game to name the character."] = "Čekám, až hra postavu pojmenuje.",
         ["Log into a character · it is detected automatically."] = "Přihlas se na postavu · pozná se automaticky.",
         ["No Odyle on {0} yet · it may unlock at level 22."] = "{0} zatím nemá Odyle · možná se odemkne na úrovni 22.",

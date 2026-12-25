@@ -1,7 +1,10 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Odyle.Core;
 using Odyle.Reader;
@@ -28,6 +31,8 @@ static partial class ReaderChecks
     sealed class TwoCharacters : HttpMessageHandler
     {
         public readonly List<string> Sent = [], Counts = [], Groups = [], Places = [];
+        public readonly List<(string Reader, string? Live)> Beats = [];
+        public int Ended;
         public TaskCompletionSource? Hold;
         public HttpStatusCode Character = HttpStatusCode.OK;
         public int CharacterRequests;
@@ -50,6 +55,8 @@ static partial class ReaderChecks
                 case "/api/odyle/keys": Counts.Add(Id() + " " + root.GetProperty("keys").GetRawText()); return Json(HttpStatusCode.OK, "{}");
                 case "/api/odyle/game-group": Groups.Add(Id() + " " + root.GetProperty("party").GetString()); return Json(HttpStatusCode.OK, "{}");
                 case "/api/odyle/location": Places.Add(Id() + " " + root.GetProperty("map").GetInt32()); return Json(HttpStatusCode.OK, """{"shared":true}""");
+                case "/api/odyle/heartbeat": Beats.Add((root.GetProperty("reader").GetString()!, root.GetProperty("characterId").GetString())); return Json(HttpStatusCode.OK, "{}");
+                case "/api/odyle/invalidate": Ended++; return Json(HttpStatusCode.OK, "{}");
                 case "/api/odyle/no-odyle": Sent.Add(Id() + " none"); return Json(HttpStatusCode.OK, "{}");
                 case "/api/collections/characters/records": return Json(HttpStatusCode.OK, $$"""{"items":[{{Saved("a")}},{{Saved("b")}}]}""");
                 case "/api/odyle/rooms": return Json(HttpStatusCode.OK, """{"rooms":[],"odylePerCube":40,"announcement":null}""");
@@ -181,6 +188,114 @@ static partial class ReaderChecks
             publishDelay.Stop(); keysDelay.Stop(); Field("pendingIdentity").SetValue(window, null); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null;
             Field("activeCharacterId").SetValue(window, ""); Field("currentCharacterId").SetValue(window, ""); window.Link.SessionId = ""; window.Link.Api = null;
         }
+    }
+    // The game does not say who plays, as after a patch that changed its name message: the reading is saved to nobody, and
+    // after two minutes the card, the rooms and the operators' health hear of it.
+    static async Task UnnamedScenario(MainWindow window)
+    {
+        const string Caption = "Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps.", Logged = "has not said which one for two minutes";
+        var server = new TwoCharacters(); var publishDelay = (DispatcherTimer)Field("publishDelay").GetValue(window)!;
+        window.Link.Api = new PartyApi("https://party.example", "token", null, server); window.Link.SessionId = "s1"; window.Link.TokenRenewedAt = DateTimeOffset.UtcNow;
+        Field("accountId").SetValue(window, "u"); await (Task)Call(window, "ReloadAsync")!;
+        var capture = await StartInertReader(window); var bytes = typeof(PacketCapture).GetField("gameBytes", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var time = TimeSpan.FromDays(1); Moments.Source = () => time;
+        void Later(double seconds) { time += TimeSpan.FromSeconds(seconds); Call(window, "Tick"); }
+        async Task Load() => await Raise(capture, "LocationObserved", new GameLocation(1110, 10, 20, 30, 0, GameLocation.Load));
+        async Task Enter(int odyle) { Later(1); await Raise(capture, "Candidate", Loaded(odyle)); await Load(); }
+        async Task Name(GameIdentity who) { await Raise(capture, "IdentityObserved", who); await Until(() => ((SemaphoreSlim)Field("operations").GetValue(window)!).CurrentCount == 1, 200); await Task.Delay(30); }
+        async Task<(string Reader, string? Live)> Beat() { bytes.SetValue(capture, (long)bytes.GetValue(capture)! + 1000); window.Link.LastTick = DateTimeOffset.UtcNow; await (Task)Call(window, "PulseAsync")!; return server.Beats[^1]; }
+        string Card() => Control<TextBlock>(window, "ReadingLabel").Text; string State() => Control<TextBlock>(window, "StateText").Text;
+        int Logs() => Log.Tail(100000).Count(l => l.Contains(Logged, StringComparison.Ordinal)); var before = Logs();
+        // The rule of the server's health.go: listening since a heartbeat that said so first, for ten minutes, is stuck.
+        async Task<(double Listening, double Stuck)> Play(double minutes, params double[] teleports)
+        {
+            double listening = -1, stuck = -1; var from = time; var left = new Queue<double>(teleports);
+            for (var at = 0.0; at <= minutes * 60; at += 20)
+            {
+                while (left.TryPeek(out var next) && next * 60 <= at) { left.Dequeue(); await Load(); }
+                var beat = await Beat();
+                if (beat.Reader != "listening") listening = -1; else if (listening < 0) listening = at;
+                if (listening >= 0 && at - listening >= 600 && stuck < 0) stuck = at;
+                if (beat.Reader == "listening") Check(beat.Live is null, "no character is called live while nobody is named");
+                Later(20);
+            }
+            return (listening, stuck);
+        }
+        try
+        {
+            // A normal login: seconds on the loading screen, then the name.
+            await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Enter(300); Later(58);
+            Check(Card() == "Waiting for the game to name the character." && await Beat() is { Reader: "reading" }, "a long loading screen raises nothing: " + Card() + " / " + server.Beats[^1]);
+            await Name(Ayla); Check(await Beat() is { Reader: "reading", Live: "a" } && Card() == "", "named, she is live");
+            // Hours of play with teleports: each load is named.
+            for (var i = 0; i < 6; i++) { Later(1200); await Load(); Later(4); await Name(Ayla); }
+            Check(await Beat() is { Reader: "reading", Live: "a" } && server.Ended == 0 && Logs() == before, "nor do teleports, however long apart");
+            // Names stop while she plays on: the reading was hers and no other character entered, so it stays hers.
+            await Load(); Later(300); await Load(); Later(300); await Raise(capture, "Candidate", Changed(285)); await Until(() => server.Sent.Count == 2, 100);
+            Check(await Beat() is { Reader: "reading", Live: "a" } && server.Sent.SequenceEqual(["a 300", "a 285"]) && Logs() == before, "without a new character her reading stays hers: " + string.Join(", ", server.Sent));
+            // Then somebody enters the world in the same game, unnamed: her last value stops being live after two minutes.
+            await Name(Ayla); await Enter(510); Later(119.5);
+            Check(await Beat() is { Reader: "reading", Live: "a" } && Card() == "Waiting for the game to name the character.", "for two minutes it is a loading screen");
+            await Load(); Later(2);
+            Check(Card() == Caption && State() == "Not saved" && server.Ended == 1 && Logs() == before + 1 && await Beat() is { Reader: "listening", Live: null }, "then it is said, a teleport in between or not: " + State() + " / " + Card() + " / " + server.Ended + " / " + server.Beats[^1]);
+            await Raise(capture, "Status", CaptureStatus.Resyncing, "resync"); Check((string)Call(window, "ReaderStatus")! == "listening", "a resync does not hide it from the operators: " + Call(window, "ReaderStatus"));
+            // A character without Odyle passes by, then the same again; a switch the game reports without a readable name names nobody.
+            await Raise(capture, "SnapshotWithoutOdyle"); Later(5); Check(Card() != Caption, "without a reading there is nothing to save: " + Card()); await Enter(510);
+            await Raise(capture, "CharacterChanged", 2UL); Later(20); await Load(); Later(20);
+            Check(Card() == Caption && await Beat() is { Reader: "listening" } && Logs() == before + 1, "a switch without a name does not end it, and it is logged once: " + Card());
+            await Name(Bram); await Until(() => server.Sent.Count == 3, 100);
+            Check(server.Sent[^1] == "b 510" && Card() == "" && State() == "Live" && await Beat() is { Reader: "reading", Live: "b" }, "the next name ends it, and the reading is Bram's: " + string.Join(", ", server.Sent) + " / " + Card());
+            // The reviewer's replay: the game closed with Odyle open, then a login no name of which can be read.
+            await Raise(capture, "Status", CaptureStatus.Waiting, "closed"); Check(await Beat() is { Reader: "waiting" }, "the game is closed");
+            Later(600); server.Sent.Clear(); await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Enter(480);
+            var (listening, stuck) = await Play(13, 1, 1.9, 5, 9);
+            Check(listening == 140 && stuck == 740 && server.Sent.Count == 0 && Logs() == before + 2, $"the server hears listening after two minutes and counts it ten later, whatever is loaded meanwhile: {listening} s, {stuck} s, " + string.Join(", ", server.Sent));
+            await Name(Ayla); await Until(() => server.Sent.Count == 1, 100); Check(server.Sent.SequenceEqual(["a 480"]) && await Beat() is { Reader: "reading", Live: "a" }, "and a name still saves it");
+            // A name one second before the two minutes, and one after.
+            foreach (var (seconds, told) in new[] { (119, false), (121, true) })
+            {
+                await Raise(capture, "Status", CaptureStatus.Waiting, "closed"); await Raise(capture, "Status", CaptureStatus.Listening, "up"); server.Sent.Clear(); var logs = Logs();
+                await Enter(400 + seconds); Later(seconds); var card = Card(); await Name(Ayla); await Until(() => server.Sent.Count == 1, 100);
+                Check(card == Caption == told && Logs() - logs == (told ? 1 : 0) && server.Sent.SequenceEqual(["a " + (400 + seconds)]) && Card() == "", $"a name after {seconds} s: {card} / " + string.Join(", ", server.Sent));
+            }
+            // A login given up on the loading screen says nothing of the next one.
+            await Raise(capture, "Status", CaptureStatus.Waiting, "closed"); await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Enter(410); Later(30); await Raise(capture, "Status", CaptureStatus.Waiting, "closed"); var quiet = Logs(); await Load();
+            Later(3600); Check(Card() != Caption && await Beat() is { Reader: "waiting" }, "a closed game is not one that names nobody: " + Card());
+            await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Enter(411); Later(6); Check(Card() != Caption, "nor the login after it"); await Name(Ayla); Check(Logs() == quiet, "nothing was logged");
+            // A name that waits behind a slow request was said: the game does name its characters.
+            await Raise(capture, "Status", CaptureStatus.Waiting, "closed"); await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Enter(412);
+            var gate = new TaskCompletionSource(); var slow = (Task)Call(window, "ExecuteAsync", (Func<Task>)(() => gate.Task), true)!; await Raise(capture, "IdentityObserved", Ayla); Later(150);
+            Check(Card() != Caption && Logs() == quiet, "a name still to be handled counts"); gate.SetResult(); await slow; await Until(() => server.Sent[^1] == "a 412", 100);
+        }
+        finally
+        {
+            Moments.Source = Moments.SinceStart; publishDelay.Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null;
+            Field("activeCharacterId").SetValue(window, ""); Field("currentCharacterId").SetValue(window, ""); window.Link.SessionId = ""; window.Link.Api = null;
+        }
+    }
+    static async Task NamesScreenshots(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var language in new[] { "en", "cs" })
+        {
+            Localizer.Use(language); var window = NewWindow(); var time = TimeSpan.FromDays(1); Moments.Source = () => time;
+            try
+            {
+                window.Link.Api = new PartyApi("http://127.0.0.1:8090"); Field("accountId").SetValue(window, "u"); Field("accountName").SetValue(window, "Sample account");
+                Field("characters").SetValue(window, new[] { Own("c1", "TestHero", 390, 0, 0.05) }); Field("currentCharacterId").SetValue(window, "c1"); Call(window, "ShowConnected", true);
+                var capture = await StartInertReader(window); var line = "";
+                new GameStreams(_ => { }, (_, message) => line = message).Feed(new TcpFlow(FlowAddress.FromIPv4([10, 0, 0, 1]), 5000, FlowAddress.FromIPv4([10, 0, 0, 2]), 13328), 9000, 0x18, new byte[] { 1 });
+                await Raise(capture, "Status", CaptureStatus.Midstream, line); File.WriteAllText(Path.Combine(directory, language + "-reader-tooltip.txt"), (string)Control<FrameworkElement>(window, "ReaderChip").ToolTip);
+                await Raise(capture, "Candidate", Changed(380)); Call(window, "RenderHero");
+                Snapshot(window, Path.Combine(directory, language + "-started-in-game.png"));
+                await Raise(capture, "Status", CaptureStatus.Listening, "up"); await Raise(capture, "Candidate", Loaded(510)); await Raise(capture, "LocationObserved", new GameLocation(1110, 1, 2, 3, 0, GameLocation.Load));
+                time += TimeSpan.FromSeconds(121); Call(window, "FollowUnnamed"); Call(window, "RenderHero");
+                Snapshot(window, Path.Combine(directory, language + "-not-named.png"));
+                Call(window, "SetCompact", true, false); Snapshot(window, Path.Combine(directory, language + "-not-named-compact.png"), (int)CompactStrip.Width); Call(window, "SetCompact", false, false);
+            }
+            finally { Moments.Source = Moments.SinceStart; ((DispatcherTimer)Field("publishDelay").GetValue(window)!).Stop(); Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Link.Api = null; await Retire(window); }
+        }
+        Localizer.Use("en");
     }
     // "In play" through a login, in the order the capture sends it: its own report that the game is connected comes once
     // a second, so it can follow the first snapshot (PacketCapture.Report), as can a second connection of the game.
