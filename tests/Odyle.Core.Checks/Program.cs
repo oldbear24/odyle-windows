@@ -31,6 +31,7 @@ run.Add("RunCard", RunCardChecks.Run);
 run.Add("RunPanel", RunPanelChecks.Run);
 run.Add("Roster", RosterChecks.Run);
 run.Add("CompactCard", CompactCardChecks.Run);
+run.Add("Strip", StripChecks.Run);
 run.Add("SharedCases", SharedCaseChecks.Run);
 run.Add("Changelog", ChangelogChecks.Run);
 run.Add("Contract", ContractChecks.Run);

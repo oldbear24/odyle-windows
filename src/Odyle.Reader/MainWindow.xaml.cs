@@ -208,6 +208,10 @@ public partial class MainWindow : Window
         settings.CompactHotkeyInput.SelectedValue = CompactStrip.Hotkeys.Contains(preferences.CompactHotkey) ? preferences.CompactHotkey : CompactStrip.DefaultHotkey;
         settings.CompactHotkeyInput.SelectionChanged += (_, _) => ChooseHotkey(settings.CompactHotkeyInput.SelectedValue as string ?? "");
         UseHotkey(preferences.CompactHotkey);
+        // The kept choice is shown before anything listens: a list that gets its items chooses one by itself.
+        settings.StripLayoutInput.ItemsSource = new LanguageChoice[] { new("row", T("Side by side")), new("column", T("Under each other")) }; RenderStripChoices();
+        foreach (var toggle in new[] { settings.StripCubesToggle, settings.StripTickToggle, settings.StripRunToggle, settings.StripStaleToggle }) toggle.Click += (_, _) => ChooseStrip();
+        settings.StripPlayersInput.SelectionChanged += (_, _) => ChooseStrip(); settings.StripLayoutInput.SelectionChanged += (_, _) => ChooseStrip();
         // Automatic follows the Windows display language; a change applies when the app restarts.
         settings.LanguageInput.ItemsSource = new[] { new LanguageChoice(Automatic, T("Automatic · Windows language")), new("en", "English"), new("cs", "Čeština") };
         settings.LanguageInput.SelectedValue = preferences.Language is "en" or "cs" ? preferences.Language : Automatic;
@@ -584,9 +588,10 @@ public partial class MainWindow : Window
     // Sharing is configured on the dashboard; settings only summarizes it.
     private void RenderRooms()
     {
-        settings.SharingList.ItemsSource = rooms.Length == 0 ? Array.Empty<CharacterSharing>() : characters.Select(c =>
+        var card = Facts(); RenderStripChoices();
+        settings.SharingList.ItemsSource = rooms.Length == 0 ? Array.Empty<CharacterSharing>() : card.Characters.Select(c =>
         {
-            var shared = rooms.Where(r => r.Shares(c.Id)).Select(r => r.Name).ToArray();
+            var shared = card.Rooms.Where(r => r.Shares(c.Id)).Select(r => r.Name).ToArray();
             return new CharacterSharing($"{c.CharacterName} · {c.Server}", shared.Length == 0 ? T("Private in every room") : T("Shared in {0}", string.Join(", ", shared)));
         }).ToArray();
         settings.NoRoomsLabel.Text = characters.Length == 0 ? T("No characters yet · start the reader and log into the game.") : rooms.Length == 0 ? T("No rooms yet · create or join one on the dashboard.") : "";
@@ -805,7 +810,7 @@ public partial class MainWindow : Window
     // Variant C draws no frame around floating chips: the chips of the players the game put with you carry the
     // party's or force's colour on their edge.
     private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleFill"), row.Hint)
-    { Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
+    { Width = Strip.Column ? CompactMate.InColumn : double.NaN, Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
     // The card's character's place, ticking with the clock: what your rooms see of it.
     private void RenderPlace()
     {
@@ -1450,6 +1455,32 @@ public partial class MainWindow : Window
         if (persist) PreferencesStore.Save(preferences = preferences with { StayOnTop = on });
     }
     private void Pin_Click(object sender, RoutedEventArgs e) => SetStayOnTop(!Topmost, persist: true);
+    // What compact mode shows (StripOptions), as Settings chooses it.
+    private StripOptions Strip => preferences.Strip ?? StripOptions.Default;
+    private bool renderingStrip;
+    private void RenderStripChoices()
+    {
+        // An open list keeps its rooms until it closes.
+        if (settings.StripPlayersInput.IsDropDownOpen) return;
+        renderingStrip = true;
+        try
+        {
+            LanguageChoice[] choices = [new("", T("Everyone in my rooms")), new(StripOptions.Party, T("My party in the game")), .. Facts().Rooms.Select(r => new LanguageChoice(r.Id, r.Name))];
+            if (settings.StripPlayersInput.ItemsSource is not LanguageChoice[] listed || !listed.SequenceEqual(choices)) settings.StripPlayersInput.ItemsSource = choices;
+            settings.StripPlayersInput.SelectedValue = Strip.Whose(rooms); settings.StripLayoutInput.SelectedValue = Strip.Column ? "column" : "row";
+            settings.StripCubesToggle.IsChecked = Strip.Cubes; settings.StripTickToggle.IsChecked = Strip.Tick; settings.StripRunToggle.IsChecked = Strip.Run; settings.StripStaleToggle.IsChecked = Strip.Stale;
+        }
+        finally { renderingStrip = false; }
+    }
+    private void ChooseStrip()
+    {
+        if (renderingStrip) return;
+        // A room that is gone for now stays chosen until something else is.
+        var players = settings.StripPlayersInput.SelectedValue as string ?? ""; if (players == Strip.Whose(rooms)) players = Strip.Players ?? "";
+        var chosen = new StripOptions(players, settings.StripLayoutInput.SelectedValue as string == "column", settings.StripCubesToggle.IsChecked == true, settings.StripTickToggle.IsChecked == true, settings.StripRunToggle.IsChecked == true, settings.StripStaleToggle.IsChecked == true);
+        if (chosen == Strip) return;
+        PreferencesStore.Save(preferences = preferences with { Strip = chosen }); RenderCompact();
+    }
     // While you play (W#18), on this PC like stay on top. Fading: while the game's window is in
     // front the card is 60 % opaque (a layered window, so the game shows through), and fully
     // opaque while the pointer is on it; the foreground window is looked at twice a second.
@@ -1544,13 +1575,14 @@ public partial class MainWindow : Window
     {
         if (!compactMode) return;
         var shown = CompactCard.Show(Facts(), new(heroTitle, heroValue, StateText.Text, valueLive, CardClock(), shownRun.Next, nextRunCubes),
-            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: Reading is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect));
+            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: Reading is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect, watch.Interrupted is { } step ? (step.Text, step.Help) : null), Strip);
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
         CompactName.Text = shown.Name; CompactPanel.ToolTip = shown.Hint;
         CompactCubes.Text = shown.Cubes; CompactCubes.Visibility = shown.Cubes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactState.Text = shown.State; CompactState.Visibility = shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompactWords.Visibility = Strip.Cubes || shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Variant C: "+15 1:12" in your pill, and "RUN 2:10:00" under the chips, ticking with the clock.
         static void Count(TextBlock line, CompactCount? count, Brush accent)
         {
@@ -1567,7 +1599,7 @@ public partial class MainWindow : Window
         ShowRows(CompactOwnPartyMates, party is null ? Array.Empty<object>() : CompactEntries(party.Children!, "party", "row"));
         ShowRows(CompactOwnForceMates, force is null ? Array.Empty<object>() : CompactEntries(shown.InForce, "force", party is null ? "row" : "frame"));
         ShowRows(CompactMates, CompactEntries(shown.Rest, "", force is null && party is null ? "" : "frame"));
-        CompactNote.Text = shown.Note; CompactNote.Visibility = shown.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompactNote.Text = shown.Note; CompactNote.ToolTip = shown.NoteHint.Length > 0 ? shown.NoteHint : null; CompactNote.Visibility = shown.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactDivider.Visibility = shown.Divider ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ChooseHotkey(string hotkey)

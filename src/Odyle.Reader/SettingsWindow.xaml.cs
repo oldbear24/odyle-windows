@@ -18,6 +18,12 @@ public partial class SettingsWindow : Window
         if (Environment.OSVersion.Version.Build < 22000) RootBorder.BorderThickness = new Thickness(1);
     }
     private void Window_Closing(object? sender, CancelEventArgs e) { if (!Exiting) { e.Cancel = true; Hide(); } }
+    // An expander's header takes no focus of its own (App.xaml), the expander does: Space and Enter on it open and close it.
+    private void Expander_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.OriginalSource != sender || e.Key is not (Key.Space or Key.Enter)) return;
+        var expander = (System.Windows.Controls.Expander)sender; expander.IsExpanded = !expander.IsExpanded; e.Handled = true;
+    }
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

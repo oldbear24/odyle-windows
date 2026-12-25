@@ -157,6 +157,7 @@ static partial class ReaderChecks
         Add("run-focus", RunFocusScenario);
         Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
+        Add("strip-options", StripOptionsScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
         Add("server-version", ServerVersionScenario);
@@ -751,7 +752,8 @@ static partial class ReaderChecks
         Control<Border>(window, "AutostartOffer").Visibility = Visibility.Collapsed; Call(window, "RenderReaderButton");
         Console.WriteLine("Rendered previews to " + directory);
     }
-    static void Snapshot(Window window, string path, int width = (int)MainWindow.CardWidth)
+    // scale: how many times larger than on a screen at 100 %.
+    static void Snapshot(Window window, string path, int width = (int)MainWindow.CardWidth, int scale = 1)
     {
         var root = (FrameworkElement)window.Content;
         // The window sizes its height to the content; measure it the same way.
@@ -760,9 +762,9 @@ static partial class ReaderChecks
         for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
-        Draw(root, window.Background, width, height, path);
+        Draw(root, window.Background, width, height, path, scale);
     }
-    static void Draw(FrameworkElement root, Brush background, int width, int height, string path)
+    static void Draw(FrameworkElement root, Brush background, int width, int height, string path, int scale = 1)
     {
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
@@ -770,7 +772,7 @@ static partial class ReaderChecks
             context.DrawRectangle(background, null, new Rect(0, 0, width, height));
             context.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, Viewbox = new Rect(0, 0, width, height), ViewboxUnits = BrushMappingMode.Absolute }, null, new Rect(0, 0, width, height));
         }
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);
+        var bitmap = new RenderTargetBitmap(width * scale, height * scale, 96 * scale, 96 * scale, PixelFormats.Pbgra32); bitmap.Render(visual);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(path); encoder.Save(file);
     }

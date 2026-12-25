@@ -17,15 +17,16 @@
   <Border x:Name="CompactPanel" Visibility="Collapsed" Padding="6,6,6,10" Background="Transparent" MouseLeftButtonDown="CompactPanel_MouseLeftButtonDown" ToolTip="Double-click for the full card">
    <StackPanel>
     <!-- A chip per player: a dot (mint live, amber saved earlier), the name and the Odyle, the edge blue for a party and
-         violet for a force the game put together. Bands nest without frames: their names are in the tooltips. -->
+         violet for a force the game put together. Bands nest without frames: their names are in the tooltips. In a column
+         every chip is wider than half the strip, so each takes a line of its own. -->
     <StackPanel.Resources>
      <DataTemplate DataType="{x:Type local:CompactMate}">
-      <local:PillBorder Margin="0,6,6,0" Style="{StaticResource FloatChip}" BorderBrush="{Binding Edge}" Padding="9,5,11,5" ToolTip="{Binding Hint}">
-       <StackPanel Orientation="Horizontal">
-        <Ellipse Width="6" Height="6" Fill="{Binding Dot}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-        <TextBlock Text="{Binding Name}" Foreground="#D5E7DB" FontSize="11.5" VerticalAlignment="Center" MaxWidth="110" TextTrimming="CharacterEllipsis"/>
-        <TextBlock Text="{Binding Value}" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold" FontSize="11.5" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="7,0,0,0"/>
-       </StackPanel>
+      <local:PillBorder Width="{Binding Width}" Margin="0,6,6,0" Style="{StaticResource FloatChip}" BorderBrush="{Binding Edge}" Padding="9,5,11,5" ToolTip="{Binding Hint}">
+       <DockPanel>
+        <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Fill="{Binding Dot}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold" FontSize="11.5" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="7,0,0,0"/>
+        <TextBlock Text="{Binding Name}" Foreground="#D5E7DB" FontSize="11.5" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="{Binding NameWidth}" TextTrimming="CharacterEllipsis"/>
+       </DockPanel>
       </local:PillBorder>
      </DataTemplate>
      <DataTemplate DataType="{x:Type local:MateBand}">
@@ -45,7 +46,7 @@
         <Ellipse x:Name="CompactDot" Visibility="Collapsed"/>
         <TextBlock x:Name="CompactName" Visibility="Collapsed"/>
         <TextBlock x:Name="CompactValue" Text="—" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold" FontSize="18" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="10,0,0,0"/>
-        <StackPanel VerticalAlignment="Center" Margin="8,1,0,0">
+        <StackPanel x:Name="CompactWords" VerticalAlignment="Center" Margin="8,1,0,0">
          <TextBlock x:Name="CompactCubes" FontSize="11" Foreground="{StaticResource Muted}"/>
          <TextBlock x:Name="CompactState" FontSize="9.5" FontWeight="SemiBold" Visibility="Collapsed"/>
         </StackPanel>
