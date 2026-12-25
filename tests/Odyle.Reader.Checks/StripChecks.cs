@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -134,7 +135,7 @@ static partial class ReaderChecks
         var settings = Settings(window); var server = new FakeServer { Refusal = null }; var inert = new PacketCapture(); StripReads(window, inert);
         window.Attribution.GameName = "Qvorinka"; window.Attribution.GameKey = window.Attribution.DetectedKey = window.Attribution.OwnerKey = "Qvorinka|2304"; Field("accountName").SetValue(window, "Qvorimund"); Field("maps").SetValue(window, new[] { new GameMap(1110, "Altgard") });
         window.Reminders.Settings = NotificationSettings.Default with { Kinds = new(Cap: true) }; var heard = new List<string>();
-        void Heard(string what) { if (window.LastNotice is { } notice) heard.Add(notice.Title + "\n" + notice.Text); else Fail("nothing was told of " + what); window.LastNotice = null; }
+        void Told(string what) { if (window.LastNotice is { } notice) heard.Add(notice.Title + "\n" + notice.Text); else Fail("nothing was told of " + what); window.LastNotice = null; }
         // The game's data comes in, so the steps of reading name the character too.
         inert.Looked = new(2, Connected: true); window.Attribution.ConnectionNamed = window.Attribution.ConnectionRead = true; Call(window, "FollowReader"); inert.CountersOf("wifi").Streams.Segments++; inert.CountersOf("wifi").Streams.Frames++; Call(window, "FollowReader");
         async Task News(string json) => await (Task)Call(window, "OnNewsAsync", RealtimeTopics.Own + "u", RealtimeNews.Parse(JsonDocument.Parse(json).RootElement.Clone()))!;
@@ -155,6 +156,7 @@ static partial class ReaderChecks
                 Field("checklist").SetValue(window, new AccountTasks([new("t1", "u", "Give Xerxilda the key", "daily"), new("t2", "u", "Boss", "weekly", Character: "c1", CharacterName: "Qvorinka")], new(), Loaded: true, Problem: null)); Call(window, "RenderTasks");
                 if (!compact) { Field("openRun").SetValue(window, "run9"); Field("runCountedAt").SetValue(window, default(DateTimeOffset)); Call(window, "RenderRunChip"); }
                 using var hosted = Hosted(window); HostedCard.Settle(); yield return (compact ? "strip" : "card", [.. Texts(hosted.Source.RootVisual), window.TaskbarItemInfo?.Description ?? ""]);
+                foreach (var name in compact ? new[] { "CompactOwnPartyMates", "CompactMates" } : ["PartyList", "AltList", "RunPlayers", "TaskGroups"]) yield return (name + " as a screen reader hears it", [.. Heard(UIElementAutomationPeer.CreatePeerForElement(Control<ItemsControl>(window, name)))]);
             }
             Call(window, "SetCompact", false, false); Call(window, "FollowReader"); Call(window, "RenderSteps"); yield return ("Settings", [.. Texts(settings), .. settings.FindName("SharingList") is ItemsControl sharing ? sharing.Items.Cast<object>().Select(i => i.ToString()!) : []]);
             yield return ("the tray", [.. Tray()]);
@@ -179,8 +181,8 @@ static partial class ReaderChecks
             var asked = new[] { (string)Call(window, "QuitQuestion", "Qvorinka")!, (string)Call(window, "PairQuestion", "party.example")! }; Check(Leak(asked) is null && asked[0].StartsWith("Quit Odyle? It stops reading Character 1,", StringComparison.Ordinal) && asked[1].EndsWith("This replaces this PC's current pairing.", StringComparison.Ordinal), "the questions: " + string.Join(" / ", asked));
             Field("gamePresent").SetValue(window, true); Check(((DiscordActivity?)Call(window, "PresenceNow"))?.Details == "Qvorinka · 390 Odyle", "and that is so: Discord goes on with the character: " + ((DiscordActivity?)Call(window, "PresenceNow"))?.Details);
             // Every notification that names somebody or holds words somebody wrote.
-            Call(window, "SetCompact", false, false); ClearNotice(window); Call(window, "CheckReminders"); Heard("a planned run");
-            var waited = SecretRooms(); waited[0] = waited[0] with { Runs = [waited[0].Runs![0] with { Waiting = ["u"] }] }; Call(window, "TellSeats", waited, SecretRooms()); Heard("a place");
+            Call(window, "SetCompact", false, false); ClearNotice(window); Call(window, "CheckReminders"); Told("a planned run");
+            var waited = SecretRooms(); waited[0] = waited[0] with { Runs = [waited[0].Runs![0] with { Waiting = ["u"] }] }; Call(window, "TellSeats", waited, SecretRooms()); Told("a place");
             var at = Stamp(DateTimeOffset.UtcNow.AddMinutes(5));
             foreach (var (what, json) in new[]
             {
@@ -188,8 +190,8 @@ static partial class ReaderChecks
                 ("a ready party", """{"partyReady":[{"runId":"x","roomId":"r1","room":"Zlatobýl","dungeon":"Fire Temple","of":5}]}"""), ("the cap", """{"capAlerts":[{"characterId":"c2","characterName":"Zlatomíra","state":"full","base":840,"cap":840,"settled":true,"tick":15}]}"""),
                 ("enough", """{"affordAlerts":[{"characterId":"c2","characterName":"Zlatomíra","value":90,"dungeons":[{"name":"Fire Temple","cost":80}]}]}"""), ("short", $$"""{"shortAlerts":[{"runId":"x","roomId":"r1","room":"Zlatobýl","dungeon":"Fire Temple","startsAt":"{{at}}","characterId":"c1","characterName":"Qvorinka","cost":80,"expected":60,"missing":20}]}"""),
                 ("entries", $$"""{"entryAlerts":[{"server":"Lumiel","region":"GLOBAL_EU","resetAt":"{{at}}","entries":[{"name":"ludra","left":2,"characterId":"c1","characterName":"Qvorinka"}]}]}"""), ("the operators' warning", """{"announcement":{"text":"Yggdraun looks after the server.","level":"warning"}}"""),
-            }) { await News(json); Heard(what); }
-            Field("checklist").SetValue(window, new AccountTasks([new("t1", "u", "Give Xerxilda the key", "daily")], new(DateTimeOffset.UtcNow.AddHours(1).Hour), Loaded: true, FetchedAt: DateTimeOffset.UtcNow)); await (Task)Call(window, "TaskRemindersAsync")!; Heard("open tasks");
+            }) { await News(json); Told(what); }
+            Field("checklist").SetValue(window, new AccountTasks([new("t1", "u", "Give Xerxilda the key", "daily")], new(DateTimeOffset.UtcNow.AddHours(1).Hour), Loaded: true, FetchedAt: DateTimeOffset.UtcNow)); await (Task)Call(window, "TaskRemindersAsync")!; Told("open tasks");
             Check(Leak(heard) is null && heard.Count == 11 && heard[0].Contains("Room 1") && !heard[0].Contains("brings"), "no notification names anybody, and a run's note is left out: " + Leak(heard) + " / " + string.Join(" / ", heard).ReplaceLineEndings(" "));
             Check(heard[2].StartsWith("Player 1 calls the party to Fire Temple\nRoom 1", StringComparison.Ordinal), "somebody known by the name alone is the same player: " + heard[2]);
             // The operators' message: hidden until asked for, then without the names Odyle knows, and hidden again with the next.

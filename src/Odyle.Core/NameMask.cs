@@ -91,12 +91,13 @@ public sealed partial class NameMask
         {
             if (account != accountId) { account = accountId; ownSnapshots.Forget(); }
             if (ownSnapshots.Same(snapshots)) return ownSnapshots.Shown;
-            // Players nobody named yet get their labels in the order they were last seen, so those online have the low ones.
-            foreach (var member in snapshots.SelectMany(s => s.Members).Where(m => m.User != accountId && !players.ContainsKey(m.User)).DistinctBy(m => m.User)
-                .OrderByDescending(m => m.Characters.Where(c => c.Shared ?? true).Select(c => c.LastSeenAt).DefaultIfEmpty("").Max(StringComparer.Ordinal), StringComparer.Ordinal).ToArray()) PlayerLabel(member.User, member.DisplayName);
+            // Players nobody named yet get their labels here, live ones first, so those on screen have the low numbers.
+            foreach (var (member, _) in snapshots.SelectMany(s => s.Members.Where(m => m.User != accountId && !players.ContainsKey(m.User)).Select(m => (Member: m, State: Best(m, Readiness.Parse(s.ServerNow) ?? default))))
+                .OrderBy(x => x.State).ToArray()) PlayerLabel(member.User, member.DisplayName);
             return ownSnapshots.Of(snapshots, s => s with { Room = Of(s.Room), Members = [.. s.Members.Select(Of)], Runs = s.Runs?.Select(r => r.Note.Length > 0 ? r with { Note = "" } : r).ToArray() });
         }
     }
+    private static Presence Best(RoomMember member, DateTimeOffset now) => member.Characters.Where(c => c.Shared ?? true).Select(c => Readiness.Of(c, now)).DefaultIfEmpty(Presence.Unknown).Min();
     private Character Own(Character c) => c with { CharacterName = OwnLabel(c.Id, c.CharacterName) };
     private Room Of(Room room) => room with { Name = RoomLabel(room.Id, room.Name) };
     private RoomMember Of(RoomMember member)
