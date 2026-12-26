@@ -42,6 +42,8 @@ A few hundred seconds one after another, the time on the window's thread with th
 
 By part, a second of the card with the party: the next run 2.3 ms (nearly all of it the layout of its countdown), the clock 1.0, the state beside the value 0.7, your characters 0.2, everything else (the steps of reading, the Discord status, the checklist, the retries) under 0.05 each. In compact mode the strip is the most expensive with 2.5 ms. Neither its rebuilt countdowns nor the grouping of the party is kept from one second to the next: there is nothing a player could notice to save.
 
+What compact mode can leave out, its column and hidden names (1.13.0) cost nothing worth naming: measured one after the other, a second of compact mode took 6.3 ms and 308 KB in 1.12.1, 6.3 ms and 310 KB in 1.13.0, 6.5 ms and 310 KB with the players under each other, and 6.4 ms and 328 KB with names hidden. The tool makes every room anew each second, so there every name is masked again each time; the app masks a room only when something in it changed (`NameMask`).
+
 ## What this leaves out
 
 - **What the graphics card and WPF's render thread do.** The card is laid out and drawn in a message-only window, which Windows never shows, so nothing is composed or presented. The whole card painted by the processor instead takes 13 ms (compact mode too, the idle card 2 ms); on screen only what changed is painted, by the graphics card. The acrylic background and the fading in the game are not measured.
@@ -56,7 +58,7 @@ Nothing opens, sounds, is captured or sent; times depend on the PC, so no check 
 
 ```powershell
 dotnet build tests/Odyle.Reader.Checks -c Release
-# tray, idle, party or compact, or growth for rooms of 40 and 80 players
+# tray, idle, party or compact, or growth for rooms of 40 and 80 players; "compact+names" hides the names, "compact+column" is the column
 ./tests/Odyle.Reader.Checks/bin/Release/net10.0-windows/Odyle.Reader.Checks.exe --measure-tick party
 # 50 real seconds; "-quiet" leaves the readings and messages out
 ./tests/Odyle.Reader.Checks/bin/Release/net10.0-windows/Odyle.Reader.Checks.exe --measure-seconds party

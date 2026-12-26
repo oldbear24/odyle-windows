@@ -2,7 +2,7 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
-## 1.13.0 · 2026-12-26
+## 1.14.0 · 2026-12-26
 
 ### New
 - **Choose how large Odyle is.** **Settings → Window → Size** makes the card, compact mode, Settings, What's new and their tooltips smaller or larger, from 90 to 150 %. It applies at once, comes on top of Windows' own scale and is remembered on this PC. Nothing changes until you choose another size.
@@ -20,6 +20,18 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 - In Czech, the reader's tile no longer cuts off “Poslouchá” and “Pozastaveno”.
 - The checklist starts at the top of its panel again when the card beside it is tall, instead of in the middle.
 - The details of a player in the party list no longer end with two empty boxes when their place is not shared.
+
+## 1.13.0 · 2026-12-26
+
+### New
+- **Choose what compact mode shows.** **Settings → Window → What compact mode shows** turns off what you do not need: your cubes, the countdown to the next +15, your next run and the players who are not live. Your Odyle always stays.
+- **Choose whose players it shows**: everyone in your rooms as before, one room, or the party the game put you in. When Odyle knows of no party of yours, compact mode says so. Once you leave the chosen room, everyone shows again.
+- **Players under each other.** The same place in Settings puts them in a column, one below the other, with more room for long names.
+- **Lock the position.** The card and compact mode can no longer be dragged by accident. Turn it on in **Settings → Window** or in the tray menu, and off again in either.
+- **Hide names for streaming.** One switch in **Settings → While you play**, and Odyle says *Player 1*, *Character 1* and *Room 1* instead of names: on the card, in compact mode, tooltips, notifications, the tray menu and copied diagnostics. Everyone keeps their number while Odyle runs. Your Discord status, the dashboard and the game still show names, and the titles of your own tasks may: Odyle replaces only the names it knows there.
+
+### Changed
+- Compact mode now names what keeps your Odyle from being read or saved, for example *Npcap is not installed* or that Odyle needs an update. Before, only a word beside your Odyle hinted at it.
 
 ## 1.12.1 · 2026-12-25
 

@@ -23,6 +23,9 @@ namespace Odyle.Reader;
 // TrayAllowed and QuietHours: the account's tray channel and quiet hours as its server said them last, for the warning of
 // an interrupted reading (ReaderWatch) while the server cannot be asked; null until it said them.
 // Size: how large the card, compact mode and the app's windows are, in percent (CardSize; its nearest step counts).
+// LockPosition: the card and the strip cannot be dragged. HideNames: players, characters and rooms are called "Player 1"
+// and the like on this PC (NameMask). Strip: whose players compact mode shows, how, and what of yours (StripOptions; null
+// until something of it was changed).
 // Everything else is configured on the dashboard.
 public sealed record Preferences(bool StayOnTop = false, bool ShowTasks = false, string Language = "auto", double? Left = null, double? Top = null,
     bool RemindRuns = true, string[]? RemindedRuns = null, string NotifiedUpdate = "", bool AutostartOffered = false, bool RemindRunsMoved = false,
@@ -30,7 +33,7 @@ public sealed record Preferences(bool StayOnTop = false, bool ShowTasks = false,
     bool FadeInGame = false, bool FollowGame = false, bool DiscordStatus = false, bool Acrylic = false, int AcrylicOpacity = 70,
     bool CharactersByCap = false, bool NotificationSound = true,
     bool? TrayAllowed = null, QuietHours? QuietHours = null,
-    int Size = CardSize.Usual);
+    int Size = CardSize.Usual, bool LockPosition = false, bool HideNames = false, StripOptions? Strip = null);
 public static class PreferencesStore
 {
     // Checks point this at a temporary file so they never touch the user's preferences.

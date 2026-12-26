@@ -31,6 +31,7 @@ using Odyle.Reader;
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
 //   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap a silent game and a character the server refuses, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
 //   --readable-screenshots <dir>  the card, compact mode, Settings and What's new in the smallest, the usual and the largest size and in two made-up contrast themes, the reader's tile, and a card taller than its screen, in English and Czech (ReadableScreenshots)
+//   --strip-screenshots <dir>   compact mode with each of its options and with everything off while something is wrong, the card, the tray's words and Settings with names shown and hidden, in English and Czech (StripScreenshots)
 //   --measure-tick <state>, --measure-seconds <state>  what the app costs each second, on a surface nobody sees (TickMeasure, docs/performance.md)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
 //   --acrylic-probe <dir>  the card with its acrylic background over a colourful window, as the screen shows it (AcrylicProbe)
@@ -67,6 +68,7 @@ static partial class ReaderChecks
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
                 if (args is ["--readable-screenshots", var readableShots]) { await ReadableScreenshots(readableShots); return; }
                 if (args is ["--steps-screenshots", var stepShots]) { await StepsScreenshots(stepShots); return; }
+                if (args is ["--strip-screenshots", var stripShots]) { await StripScreenshots(stripShots); return; }
                 if (args is ["--measure-tick", var tick]) { await MeasureTick(tick); return; }
                 if (args is ["--measure-seconds", var state]) { await MeasureSeconds(state); return; }
                 if (args is ["--update-probe"]) { await UpdateProbe(); return; }
@@ -102,6 +104,7 @@ static partial class ReaderChecks
         Add("layout", LayoutScenario);
         Add("contrast-text", ContrastTextScenario);
         Add("contrast-theme", ContrastThemeScenario);
+        Add("contrast-strip", ContrastStripScenario);
         Add("spoken-facts", SpokenFactsScenario);
         Add("reader-word", ReaderWordScenario);
         Add("size", SizeScenario);
@@ -172,6 +175,12 @@ static partial class ReaderChecks
         Add("run-focus-scrolling", RunFocusScrollingScenario);
         Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
+        Add("strip-options", StripOptionsScenario);
+        AddStatic("strip-preferences", StripPreferencesScenario);
+        Add("position-lock", PositionLockScenario);
+        Add("hidden-names", HiddenNamesScenario);
+        Add("hidden-names-switch", HiddenNamesSwitchScenario);
+        Add("hidden-names-start", HiddenNamesStartScenario);
         Add("discord-switch", DiscordSwitchScenario);
         Add("party-refresh", PartyRefreshChecks);
         Add("server-version", ServerVersionScenario);
@@ -766,19 +775,20 @@ static partial class ReaderChecks
         Control<Border>(window, "AutostartOffer").Visibility = Visibility.Collapsed; Call(window, "RenderReaderButton");
         Console.WriteLine("Rendered previews to " + directory);
     }
-    static void Snapshot(Window window, string path, int width = (int)MainWindow.CardWidth)
+    // scale: how many times larger than on a screen at 100 %.
+    static void Snapshot(Window window, string path, int width = (int)MainWindow.CardWidth, int scale = 1)
     {
         var root = (FrameworkElement)window.Content;
         // The window sizes its height to the content; measure it the same way.
         root.Width = width; root.Height = double.NaN;
         // Templates and expanders settle over a few passes, and what is around a scroller hears of a text that changed in it only
         // after one; measure anew until the height is stable.
-        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.UpdateLayout(); root.InvalidateMeasure(); root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
+        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.UpdateLayout(); root.InvalidateMeasure(); root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); HostedCard.Settle(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
-        Draw(root, window.Background, width, height, path);
+        Draw(root, window.Background, width, height, path, scale);
     }
-    static void Draw(FrameworkElement root, Brush background, int width, int height, string path)
+    static void Draw(FrameworkElement root, Brush background, int width, int height, string path, int scale = 1)
     {
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
@@ -786,7 +796,7 @@ static partial class ReaderChecks
             context.DrawRectangle(background, null, new Rect(0, 0, width, height));
             context.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, Viewbox = new Rect(0, 0, width, height), ViewboxUnits = BrushMappingMode.Absolute }, null, new Rect(0, 0, width, height));
         }
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);
+        var bitmap = new RenderTargetBitmap(width * scale, height * scale, 96 * scale, 96 * scale, PixelFormats.Pbgra32); bitmap.Render(visual);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(path); encoder.Save(file);
     }

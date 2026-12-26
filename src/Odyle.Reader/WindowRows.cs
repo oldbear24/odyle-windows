@@ -16,9 +16,14 @@ public sealed record CharacterSharing(string Title, string Rooms) { public overr
 public sealed record LanguageChoice(string Code, string Name) { public override string ToString() => Name; }
 public sealed record SizeChoice(int Percent, string Name) { public override string ToString() => Name; }
 // Gap is the room above the row and Pad the room around it (the frames' nesting, GameBands.Nest); Edge is the
-// chip's edge in compact mode (variant C's floating chips): blue in a party, violet in a force, else faint.
+// chip's edge in compact mode (variant C's floating chips): blue in a party, violet in a force, else faint. Width is the
+// chip's in a column (#127), where every chip has the same and stands on a line of its own; side by side each is as wide as
+// what it says, and a long name is cut sooner (NameWidth).
 public sealed record CompactMate(string Name, string Value, string Cubes, Brush Dot, string Hint)
 {
+    internal const double InColumn = 200;
+    public double Width { get; init; } = double.NaN;
+    public double NameWidth => double.IsNaN(Width) ? 110 : double.PositiveInfinity;
     public Thickness Gap { get; init; }
     public Thickness Pad { get; init; }
     public Brush? Edge { get; init; }

@@ -170,7 +170,9 @@ static partial class ReaderChecks
         await (Task)Call(window, "RestoreAsync")!;
         Check(Now() == "offline|Server busy · retrying in 2 min.", "a busy server at start counts down its own wait: " + Now());
         // It answers: the saved value is back, and named as such.
-        answer = "ok"; await (Task)Call(window, "RestoreAsync")!; ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop();
+        // Npcap is missing in these checks, which the strip says once nothing else is wrong (#127).
+        answer = "ok"; await (Task)Call(window, "RestoreAsync")!; Call(window, "FollowReader"); Call(window, "RenderHero"); Check(Now() == "saved|Npcap is not installed", "connected again, what keeps it from reading is named: " + Now());
+        ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop(); Call(window, "FollowReader"); Call(window, "RenderHero");
         Check(Now() == "saved|" && note.Visibility == Visibility.Collapsed && Control<TextBlock>(window, "CompactValue").Text == "130" && Control<TextBlock>(window, "CompactCubes").Text == "3 cubes", "reconnected, only the saved value is left to name: " + Now());
         window.Link.NeedsReconnect = true; Call(window, "RenderHero");
         Check(note.Text == "Server unavailable · reconnecting.", "a connection lost while running says so: " + Now());

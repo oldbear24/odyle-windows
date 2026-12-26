@@ -22,14 +22,15 @@ static partial class ReaderChecks
     // ----- What is drawn -----
     sealed record Ink(string Text, Shade Color, Shade Back, bool Sign) { public double Contrast => Color.On(Back); }
     static Shade ShadeOf(Brush brush, double opacity) { var c = ((SolidColorBrush)brush).Color; return new(c.R, c.G, c.B, c.A / 255.0 * brush.Opacity * opacity); }
-    // Lays a window's content out as its window would, up to so tall.
+    // Lays a window's content out as its window would, up to so tall. (Settled: a layout that takes a busy PC a third of a
+    // second goes on later, when nothing else waits.)
     static Size Lay(Window window, double tallest = double.PositiveInfinity)
     {
         var root = (FrameworkElement)window.Content; root.Width = root.Height = double.NaN;
         for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5;)
         {
             last = root.DesiredSize.Height; root.InvalidateMeasure(); root.Measure(new Size(double.IsNaN(window.Width) ? double.PositiveInfinity : window.Width, Math.Min(tallest, window.MaxHeight)));
-            root.Arrange(new Rect(root.DesiredSize)); root.UpdateLayout(); Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+            root.Arrange(new Rect(root.DesiredSize)); root.UpdateLayout(); HostedCard.Settle();
         }
         return root.DesiredSize;
     }
@@ -88,6 +89,15 @@ static partial class ReaderChecks
         foreach (var level in new[] { "info", "warning" }) { Call(window, "ShowAnnouncement", new Announcement("Maintenance on Thursday.", level)); Card("announcement, " + level); }
         Call(window, "ShowAnnouncement", new object[] { null! }); foreach (var bar in new[] { "UpdatedBar", "AutostartOffer", "ShareHintButton", "UpdateButton", "CapMismatchLabel", "RunChipNotice" }) Show(bar); Control<TextBlock>(window, "UpdatedText").Text = "Updated"; Call(window, "Status", "Something went wrong."); Lay(window); look("card, every bar", window, black, 50);
         foreach (var bar in new[] { "UpdatedBar", "AutostartOffer", "UpdateButton" }) Show(bar, false); Call(window, "Status", ""); Compact("in a party");
+        // What compact mode can show and how (#127), its notes, and names hidden everywhere, with the operators' message waiting.
+        void Strip(string name, StripOptions options, RoomSnapshot[] rooms, int least = 3)
+        {
+            ShowStrip(window, rooms, options); Lay(window); foreach (var (scene, over) in new[] { (white, "white"), (black, "black") }) look($"compact mode, {name}, over {over}", window, scene, least);
+        }
+        Strip("in a column", new(Column: true), StripRooms(longNames: true), 12); Strip("no known party", new(StripOptions.Party), StripRooms(inParty: false)); window.Link.NeedsReconnect = true; Strip("a server that is gone and nothing else", new(Cubes: false, Tick: false, Run: false, Stale: false), StripRooms(), 2); window.Link.NeedsReconnect = false;
+        Call(window, "SetHideNames", true, true); Call(window, "SetDiscordStatus", true, false); Strip("names hidden", new(Column: true), StripRooms()); Call(window, "ShowAnnouncement", new Announcement("Kaelen looks after the server.", "warning")); ShowStrip(window, StripRooms(), compact: false); Card("names hidden, a message waiting", 20);
+        var hiding = Settings(window); hiding.MaxHeight = double.PositiveInfinity; ((Expander)hiding.FindName("StripOptions")).IsExpanded = true; Call(window, "SetLocked", true, false); Lay(hiding); look("Settings, names hidden", hiding, black, 60);
+        Call(window, "SetLocked", false, false); Call(window, "SetDiscordStatus", false, false); Call(window, "SetHideNames", false, true); Call(window, "ShowAnnouncement", new object[] { null! }); ShowStrip(window, StripRooms(), compact: false); FillCard(window); if (!Seen(window, "RunDetails")) OpenAll(window, tasks: true);
         // The saved value, offline and nothing paired.
         var api = window.Link.Api; Set("capture", null); game.Latest = null; Reader(window, "Stopped"); Card("saved"); Compact("saved"); window.Link.Api = null; window.Link.RetryAt = DateTimeOffset.UtcNow.AddSeconds(15); Card("offline", 20); Compact("offline"); window.Link.RetryAt = null; Card("not connected", 10); window.Link.Api = api;
         // The see-through background over a dark scene, at no opacity of its own; over anything, at 97 %.
@@ -213,6 +223,36 @@ static partial class ReaderChecks
         Empty(window); Call(window, "RenderHero"); Check(Help("ValueLabel") == "" && Help("RefillCountdown") == "", "nothing once there is nothing: " + Help("ValueLabel") + Help("RefillCountdown"));
     }
 
+    // Where the options of compact mode and hidden names (#127) meet a contrast theme: what only a colour says has its sign.
+    static void ContrastStripScenario(MainWindow window)
+    {
+        FillCard(window); Palette.OfWindows = () => nightTheme; Call(window, "UseContrast", nightTheme); string Tick() => Seen(window, "CompactRefill") ? string.Concat(Control<TextBlock>(window, "CompactRefill").Inlines.OfType<Run>().Select(r => r.Text)) : ""; var settings = Settings(window);
+        // The countdown turned off: the warning stays, the countdown goes.
+        foreach (var (natural, on, off) in new[] { (320, "+15 ", ""), (790, "⚠ +15 ", "⚠ nearly full"), (840, "⚠ full", "⚠ full") }) foreach (var shows in new[] { true, false })
+        {
+            window.Attribution.Latest = new PacketCandidate(natural, OdyleDecoder.Version) { Base = natural, Bonus = 0 }; ShowStrip(window, StripRooms(), new(Tick: shows)); var wanted = shows ? on : off;
+            Check(wanted.EndsWith(' ') ? Tick().StartsWith(wanted, StringComparison.Ordinal) : Tick() == wanted, $"{natural} of 840 with the countdown {(shows ? "on" : "off")}: “{Tick()}”");
+        }
+        Call(window, "UseContrast", new object[] { null! }); Check(Tick() == "", "in the usual colours nothing takes the countdown's place: " + Tick()); Call(window, "UseContrast", nightTheme);
+        // A player who is not live, under each other too.
+        window.Attribution.Latest = new PacketCandidate(320, OdyleDecoder.Version) { Base = 320, Bonus = 0 }; ShowStrip(window, StripRooms(), new(Column: true)); Lay(window);
+        var dots = Visuals(Control<Border>(window, "CompactPanel")).OfType<Ellipse>().Where(e => e.DataContext is CompactMate).Select(e => (((CompactMate)e.DataContext).Name, Hollow: ((SolidColorBrush)e.Fill).Color == Palette.ColorOf(nightTheme.Window), e.StrokeThickness)).ToArray();
+        Check(dots.Length == 5 && dots.All(d => d.Hollow == (d.Name == "Tor") && d.StrokeThickness == 1), "in a column a player who is not live has a hollow dot: " + string.Join(", ", dots));
+        // The note at the switch for names, while the Discord status goes on naming the character; and the message that waits.
+        var note = (TextBlock)settings.FindName("HideNamesNote"); Call(window, "SetHideNames", true, true); Check(note.Text.StartsWith("Odyle on this PC", StringComparison.Ordinal), "nothing to warn of: " + note.Text[..20]);
+        Call(window, "SetDiscordStatus", true, false); Check(note.Text.StartsWith("⚠ Odyle on this PC", StringComparison.Ordinal), "the Discord status goes on naming the character: " + note.Text[..20]); Call(window, "RenderDiscordNote"); Check(!note.Text[2..].Contains('⚠'), "one sign, however often it is said");
+        var text = Control<TextBlock>(window, "AnnouncementText"); Call(window, "ShowAnnouncement", new Announcement("Lumina looks after the server.", "warning")); Check(text.Text.StartsWith("⚠ Message from the server's operators", StringComparison.Ordinal), "the message that waits warns: " + text.Text);
+        Call(window, "ShowAnnouncement_Click", window, new RoutedEventArgs()); Check(text.Text == "⚠ Player 1 looks after the server.", "and so does the one that is read, without the name: " + text.Text);
+        Call(window, "UseContrast", new object[] { null! }); Check(text.Text == "Player 1 looks after the server." && note.Text.StartsWith("Odyle on this PC", StringComparison.Ordinal) && ReferenceEquals(note.Foreground, window.FindResource("Amber")), "in the usual colours the colour says it again: " + text.Text + " / " + note.Text[..20]);
+        // The keyboard shows where it is on the folded part of Settings too.
+        Check(((Expander)settings.FindName("StripOptions")).FocusVisualStyle == window.FindResource("FocusRing"), "the focus of what compact mode shows");
+        // What a screen reader is told with the numbers and of the lists' items holds no name either.
+        ShowStrip(window, StripRooms()); var chip = Control<TextBlock>(window, "CompactValue"); var told = AutomationProperties.GetHelpText(chip); string[] real = ["Borivojka", "Lumina", "Kaelen", "Severin", "Nyx", "Borin", "Bořek", "Evening expedition"];
+        Check(told.StartsWith("Character 1 · Lumiel", StringComparison.Ordinal) && Texts((DependencyObject)window.Content).Contains(told) && !Texts((DependencyObject)window.Content).Concat(Texts(settings)).Any(t => real.Any(r => t.Contains(r, StringComparison.Ordinal))), "names hidden, the chip's help text: " + told);
+        Call(window, "SetHideNames", false, true); Check(AutomationProperties.GetHelpText(chip).StartsWith("Borivojka · Lumiel", StringComparison.Ordinal) && Texts((DependencyObject)window.Content).Contains(AutomationProperties.GetHelpText(chip)), "and shown again: " + AutomationProperties.GetHelpText(chip));
+        Call(window, "SetDiscordStatus", false, false); Call(window, "ShowAnnouncement", new object[] { null! }); Empty(window);
+    }
+
     // ----- Size -----
     // Texts of a window laid out that something they are in cuts off, at the side or below. One that ends in an ellipsis
     // ends inside; what a list has scrolled away is not cut.
@@ -280,6 +320,18 @@ static partial class ReaderChecks
                 var size = Lay(own); var cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 550 * percent / 100.0) < 1.5, $"{language}, {percent} %: the card is {size}, cut off: {string.Join("; ", cut)}");
                 Call(own, "SetCompact", true, false); Call(own, "RenderCompact"); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %: compact mode is {size}, cut off: {string.Join("; ", cut)}"); Call(own, "SetCompact", false, false);
                 Call(own, "FollowReader"); Call(own, "RenderSteps"); Call(own, "RenderRooms"); var its = Settings(own); its.MaxHeight = double.PositiveInfinity; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %: Settings, cut off: {string.Join("; ", cut)}");
+                // What compact mode can show (#127) and names hidden, the longest names and a contrast theme's signs among them.
+                foreach (var hidden in new[] { false, true }) foreach (var theme in new[] { null, nightTheme })
+                {
+                    Call(own, "SetHideNames", hidden, true); Call(own, "SetDiscordStatus", hidden, false); Call(own, "UseContrast", new object[] { theme! }); own.Attribution.Latest = new PacketCandidate(2840, OdyleDecoder.Version) { Base = 790, Bonus = 2050 };
+                    foreach (var options in new StripOptions[] { new(Column: true), new(Tick: false), new(StripOptions.Party) })
+                    {
+                        ShowStrip(own, StripRooms(inParty: options.Players != StripOptions.Party, longNames: true), options); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: {options} is {size}, cut off: {string.Join("; ", cut)}");
+                    }
+                    Call(own, "ShowAnnouncement", new Announcement("Kaelen looks after the server.", "warning")); ShowStrip(own, StripRooms(longNames: true), compact: false); Lay(own); cut = Cut(own.Content); Check(cut.Length == 0, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: the card, cut off: {string.Join("; ", cut)}"); Call(own, "ShowAnnouncement", new object[] { null! });
+                    ((Expander)its.FindName("StripOptions")).IsExpanded = true; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: Settings with what compact mode shows, cut off: {string.Join("; ", cut)}");
+                }
+                Call(own, "UseContrast", new object[] { null! }); Call(own, "SetHideNames", false, true); Call(own, "SetDiscordStatus", false, false);
             }
             Empty(own); await Retire(own);
         }

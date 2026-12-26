@@ -81,6 +81,7 @@
       <!-- The size of the card, compact mode and these windows (CardSize), on top of Windows' own scale -->
       <DockPanel Margin="0,0,0,12"><TextBlock DockPanel.Dock="Left" Text="Size" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="SizeInput" DisplayMemberPath="Name" SelectedValuePath="Percent" ToolTip="How large the card, compact mode, Settings and What's new are, on top of Windows' own scale; it applies at once" AutomationProperties.Name="Size"/></DockPanel>
       <CheckBox x:Name="StayOnTopToggle" Content="Stay on top of other windows" ToolTip="Keeps the card above the game in windowed or borderless mode"/>
+      <CheckBox x:Name="LockToggle" Content="Lock the position" Margin="0,10,0,0" ToolTip="The card and compact mode cannot be dragged by accident; the tray menu unlocks them too"/>
       <CheckBox x:Name="TasksToggle" Content="Show daily &amp; weekly tasks beside the card" Margin="0,10,0,0" ToolTip="Your checklist from the dashboard; tick tasks off here"/>
       <CheckBox x:Name="AutostartToggle" Content="Start with Windows" Margin="0,10,0,0" ToolTip="Starts Odyle in the tray when you sign in to Windows"/>
       <CheckBox x:Name="ConfirmQuitToggle" Content="Ask before quitting while a character is read" Margin="0,10,0,0" ToolTip="Quitting stops the reader, and your party sees the character offline"/>
@@ -88,6 +89,18 @@
       <!-- Compact mode: the shortcut that switches it -->
       <DockPanel><TextBlock DockPanel.Dock="Left" Text="Compact mode shortcut" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox x:Name="CompactHotkeyInput" DisplayMemberPath="Name" SelectedValuePath="Code" ToolTip="Switches between the full card and compact mode from anywhere"/></DockPanel>
       <TextBlock x:Name="HotkeyProblemLabel" Style="{StaticResource Hint}" Foreground="{StaticResource Amber}" TextWrapping="Wrap" Visibility="Collapsed" Margin="2,6,0,0"/>
+      <!-- What the strip shows and whose players (#127), closed until somebody looks for it -->
+      <Expander x:Name="StripOptions" Header="What compact mode shows" Margin="0,8,0,0" IsTabStop="True" KeyDown="Expander_KeyDown">
+       <StackPanel Margin="2,10,0,2">
+        <DockPanel><TextBlock DockPanel.Dock="Left" Text="Players" Width="68" VerticalAlignment="Center"/><ComboBox x:Name="StripPlayersInput" SelectedValuePath="Code" ToolTip="Whose players compact mode shows beside you; once you leave the chosen room, everyone shows again" AutomationProperties.Name="Players in compact mode"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate></ComboBox></DockPanel>
+        <DockPanel Margin="0,6,0,0"><TextBlock DockPanel.Dock="Left" Text="Layout" Width="68" VerticalAlignment="Center"/><ComboBox x:Name="StripLayoutInput" SelectedValuePath="Code" DisplayMemberPath="Name" ToolTip="Players in rows, or one below the other" AutomationProperties.Name="Layout of compact mode"/></DockPanel>
+        <CheckBox x:Name="StripCubesToggle" Content="My cubes" Margin="0,12,0,0"/>
+        <CheckBox x:Name="StripTickToggle" Content="Countdown to the next +15" Margin="0,8,0,0"/>
+        <CheckBox x:Name="StripRunToggle" Content="My next run" Margin="0,8,0,0"/>
+        <CheckBox x:Name="StripStaleToggle" Content="Players who are not live" Margin="0,8,0,0"/>
+        <TextBlock Style="{StaticResource Hint}" Text="Your Odyle always shows, and so does what keeps it from being read or saved." Margin="0,8,0,0"/>
+       </StackPanel>
+      </Expander>
       <TextBlock Style="{StaticResource Hint}" Text="Remembered on this PC, like where the window was. Started with Windows, Odyle waits in the tray. Tasks themselves are added and removed on the dashboard." Margin="2,10,0,0"/>
      </StackPanel>
     </Border>
@@ -110,6 +123,9 @@
       <!-- The Discord status: through the Discord app on this PC, off unless chosen -->
       <CheckBox x:Name="DiscordToggle" Content="Show my Odyle in my Discord status" Margin="0,10,0,0" ToolTip="While you play, Discord shows your character, its Odyle and your cubes or next run; your Discord friends and servers see it"/>
       <TextBlock x:Name="DiscordNoteLabel" Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="Collapsed" Margin="36,4,0,0"/>
+      <!-- Names for a stream: hidden in everything Odyle shows here (NameMask), and what that does not reach -->
+      <CheckBox x:Name="HideNamesToggle" Content="Hide names for streaming" Margin="0,10,0,0" ToolTip="Odyle's windows, tooltips, notifications and tray menu say Player 1, Character 1 and Room 1 instead"/>
+      <TextBlock x:Name="HideNamesNote" Style="{StaticResource Hint}" Text="Odyle on this PC then says Player 1, Character 1 and Room 1 instead of names, also in notifications and copied diagnostics. Task titles are your own words: Odyle replaces the names it knows there, but one may still show. It does not reach your Discord status (it shows your character's name, portrait and armory link), the dashboard or the game itself." Margin="36,4,0,0"/>
      </StackPanel>
     </Border>
 
@@ -173,7 +189,7 @@
        </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>
       <Border Height="1" Background="{StaticResource Divider}" Margin="0,10,0,10"/>
-      <TextBlock x:Name="DiagnosticsLabel" Style="{StaticResource Hint}" Text="Odyle keeps a small log on this PC. Copy diagnostics puts the version, the Npcap check, the steps above, how many packets were read or lost, the reader's last states and the end of the log on the clipboard. Tokens, device keys, pairing codes, your account id, this PC's name and your Windows user name are left out; character names and the server address stay in." Margin="2,0,0,6"/>
+      <TextBlock x:Name="DiagnosticsLabel" Style="{StaticResource Hint}" Text="Odyle keeps a small log on this PC. Copy diagnostics puts the version, the Npcap check, the steps above, how many packets were read or lost, the reader's last states and the end of the log on the clipboard. Tokens, device keys, pairing codes, your account id, this PC's name and your Windows user name are left out; the server address stays in, and so do character names unless you hide names." Margin="2,0,0,6"/>
       <DockPanel><Button x:Name="LogButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Open log folder ↗" VerticalAlignment="Center" ToolTip="The log helps when something does not work · it holds no tokens, device keys or pairing codes"/><Button x:Name="DiagnosticsButton" HorizontalAlignment="Left" Style="{StaticResource Ghost}" Content="Copy diagnostics" Margin="-6,0,0,0" VerticalAlignment="Center" ToolTip="A short report for a bug report · nothing is sent until you paste it somewhere"/></DockPanel>
      </StackPanel>
     </Border>
