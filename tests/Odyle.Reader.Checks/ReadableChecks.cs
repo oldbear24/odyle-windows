@@ -431,6 +431,9 @@ static partial class ReaderChecks
         // The scrollbar takes the margin, so nothing in the card moves aside for it.
         Check(At(Control<Grid>(window, "RefillBox")) is { Left: 14 } tiles && Math.Abs(tiles.Width - 282) < 1, "the card's content keeps its width: " + At(Control<Grid>(window, "RefillBox")));
         Check(scroll.Template.FindName("PART_VerticalScrollBar", scroll) is ScrollBar { IsVisible: true } bar && At(bar) is { Left: >= 14 + 282, Right: <= 310, Width: >= 8 } && bar.Maximum == scroll.ScrollableHeight, "its bar stands in the margin");
+        // Every bar is as thin as the style says: Windows' own least width made those of the lists almost twice as wide.
+        var settings = Settings(window); settings.MaxHeight = 400; Lay(settings, 400); var bars = Visuals(card).Concat(Visuals((Visual)settings.Content)).OfType<ScrollBar>().Where(b => b.Visibility == Visibility.Visible && b.ActualHeight > 0).Select(b => $"{(b.TemplatedParent as FrameworkElement)?.Name} {b.ActualWidth}").ToArray();
+        Check(bars.Length >= 3 && bars.All(b => b.EndsWith(" 10", StringComparison.Ordinal)), "how wide the bars are: " + string.Join(", ", bars));
         var all = Visuals(card).OfType<Control>().Where(c => c is (ButtonBase and not RepeatButton) or ComboBox && c.IsVisible && c.TemplatedParent is not System.Windows.Controls.Control).ToArray();
         var lost = all.Where(c => { c.BringIntoView(); HostedCard.Settle(); return !Inside(c); }).Select(c => $"{c.GetType().Name} {c.Name} {(c as ContentControl)?.Content} {At(c)}").ToArray();
         Check(all.Length > 25 && lost.Length == 0, $"the keyboard brings each of {all.Length} controls into sight: " + string.Join("; ", lost));

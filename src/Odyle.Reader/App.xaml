@@ -226,10 +226,10 @@
  </ControlTemplate></Setter.Value></Setter>
 </Style>
 
-<!-- Scrollbar -->
+<!-- Scrollbar. MinWidth: Windows' own style asks for at least its usual 17, which wins over Width. -->
 <Style x:Key="ScrollStep" TargetType="RepeatButton"><Setter Property="Focusable" Value="False"/><Setter Property="Background" Value="Transparent"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="{TemplateBinding Background}"/></ControlTemplate></Setter.Value></Setter></Style>
 <Style TargetType="ScrollBar">
- <Setter Property="Width" Value="10"/><Setter Property="Background" Value="Transparent"/>
+ <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="0"/><Setter Property="Background" Value="Transparent"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="{TemplateBinding Background}"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" ViewportSize="{TemplateBinding ViewportSize}" Value="{Binding Value, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"><Track.DecreaseRepeatButton><RepeatButton x:Name="BeforeThumb" Style="{StaticResource ScrollStep}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{StaticResource ScrollThumb}" CornerRadius="4" Margin="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton x:Name="AfterThumb" Style="{StaticResource ScrollStep}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton></Track></Grid><ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/><Setter TargetName="BeforeThumb" Property="Command" Value="ScrollBar.PageLeftCommand"/><Setter TargetName="AfterThumb" Property="Command" Value="ScrollBar.PageRightCommand"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 
