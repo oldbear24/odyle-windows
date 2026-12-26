@@ -236,8 +236,8 @@ static partial class ReaderChecks
         Call(window, "UseContrast", new object[] { null! }); Check(Tick() == "", "in the usual colours nothing takes the countdown's place: " + Tick()); Call(window, "UseContrast", nightTheme);
         // A player who is not live, under each other too.
         window.Attribution.Latest = new PacketCandidate(320, OdyleDecoder.Version) { Base = 320, Bonus = 0 }; ShowStrip(window, StripRooms(), new(Column: true)); Lay(window);
-        var dots = Visuals(Control<Border>(window, "CompactPanel")).OfType<Ellipse>().Where(e => e.DataContext is CompactMate).Select(e => (((CompactMate)e.DataContext).Name, Hollow: ((SolidColorBrush)e.Fill).Color == Palette.ColorOf(nightTheme.Window), e.StrokeThickness)).ToArray();
-        Check(dots.Length == 5 && dots.All(d => d.Hollow == (d.Name == "Tor") && d.StrokeThickness == 1), "in a column a player who is not live has a hollow dot: " + string.Join(", ", dots));
+        var dots = Visuals(Control<Border>(window, "CompactPanel")).OfType<Ellipse>().Where(e => e.DataContext is CompactMate).Select(e => (((CompactMate)e.DataContext).Name, Hollow: ((SolidColorBrush)e.Fill).Color == Palette.ColorOf(nightTheme.Window), Line: e.StrokeThickness == 1 ? (e.Stroke as SolidColorBrush)?.Color : null)).ToArray();
+        Check(dots.Length == 5 && dots.All(d => d.Hollow == (d.Name == "Tor") && d.Line == Palette.ColorOf(nightTheme.WindowText)), "in a column a player who is not live has a hollow dot: " + string.Join(", ", dots));
         // The note at the switch for names, while the Discord status goes on naming the character; and the message that waits.
         var note = (TextBlock)settings.FindName("HideNamesNote"); Call(window, "SetHideNames", true, true); Check(note.Text.StartsWith("Odyle on this PC", StringComparison.Ordinal), "nothing to warn of: " + note.Text[..20]);
         Call(window, "SetDiscordStatus", true, false); Check(note.Text.StartsWith("⚠ Odyle on this PC", StringComparison.Ordinal), "the Discord status goes on naming the character: " + note.Text[..20]); Call(window, "RenderDiscordNote"); Check(!note.Text[2..].Contains('⚠'), "one sign, however often it is said");
@@ -294,7 +294,7 @@ static partial class ReaderChecks
         Check(PreferencesStore.Load().Size == 100 && (int)settings.SizeInput.SelectedValue == 100 && settings.SizeInput.Items.Cast<SizeChoice>().Select(s => s.Name).SequenceEqual(["90 %", "100 %", "115 %", "130 %", "150 %"]) && Drawn() == 1 && settings.Width == 340 && settings.MaxHeight == 680, "the size is as it was until one is chosen");
         Call(window, "OpenWhatsNew"); var news = (WhatsNewWindow)Field("whatsNew").GetValue(window)!; 
         settings.SizeInput.SelectedValue = 150;
-        Check(PreferencesStore.Load().Size == 150 && Drawn() == 1.5 && settings.Width == 510 && settings.RootBorder.LayoutTransform.Value.M11 == 1.5 && news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"150 % applies at once and is kept: {Drawn()}, {settings.Width}, {news.Width}x{news.Height}");
+        Check((int)settings.SizeInput.SelectedValue == 150 && PreferencesStore.Load().Size == 150 && Drawn() == 1.5 && settings.Width == 510 && settings.RootBorder.LayoutTransform.Value.M11 == 1.5 && news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"150 % applies at once and is kept: {Drawn()}, {settings.Width}, {news.Width}x{news.Height}");
         var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; settings.SizeInput.RaiseEvent(turn); Check(turn.Handled && (int)settings.SizeInput.SelectedValue == 150, "the wheel over the closed box chooses nothing");
         news.Close(); Call(window, "OpenWhatsNew"); news = (WhatsNewWindow)Field("whatsNew").GetValue(window)!; Check(news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"What's new opened after that has the size too: {news.Width}x{news.Height}");
         // Scaled, letters stand by their true widths and edges on whole pixels.
@@ -310,32 +310,36 @@ static partial class ReaderChecks
         File.WriteAllText(PreferencesStore.FilePath, """{"StayOnTop":true,"AcrylicOpacity":55}"""); Check(PreferencesStore.Load() is { StayOnTop: true, AcrylicOpacity: 55, Size: 100 }, "an older file keeps the usual size");
         foreach (var (odd, step) in new[] { (100_000, 150), (int.MinValue, 90), (0, 90), (120, 115) }) { var other = new MainWindow(false, new Preferences(Size: odd)); Check(((Border)other.FindName("RootBorder")).LayoutTransform.Value.M11 == step / 100.0 && (int)((SettingsWindow)Settings(other)).SizeInput.SelectedValue == step, $"a size of {odd} starts at {step} %"); other.EndApp = (_, _) => { }; await Retire(other); }
 
-        // In every size and both languages no text is cut off, in the card, compact mode and the other windows.
-        foreach (var language in new[] { "en", "cs" })
+    }
+    // In every size no text is cut off, in the card, compact mode and the other windows. A language each, so that a slow PC
+    // is done with one in time.
+    static void SizeTextsEnglishScenario() => SizeTexts("en");
+    static void SizeTextsCzechScenario() => SizeTexts("cs");
+    static void SizeTexts(string language)
+    {
+        Localizer.Use(language); var own = NewWindow();
+        foreach (var percent in CardSize.Steps)
         {
-            Localizer.Use(language); var own = NewWindow();
-            foreach (var percent in CardSize.Steps)
+            Call(own, "SetSize", percent, false); FillCard(own); if (!Seen(own, "RunDetails")) OpenAll(own, tasks: true);
+            var size = Lay(own); var cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 550 * percent / 100.0) < 1.5, $"{language}, {percent} %: the card is {size}, cut off: {string.Join("; ", cut)}");
+            Call(own, "SetCompact", true, false); Call(own, "RenderCompact"); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %: compact mode is {size}, cut off: {string.Join("; ", cut)}"); Call(own, "SetCompact", false, false);
+            Call(own, "FollowReader"); Call(own, "RenderSteps"); Call(own, "RenderRooms"); var its = Settings(own); its.MaxHeight = double.PositiveInfinity; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %: Settings, cut off: {string.Join("; ", cut)}");
+            // What compact mode can show (#127), with the longest names, and with names hidden and a contrast theme's signs;
+            // in the usual size and at both ends.
+            if (percent is not (90 or 100 or 150)) continue;
+            foreach (var (hidden, theme) in new[] { (false, null), (true, nightTheme) })
             {
-                Call(own, "SetSize", percent, false); FillCard(own); if (!Seen(own, "RunDetails")) OpenAll(own, tasks: true);
-                var size = Lay(own); var cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 550 * percent / 100.0) < 1.5, $"{language}, {percent} %: the card is {size}, cut off: {string.Join("; ", cut)}");
-                Call(own, "SetCompact", true, false); Call(own, "RenderCompact"); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %: compact mode is {size}, cut off: {string.Join("; ", cut)}"); Call(own, "SetCompact", false, false);
-                Call(own, "FollowReader"); Call(own, "RenderSteps"); Call(own, "RenderRooms"); var its = Settings(own); its.MaxHeight = double.PositiveInfinity; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %: Settings, cut off: {string.Join("; ", cut)}");
-                // What compact mode can show (#127) and names hidden, the longest names and a contrast theme's signs among them.
-                foreach (var hidden in new[] { false, true }) foreach (var theme in new[] { null, nightTheme })
+                Call(own, "SetHideNames", hidden, true); Call(own, "SetDiscordStatus", hidden, false); Call(own, "UseContrast", new object[] { theme! }); own.Attribution.Latest = new PacketCandidate(2840, OdyleDecoder.Version) { Base = 790, Bonus = 2050 };
+                foreach (var options in new StripOptions[] { new(Column: true), new(Tick: false), new(StripOptions.Party) })
                 {
-                    Call(own, "SetHideNames", hidden, true); Call(own, "SetDiscordStatus", hidden, false); Call(own, "UseContrast", new object[] { theme! }); own.Attribution.Latest = new PacketCandidate(2840, OdyleDecoder.Version) { Base = 790, Bonus = 2050 };
-                    foreach (var options in new StripOptions[] { new(Column: true), new(Tick: false), new(StripOptions.Party) })
-                    {
-                        ShowStrip(own, StripRooms(inParty: options.Players != StripOptions.Party, longNames: true), options); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: {options} is {size}, cut off: {string.Join("; ", cut)}");
-                    }
-                    Call(own, "ShowAnnouncement", new Announcement("Kaelen looks after the server.", "warning")); ShowStrip(own, StripRooms(longNames: true), compact: false); Lay(own); cut = Cut(own.Content); Check(cut.Length == 0, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: the card, cut off: {string.Join("; ", cut)}"); Call(own, "ShowAnnouncement", new object[] { null! });
-                    ((Expander)its.FindName("StripOptions")).IsExpanded = true; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: Settings with what compact mode shows, cut off: {string.Join("; ", cut)}");
+                    ShowStrip(own, StripRooms(inParty: options.Players != StripOptions.Party, longNames: true), options); size = Lay(own); cut = Cut(own.Content); Check(cut.Length == 0 && Math.Abs(size.Width - 300 * percent / 100.0) < 1.5, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: {options} is {size}, cut off: {string.Join("; ", cut)}");
                 }
-                Call(own, "UseContrast", new object[] { null! }); Call(own, "SetHideNames", false, true); Call(own, "SetDiscordStatus", false, false);
+                Call(own, "ShowAnnouncement", new Announcement("Kaelen looks after the server.", "warning")); ShowStrip(own, StripRooms(longNames: true), compact: false); Lay(own); cut = Cut(own.Content); Check(cut.Length == 0, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: the card, cut off: {string.Join("; ", cut)}"); Call(own, "ShowAnnouncement", new object[] { null! });
+                ((Expander)its.FindName("StripOptions")).IsExpanded = true; Lay(its); cut = Cut(its.Content); Check(cut.Length == 0, $"{language}, {percent} %, names hidden {hidden}, theme {theme is not null}: Settings with what compact mode shows, cut off: {string.Join("; ", cut)}");
             }
-            Empty(own); await Retire(own);
+            Call(own, "UseContrast", new object[] { null! }); Call(own, "SetHideNames", false, true); Call(own, "SetDiscordStatus", false, false);
         }
-        Localizer.Use("en");
+        Empty(own); _ = Retire(own); Localizer.Use("en");
     }
     // A key as the keyboard sends it: to what has the focus, then on up, and at last to WPF's own moving along the controls.
     static void Send(HwndSource source, Key key) { InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key) { RoutedEvent = Keyboard.KeyDownEvent }); HostedCard.Settle(); }

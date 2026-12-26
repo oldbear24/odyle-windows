@@ -1822,7 +1822,7 @@ public partial class MainWindow : Window
     private void SetSize(int percent, bool persist)
     {
         var size = CardSize.Nearest(percent); var before = zoom; zoom = size / 100.0;
-        preferences = preferences with { Size = size };
+        preferences = preferences with { Size = size }; settings.SizeInput.SelectedValue = size;
         if (persist) { PreferencesStore.Save(preferences); Log.Info($"The size is {size} %."); }
         Zoom.UseTips(zoom); Zoom.Use(RootBorder, zoom); Zoom.Use(settings.RootBorder, zoom); settings.Width = SettingsWidth * zoom;
         if (whatsNew is { } news) { Zoom.Use(news.RootBorder, zoom); news.Width *= zoom / before; news.Height *= zoom / before; Inside(news); }

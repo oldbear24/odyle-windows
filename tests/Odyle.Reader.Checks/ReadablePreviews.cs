@@ -59,7 +59,8 @@ static partial class ReaderChecks
         Directory.CreateDirectory(directory);
         foreach (var language in new[] { "en", "cs" })
         {
-            Localizer.Use(language); var window = NewWindow(); string At(string name) => Path.Combine(directory, $"{language}-{name}.png");
+            // Each language starts from what nobody chose anything in.
+            Localizer.Use(language); PreferencesStore.Save(new()); var window = NewWindow(); string At(string name) => Path.Combine(directory, $"{language}-{name}.png");
             try
             {
                 FillCard(window); Picture(window, At("card-100"));
@@ -86,6 +87,14 @@ static partial class ReaderChecks
                 }
                 Call(window, "UseContrast", new object[] { null! });
                 Settings(window).MaxHeight = double.PositiveInfinity; Picture(Settings(window), At("settings-100")); Call(window, "SetSize", 150, false); Settings(window).MaxHeight = 1032; Picture(Settings(window), At("settings-150")); Call(window, "SetSize", 100, false);
+                // With what compact mode can show, the locked position and hidden names (#127): their part of Settings, players
+                // under each other in a contrast theme, near the cap and without the countdown, and names hidden at 150 %.
+                var both = Settings(window); both.MaxHeight = double.PositiveInfinity; ShowStrip(window, StripRooms(), new(Column: true, Tick: false)); Call(window, "SetLocked", true, false); Call(window, "SetHideNames", true, true); Call(window, "SetDiscordStatus", true, false); ((Expander)both.FindName("StripOptions")).IsExpanded = true; Picture(both, At("joined-settings"));
+                Call(window, "SetHideNames", false, true); window.Attribution.Latest = new PacketCandidate(2840, OdyleDecoder.Version) { Base = 790, Bonus = 2050 };
+                foreach (var (theme, name) in new[] { (nightTheme, "dark"), (paperTheme, "light") }) { Call(window, "UseContrast", theme); foreach (var tick in new[] { true, false }) { ShowStrip(window, StripRooms(longNames: true), new(Column: true, Tick: tick)); Picture(window, At($"joined-column-{name}-{(tick ? "tick" : "no-tick")}"), name == "dark" ? brightScene : darkScene, around: 14); } }
+                Call(window, "UseContrast", nightTheme); Call(window, "SetHideNames", true, true); Picture(both, At("joined-settings-contrast")); Call(window, "UseContrast", new object[] { null! });
+                Call(window, "SetSize", 150, false); Call(window, "ForgetRun"); FillCard(window); ((HashSet<string>)Field("openMates").GetValue(window)!).UnionWith(["l1"]); Call(window, "ShowAnnouncement", new Announcement("Kaelen looks after the server.", "warning")); if (Seen(window, "RunDetails")) Call(window, "RunToggle_Click", window, new RoutedEventArgs()); Field("altsOpened").SetValue(window, true); Call(window, "SetTasksShown", false, false); Call(window, "SetCompact", false, false); Call(window, "RenderHero"); Call(window, "RenderParty"); Picture(window, At("joined-names-150")); Compact("joined-names-150-compact");
+                Call(window, "ShowAnnouncement", new object[] { null! }); Call(window, "SetHideNames", false, true); Call(window, "SetSize", 100, false);
             }
             finally { Call(window, "UseContrast", new object[] { null! }); Empty(window); await Retire(window); }
         }

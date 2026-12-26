@@ -108,6 +108,8 @@ static partial class ReaderChecks
         Add("spoken-facts", SpokenFactsScenario);
         Add("reader-word", ReaderWordScenario);
         Add("size", SizeScenario);
+        AddStatic("size-texts", SizeTextsEnglishScenario);
+        AddStatic("size-texts-czech", SizeTextsCzechScenario);
         Add("tall-card", TallCardScenario);
         Add("card-keys", CardKeysScenario);
         Add("windows-wiring", WindowsWiringScenario);
