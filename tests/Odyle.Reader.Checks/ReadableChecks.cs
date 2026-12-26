@@ -442,9 +442,9 @@ static partial class ReaderChecks
         var settings = Settings(window); settings.MaxHeight = 400; Lay(settings, 400); var bars = Visuals(card).Concat(Visuals((Visual)settings.Content)).OfType<ScrollBar>().Where(b => b.Visibility == Visibility.Visible && b.ActualHeight > 0).Select(b => $"{(b.TemplatedParent as FrameworkElement)?.Name} {b.ActualWidth}").ToArray();
         Check(bars.Length >= 3 && bars.All(b => b.EndsWith(" 10", StringComparison.Ordinal)), "how wide the bars are: " + string.Join(", ", bars));
         // And all of that width takes hold of it, also in What's new, whose outermost pixels resize the window instead.
-        var news = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), "1.0.0"); Lay(news, 500); var edge = WindowChrome.GetWindowChrome(news).ResizeBorderThickness.Right;
+        var news = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), "1.0.0"); Lay(news, 500); var edge = WindowChrome.GetWindowChrome(news).ResizeBorderThickness.Right; var shortest = Visuals((Visual)news.Content).OfType<ScrollBar>().SelectMany(Visuals).OfType<Thumb>().Max(t => LayoutInformation.GetLayoutSlot(t).Height);
         double[] grips = [Grip(card), Grip((FrameworkElement)settings.Content), Grip((FrameworkElement)news.Content, edge)]; news.Close();
-        Check(edge > 0 && grips.All(g => g >= 9.5), "how much of the bars can be grabbed on the card, in Settings and in What's new: " + string.Join(", ", grips));
+        Check(edge > 0 && grips.All(g => g >= 9.5), "how much of the bars can be grabbed on the card, in Settings and in What's new: " + string.Join(", ", grips)); Check(shortest >= 28, "the bar of a long list is more than a dot: " + shortest);
         var all = Visuals(card).OfType<Control>().Where(c => c is (ButtonBase and not RepeatButton) or ComboBox && c.IsVisible && c.TemplatedParent is not System.Windows.Controls.Control).ToArray();
         var lost = all.Where(c => { c.BringIntoView(); HostedCard.Settle(); return !Inside(c); }).Select(c => $"{c.GetType().Name} {c.Name} {(c as ContentControl)?.Content} {At(c)}").ToArray();
         Check(all.Length > 25 && lost.Length == 0, $"the keyboard brings each of {all.Length} controls into sight: " + string.Join("; ", lost));
