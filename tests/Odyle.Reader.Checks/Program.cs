@@ -48,6 +48,8 @@ static partial class ReaderChecks
         Autostart.Key = runKey; Autostart.Executable = @"C:\Odyle\Odyle.exe";
         if (args is [var url, var code] && !url.StartsWith("--", StringComparison.Ordinal)) { Register((url, code)); only ??= ["online"]; } else Register(null);
         if (args is ["--list"]) { foreach (var scenario in scenarios) Console.WriteLine(scenario.Name); return; }
+        // Whatever contrast theme the PC of the checks has on: they put on their own.
+        Palette.OfWindows = () => null;
         App.Headless = true; var app = new App(); app.InitializeComponent();
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
@@ -104,6 +106,10 @@ static partial class ReaderChecks
         Add("reader-word", ReaderWordScenario);
         Add("size", SizeScenario);
         Add("tall-card", TallCardScenario);
+        Add("card-keys", CardKeysScenario);
+        Add("windows-wiring", WindowsWiringScenario);
+        AddStatic("theme-at-start", ThemeAtStartScenario);
+        Add("picture-helper", PictureHelperScenario);
         AddStatic("updates", UpdateChecks);
         AddStatic("updater", UpdaterChecks.Run);
         AddStatic("session-store", SessionStoreScenario);
@@ -163,6 +169,7 @@ static partial class ReaderChecks
         Add("run-answers", RunAnswersScenario);
         Add("run-answer-gone", RunAnswerGoneScenario);
         Add("run-focus", RunFocusScenario);
+        Add("run-focus-scrolling", RunFocusScrollingScenario);
         Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
         Add("discord-switch", DiscordSwitchScenario);
@@ -192,7 +199,7 @@ static partial class ReaderChecks
         foreach (var scenario in chosen)
         {
             // What one scenario changed of the app's static state never reaches the next.
-            Fresh(scratch, $"{++number:00}-{scenario.Name}"); Npcap.Probe = probeNpcap; Npcap.Restricted = restricted; Localizer.Use("en"); runKey.Values.Clear(); Autostart.Key = runKey; Palette.Use(null);
+            Fresh(scratch, $"{++number:00}-{scenario.Name}"); Npcap.Probe = probeNpcap; Npcap.Restricted = restricted; Localizer.Use("en"); runKey.Values.Clear(); Autostart.Key = runKey; Palette.OfWindows = () => null; Palette.Use(null);
             scenarioName = scenario.Name; var failed = failures.Count; var counted = checks;
             var window = scenario.Window ? NewWindow() : null;
             try
@@ -764,8 +771,9 @@ static partial class ReaderChecks
         var root = (FrameworkElement)window.Content;
         // The window sizes its height to the content; measure it the same way.
         root.Width = width; root.Height = double.NaN;
-        // Templates and expanders settle over a few passes; measure until the height is stable.
-        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
+        // Templates and expanders settle over a few passes, and what is around a scroller hears of a text that changed in it only
+        // after one; measure anew until the height is stable.
+        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.UpdateLayout(); root.InvalidateMeasure(); root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
         Draw(root, window.Background, width, height, path);

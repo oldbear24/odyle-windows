@@ -195,10 +195,11 @@ public partial class MainWindow : Window
         // Every second: a failure is logged once per distinct message and the next tick runs as usual (#83).
         clock.Tick += (_, _) => GuardedTick("The one-second tick", Tick);
         clock.Start();
-        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged += WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged += WindowsChanged; }
+        if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged += WindowsChanged;
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
         preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
-        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); if (!App.Headless) UseContrast(contrastTheme()); SetSize(preferences.Size, persist: false); RestorePosition();
+        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); UseContrast(Palette.OfWindows()); SetSize(preferences.Size, persist: false); RestorePosition();
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
         // Odyle before (it is paired) hears of this one.
@@ -757,8 +758,8 @@ public partial class MainWindow : Window
     private async Task AnswerRunAsync(UIElement from, Func<PartyApi, Task> answer, string done)
     {
         if (api is not { } current || answering == current) return;
-        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away. Only while
-        // the card is still in front: focusing a control of a window behind the game could bring that window up.
+        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away, to the
+        // window or to the card that scrolls around it, which is nowhere the player went. Only while the card is still in front: focusing a control of a window behind the game could bring that window up.
         var focused = from.IsKeyboardFocusWithin; answering = current; RenderRunBusy();
         try
         {
@@ -774,7 +775,7 @@ public partial class MainWindow : Window
         {
             if (answering == current) answering = null;
             runCountedAt = default; RenderRunChip();
-            if (focused && cardInFront() && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not Window)) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
+            if (focused && cardInFront() && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not (Window or CardScroller))) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
         }
     }
     private void RenderRunBusy() => RunGoingButton.IsEnabled = RunBringInput.IsEnabled = RunCantButton.IsEnabled = !Answering;
@@ -1713,6 +1714,9 @@ public partial class MainWindow : Window
         Zoom.UseTips(zoom); Zoom.Use(RootBorder, zoom); Zoom.Use(settings.RootBorder, zoom); settings.Width = SettingsWidth * zoom;
         if (whatsNew is { } news) { Zoom.Use(news.RootBorder, zoom); news.Width *= zoom / before; news.Height *= zoom / before; Inside(news); }
         FitReaderWord(); FitScreen(); Inside(settings);
+        // Chosen while the card is in the tray or minimized, it is kept on its screen once it is back (FitWindow). (At a start
+        // it opens where it was left.)
+        if (persist && (!IsVisible || Away)) sizedAway = true;
     }
     private const double SettingsWidth = 340, SettingsHeight = 680;
     // What is taller than its screen has room for scrolls: the card between its controls and its footer (CardScroll), the
@@ -1732,6 +1736,12 @@ public partial class MainWindow : Window
         if (left != window.Left) window.Left = left;
         if (top != window.Top) window.Top = top;
     });
+    // The card's content became shorter, or its room larger, while it was scrolled down: what is under the pointer moved up
+    // without the player's doing, as when the card itself moves (movedUnder). Their own scrolling changes neither.
+    private void CardScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource == CardScroll && e.VerticalChange != 0 && (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0)) movedUnder.Moved(Environment.TickCount64);
+    }
     // The wheel over a list in the card moves the list, and at its end the card, while the card scrolls at all. An open
     // drop-down list is a window of its own and keeps the wheel.
     private void CardScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -1746,9 +1756,7 @@ public partial class MainWindow : Window
     // A contrast theme (Windows' settings → Accessibility) puts its colours in place of the app's, also when it is switched
     // while Odyle runs; what only a colour told then has a sign too (Warns, the hollow dot of a stale player, the ring's
     // thin track). Windows says so on a system thread, several times for one switch, and also for much else.
-    private void WindowsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => GuardedTick("Following Windows' settings", () => { UseContrast(contrastTheme()); FitScreen(); }));
-    // The theme Windows has on; checks replace it.
-    private Func<ContrastTheme?> contrastTheme = Palette.OfWindows;
+    private void WindowsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => GuardedTick("Following Windows' settings", () => { UseContrast(Palette.OfWindows()); FitScreen(); }));
     private static string Warns => Palette.Contrast ? "⚠ " : "";
     private void UseContrast(ContrastTheme? theme)
     {
@@ -2965,7 +2973,8 @@ public partial class MainWindow : Window
         // Quitting already (an update found at start while the user quits) is not repeated.
         if (quitting) return;
         quitting = true;
-        if (!App.Headless) { Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed; Microsoft.Win32.SystemEvents.UserPreferenceChanged -= WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= WindowsChanged; }
+        if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= WindowsChanged;
         // A restart from the tray (an update at start with Windows) stays in the tray.
         var hidden = !IsVisible;
         SavePosition(); link.Heartbeat.Stop(); clock.Stop(); publishDelay.Stop(); partyTimer.Stop(); updates.Timer.Stop(); positionTimer.Stop(); link.RetryTimer.Stop(); npcapTimer.Stop(); traceTimer?.Stop(); WriteTrace();

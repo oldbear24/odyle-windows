@@ -141,12 +141,21 @@ static partial class ReaderChecks
         foreach (var (what, brush) in used) if (brush is SolidColorBrush { Color.A: > 0 } solid) yield return ($"{at.GetType().Name} {(at as FrameworkElement)?.Name} {what}", solid.Color);
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) foreach (var below in Colors(VisualTreeHelper.GetChild(at, i))) yield return below;
     }
+    // Windows' message that its colours (or its screens, WM_DISPLAYCHANGE) changed, to the hidden window .NET keeps in this
+    // process for such messages: the way it comes when the player switches a contrast theme. No other program hears of it.
+    static void ColorsChanged(int message = 0x0015)
+    {
+        var events = typeof(Microsoft.Win32.SystemEvents); const BindingFlags hidden = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic;
+        var listening = events.GetField("s_systemEvents", hidden)!.GetValue(null); Check(listening is not null, "something follows Windows' settings");
+        if (listening is not null) SendMessage((IntPtr)events.GetField("_windowHandle", hidden)!.GetValue(listening)!, message, IntPtr.Zero, IntPtr.Zero);
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     static async Task ContrastThemeScenario(MainWindow window)
     {
         Color Own(string key) => ((SolidColorBrush)window.FindResource(key)).Color; var own = new[] { "Bg", "Text", "Mint", "Faint", "ChipFill", "Amber", "LitInk" }.ToDictionary(k => k, Own);
         // As Windows says it, which it does for much else too: the window asks which theme is on and follows.
-        ContrastTheme? on = null; Field("contrastTheme").SetValue(window, (Func<ContrastTheme?>)(() => on));
-        async Task Wear(ContrastTheme? theme) { on = theme; await Task.Run(() => Call(window, "WindowsChanged", null!, EventArgs.Empty)); await Until(() => Palette.Theme == theme, 200); }
+        ContrastTheme? on = null; Palette.OfWindows = () => on;
+        async Task Wear(ContrastTheme? theme) { on = theme; ColorsChanged(); await Until(() => Palette.Theme == theme, 200); }
         // Switched while the card is open: the same elements, in the theme's colours only, and every text reads.
         FillCard(window); Lay(window);
         foreach (var (theme, name) in new[] { (nightTheme, "a dark theme"), (paperTheme, "a light theme") })
@@ -247,6 +256,7 @@ static partial class ReaderChecks
         settings.SizeInput.SelectedValue = 150;
         Check(PreferencesStore.Load().Size == 150 && Drawn() == 1.5 && settings.Width == 510 && settings.RootBorder.LayoutTransform.Value.M11 == 1.5 && news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"150 % applies at once and is kept: {Drawn()}, {settings.Width}, {news.Width}x{news.Height}");
         var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; settings.SizeInput.RaiseEvent(turn); Check(turn.Handled && (int)settings.SizeInput.SelectedValue == 150, "the wheel over the closed box chooses nothing");
+        news.Close(); Call(window, "OpenWhatsNew"); news = (WhatsNewWindow)Field("whatsNew").GetValue(window)!; Check(news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"What's new opened after that has the size too: {news.Width}x{news.Height}");
         // Scaled, letters stand by their true widths and edges on whole pixels.
         Check(new FrameworkElement[] { card, settings.RootBorder, news.RootBorder }.All(c => TextOptions.GetTextFormattingMode(c) == TextFormattingMode.Ideal && c.SnapsToDevicePixels), "sharp at 150 %");
         var tip = new ToolTip { Content = "Settings" }; tip.Measure(new Size(2000, 2000)); var large = tip.DesiredSize.Width; settings.SizeInput.SelectedValue = 100; tip = new ToolTip { Content = "Settings" }; tip.Measure(new Size(2000, 2000));
@@ -274,6 +284,79 @@ static partial class ReaderChecks
             Empty(own); await Retire(own);
         }
         Localizer.Use("en");
+    }
+    // A key as the keyboard sends it: to what has the focus, then on up, and at last to WPF's own moving along the controls.
+    static void Send(HwndSource source, Key key) { InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key) { RoutedEvent = Keyboard.KeyDownEvent }); HostedCard.Settle(); }
+    // The arrows reach the controls above and the footer below the middle of the card as if it did not scroll: with nothing to
+    // scroll always, else at its ends.
+    static void CardKeysScenario(MainWindow window)
+    {
+        FillCard(window); Call(window, "Status", "The server did not answer in time."); using var hosted = new HostedCard(window); hosted.Source.SizeToContent = SizeToContent.WidthAndHeight; HostedCard.Settle(); var scroll = Control<ScrollViewer>(window, "CardScroll");
+        bool InHeader() => Keyboard.FocusedElement is Button b && b.Content is string c && Translation.IsGlyph(c) && !scroll.IsAncestorOf(b);
+        void On(string name) { var button = Control<Button>(window, name); button.Focus(); Check(button.IsKeyboardFocused, "the keyboard is on " + name); }
+        Check(scroll.ScrollableHeight == 0, "nothing to scroll: " + scroll.ScrollableHeight);
+        On("ReaderChip"); Send(hosted.Source, Key.Up); Check(InHeader(), "Up from the reader's tile reaches the header: " + Keyboard.FocusedElement);
+        var last = MateButtons(window)[^1]; last.Focus(); var list = (ScrollViewer)VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(Control<ItemsControl>(window, "PartyList")))); list.MaxHeight = double.PositiveInfinity; HostedCard.Settle();
+        foreach (var key in new[] { Key.PageUp, Key.PageDown, Key.Home, Key.End, Key.Up, Key.Down, Key.Left, Key.Right }) { var press = new KeyEventArgs(Keyboard.PrimaryDevice, hosted.Source, Environment.TickCount, key) { RoutedEvent = Keyboard.KeyDownEvent }; Control<TextBlock>(window, "ValueLabel").RaiseEvent(press); Check(!press.Handled, key + " goes on where nothing scrolls"); }
+        // On a card that scrolls: it moves, and at each end the key goes on.
+        Control<Border>(window, "RootBorder").MaxHeight = 360; HostedCard.Settle(); Check(scroll.ScrollableHeight > 100, "now it scrolls: " + scroll.ScrollableHeight);
+        On("ReaderChip"); scroll.ScrollToTop(); HostedCard.Settle(); Send(hosted.Source, Key.Up); Check(InHeader() && scroll.VerticalOffset == 0, "at its top Up reaches the header all the same: " + Keyboard.FocusedElement);
+        scroll.Focus(); Send(hosted.Source, Key.Down); Check(scroll.VerticalOffset is > 10 and < 20 && scroll.IsKeyboardFocused, "Down moves it by a line: " + scroll.VerticalOffset);
+        Send(hosted.Source, Key.PageDown); Check(scroll.VerticalOffset > 100, "Page Down by a page: " + scroll.VerticalOffset); scroll.ScrollToEnd(); HostedCard.Settle(); var end = scroll.VerticalOffset;
+        Send(hosted.Source, Key.Down); Check(scroll.VerticalOffset == end && Keyboard.FocusedElement is Button { Content: "Quit" }, "at its bottom Down goes on to the footer: " + Keyboard.FocusedElement);
+        Empty(window);
+    }
+
+    // The window counts as shown while run runs, and is told so as when Windows shows it: its handle and content are there, but
+    // it is never shown.
+    static void AsShown(Window window, Action run)
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic; new WindowInteropHelper(window).EnsureHandle(); if (PresentationSource.FromVisual(window) is null) typeof(Window).GetMethod("SetRootVisual", hidden)!.Invoke(window, null);
+        var flag = Enum.Parse(typeof(UIElement).Assembly.GetType("System.Windows.CoreFlags")!, "IsVisibleCache"); var tell = typeof(DependencyObject).GetMethod("NotifyPropertyChange", hidden)!;
+        // With the property's metadata, as WPF itself says it: they carry on to IsVisibleChanged.
+        var change = typeof(DependencyPropertyChangedEventArgs).GetConstructor(hidden, [typeof(DependencyProperty), typeof(PropertyMetadata), typeof(object), typeof(object)])!; var metadata = UIElement.IsVisibleProperty.GetMetadata(typeof(UIElement));
+        void Visible(bool on) { typeof(UIElement).GetMethod("WriteFlag", hidden)!.Invoke(window, [flag, on]); tell.Invoke(window, [change.Invoke([UIElement.IsVisibleProperty, metadata, !on, on])]); }
+        Visible(true); try { Check(window.IsVisible, "the window counts as shown"); run(); HostedCard.Settle(); } finally { Visible(false); }
+    }
+    // What the windows do when Windows tells them something: a move, being shown, new colours. Taken out, each of these fails.
+    static async Task WindowsWiringScenario(MainWindow window)
+    {
+        var area = SystemParameters.WorkArea; var screen = new ScreenArea(area.Left, area.Top, area.Right, area.Bottom); var card = Control<Border>(window, "RootBorder"); var settings = (SettingsWindow)Settings(window);
+        void Shown() => AsShown(window, () => { });
+        new WindowInteropHelper(window).EnsureHandle(); new WindowInteropHelper(settings).EnsureHandle();
+        // Shown where the player left it, beside the screen, the card stays there; after a size chosen while it was in the tray it
+        // is brought back onto its screen. (The nearest one: this PC may have several.)
+        ScreenArea Its(Window of) => (ScreenArea)typeof(MainWindow).GetMethod("AreaOf", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [of])!;
+        window.Left = area.Left + 40; window.Top = area.Bottom + 5000; Shown(); Check(window.Top == area.Bottom + 5000, "shown again the card stays where it is: " + window.Top);
+        settings.SizeInput.SelectedValue = 130; Shown(); Check(window.Top <= Its(window).Bottom && window.Left == area.Left + 40, $"a size chosen while the card was hidden brings it onto its screen: {window.Top} of {Its(window)}"); settings.SizeInput.SelectedValue = 100; window.Top = area.Top + 40;
+        // A move, perhaps to another screen: a moment later the card is as tall as that one allows. Being shown and new
+        // settings of Windows ask again too.
+        card.MaxHeight = 1; var rests = (DispatcherTimer)Field("positionTimer").GetValue(window)!; var usual = rests.Interval; rests.Interval = TimeSpan.FromMilliseconds(1); rests.Start(); await Until(() => card.MaxHeight == CardSize.Tallest(screen, 100), 200); rests.Interval = usual; Check(card.MaxHeight > 1, "after a move the card fits its screen: " + card.MaxHeight);
+        card.MaxHeight = 1; Shown(); Check(card.MaxHeight == CardSize.Tallest(screen, 100), "and once it shows: " + card.MaxHeight);
+        foreach (var message in new[] { 0x0015, 0x007E }) { card.MaxHeight = 1; ColorsChanged(message); await Until(() => card.MaxHeight == CardSize.Tallest(screen, 100), 200); }
+        // Settings, shown over a card at the edge.
+        foreach (var (left, top) in new[] { (20_000.0, 20_000.0), (-20_000.0, -20_000.0) })
+        {
+            settings.MaxHeight = 1; settings.Left = left; settings.Top = top; AsShown(settings, () => { }); var its = Its(settings); Check(settings.Left >= its.Left && settings.Left <= its.Right && settings.Top >= its.Top && settings.Top <= its.Bottom, $"Settings from {left}, {top} are on their screen: {settings.Left}, {settings.Top} in {its}");
+            Check(settings.MaxHeight == Math.Min(680, its.Bottom - its.Top), "and no taller than it: " + settings.MaxHeight);
+        }
+    }
+    // Windows has a contrast theme on when Odyle starts.
+    static async Task ThemeAtStartScenario()
+    {
+        Palette.OfWindows = () => nightTheme; var window = NewWindow();
+        Check(Palette.Theme == nightTheme && ((SolidColorBrush)window.Background).Color == Palette.ColorOf(nightTheme.Window), "started with a contrast theme on, the app wears it: " + window.Background); await Retire(window);
+    }
+    // The pictures of the other modes show all of the card: a text that became longer since the last one too.
+    static void PictureHelperScenario(MainWindow window)
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(PreferencesStore.FilePath)!, "picture.png"); var text = Control<TextBlock>(window, "ReadingLabel"); var root = (FrameworkElement)window.Content; var scroll = Control<ScrollViewer>(window, "CardScroll"); FillCard(window); text.Visibility = Visibility.Visible;
+        // One picture after another, as the picture modes draw them, also with as many lines as the one before and with another
+        // text laid out in between.
+        int[] sentences = [1, 3, 4, 12, 12, 11, 3, 4, 1, 1, 4, 3]; void Say(int i) => text.Text = string.Join(" ", Enumerable.Repeat(i % 2 == 0 ? "Several lines of text." : "Some words on several lines.", sentences[i])) + " " + i;
+        var drawn = sentences.Select((_, i) => { text.Text = "Short."; root.UpdateLayout(); Say(i); Snapshot(window, path); return (root.ActualHeight, scroll.ScrollableHeight, Cut(root).Length); }).ToArray();
+        for (var i = 0; i < sentences.Length; i++) { Say(i); var needs = Lay(window).Height; Check(Math.Abs(drawn[i].ActualHeight - Math.Ceiling(needs)) < 1.5 && drawn[i].ScrollableHeight == 0 && drawn[i].Length == 0, $"picture {i} is {drawn[i]} and needs {needs}"); }
+        Empty(window);
     }
     // Everything open at the largest size on a 1920x1080 screen with its taskbar: the card ends with the screen, its controls
     // stay, and every control and the last row can be reached with the wheel and the keyboard.
@@ -305,6 +388,12 @@ static partial class ReaderChecks
         party.ScrollToEnd(); HostedCard.Settle(); Wheel(row, -120); Check(scroll.VerticalOffset > from, "at its end the card: " + scroll.VerticalOffset); Wheel(Control<ComboBox>(window, "RunBringInput"), -120 * 40);
         var last = Visuals(party).OfType<Button>().Last(); Check(Math.Abs(scroll.VerticalOffset - scroll.ScrollableHeight) < 1 && Inside(last), "to the last row: " + At(last));
         Check(scroll.Focusable && AutomationProperties.GetName(scroll) == "Card", "the keyboard scrolls it too");
+        // Something in the card closes while it is scrolled down: what is under the pointer moves, so the second press of a
+        // double-click falls on nothing, as when the card itself moves. The player's own scrolling takes no press away.
+        var moved = Field("movedUnder"); bool Taken() => Ignored(Control<Button>(window, "AltToggle"), Environment.TickCount); moved.SetValue(window, new MovedUnder());
+        scroll.ScrollToTop(); HostedCard.Settle(); scroll.ScrollToEnd(); HostedCard.Settle(); Check(scroll.VerticalOffset > 100 && !Taken(), "scrolled by the player, the card takes every press");
+        from = scroll.VerticalOffset; Call(window, "AltToggle_Click", window, new RoutedEventArgs()); HostedCard.Settle(); Check(scroll.VerticalOffset < from && Taken(), $"your characters close, the content moves from {from} to {scroll.VerticalOffset}, and the next press falls on nothing");
+        Call(window, "AltToggle_Click", window, new RoutedEventArgs()); HostedCard.Settle(); scroll.ScrollToEnd(); HostedCard.Settle(); moved.SetValue(window, new MovedUnder());
         // A list dropping down is as large as the box it drops from, its text laid out for that.
         var bring = Control<ComboBox>(window, "RunBringInput"); bring.IsDropDownOpen = true; HostedCard.Settle(); var list = (FrameworkElement)((Popup)bring.Template.FindName("PART_Popup", bring)).Child;
         Check(Math.Abs(list.TransformToAncestor(PresentationSource.FromVisual(list).RootVisual).TransformBounds(new Rect(0, 0, 100, 10)).Width - 150) < 0.5 && TextOptions.GetTextFormattingMode(list) == TextFormattingMode.Ideal, "the open list has the size too: " + TextOptions.GetTextFormattingMode(list)); var stay = scroll.VerticalOffset; Wheel(list, 120); Check(scroll.VerticalOffset == stay, "and keeps the wheel"); bring.IsDropDownOpen = false;

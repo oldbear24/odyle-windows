@@ -26,8 +26,9 @@ internal static class Palette
         var resources = Application.Current.Resources;
         resources["FocusLine"] = new Thickness(Contrast ? 3 : 1.5); resources["DotLine"] = Contrast ? 1.0 : 0.0; resources["HeaderRest"] = Contrast ? 1.0 : 0.35;
     }
-    // The theme Windows has on now, asked anew each time; null without one.
-    internal static ContrastTheme? OfWindows()
+    // The theme Windows has on now, asked anew each time; null without one. The checks answer for Windows.
+    internal static Func<ContrastTheme?> OfWindows = Read;
+    private static ContrastTheme? Read()
     {
         if (!System.Windows.Forms.SystemInformation.HighContrast) return null;
         static Shade Of(System.Drawing.Color color) => new(color.R, color.G, color.B);

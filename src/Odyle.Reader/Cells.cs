@@ -15,6 +15,29 @@ public sealed class PillBorder : System.Windows.Controls.Border
     }
 }
 
+// The middle of the card, which scrolls once the card is taller than its screen has room for. It takes a key only while that
+// moves it: else, and at its ends, the key goes on as if there were no scrolling, so the arrows reach the controls above and
+// the footer below. (A ScrollViewer keeps every arrow and page key for itself, also with nothing to scroll.)
+public sealed class CardScroller : System.Windows.Controls.ScrollViewer
+{
+    // The page keys come as commands too, before the key itself.
+    public CardScroller()
+    {
+        CommandBindings.Add(new(System.Windows.Input.ComponentCommands.ScrollPageUp, (_, _) => PageUp(), (_, e) => Ask(e, System.Windows.Input.Key.PageUp)));
+        CommandBindings.Add(new(System.Windows.Input.ComponentCommands.ScrollPageDown, (_, _) => PageDown(), (_, e) => Ask(e, System.Windows.Input.Key.PageDown)));
+    }
+    private void Ask(System.Windows.Input.CanExecuteRoutedEventArgs e, System.Windows.Input.Key key) { e.CanExecute = Moves(key, control: false); e.ContinueRouting = !e.CanExecute; e.Handled = true; }
+    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e) { if (Moves(e.Key, (e.KeyboardDevice.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0)) base.OnKeyDown(e); }
+    private bool Moves(System.Windows.Input.Key key, bool control) => key switch
+    {
+        System.Windows.Input.Key.Up or System.Windows.Input.Key.PageUp => VerticalOffset > 0,
+        System.Windows.Input.Key.Down or System.Windows.Input.Key.PageDown => VerticalOffset < ScrollableHeight - 0.5,
+        System.Windows.Input.Key.Home => control && VerticalOffset > 0,
+        System.Windows.Input.Key.End => control && VerticalOffset < ScrollableHeight - 0.5,
+        _ => false,
+    };
+}
+
 // The HUD's rings (variant C): how full something is, as an arc from the top clockwise over a faint track, with round
 // ends. The card's big one holds the Odyle and fills with the natural pool towards its cap, inside a thin blue one that
 // fills with what items added towards their limit (ClockRules.BonusCap); the party's and compact mode's fill the same

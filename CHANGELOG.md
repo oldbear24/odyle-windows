@@ -6,11 +6,12 @@ What changed in each release of Odyle for Windows, newest first, written for pla
 
 ### New
 - **Choose how large Odyle is.** **Settings → Window → Size** makes the card, compact mode, Settings, What's new and their tooltips smaller or larger, from 90 to 150 %. It applies at once, comes on top of Windows' own scale and is remembered on this PC. Nothing changes until you choose another size.
-- **Windows' contrast themes.** With one switched on, Odyle wears its colours, also when you switch it while Odyle runs. What only a colour told then has a sign as well: a player whose reading is old has a hollow dot, a warning and a nearly full pool start with ⚠, and switched-on buttons are filled. The card stays solid meanwhile, without the blurred background and without fading in the game.
+- **Windows' contrast themes.** With one switched on, Odyle wears its colours, also when you switch it while Odyle runs. What only a colour told then has a sign as well: a warning starts with ⚠, switched-on buttons are filled, and in compact mode a player whose reading is old has a hollow dot and a nearly full pool a ⚠ too. The card stays solid meanwhile, without the blurred background and without fading in the game.
 
 ### Changed
 - The faintest text on the card is a little lighter, so all text on it, in compact mode, Settings and What's new now has the contrast accessibility guidelines ask for on Odyle's own background. OFFLINE and NOT CONNECTED in the top row are no longer faded with the buttons beside them.
 - **A card taller than your screen scrolls.** With a run, your characters and a big party open, the bottom of the card could end up below the screen. Now everything between the top row and the footer scrolls together. A list in it scrolls first, and at its end the card goes on.
+- **Settings** and **What's new** stay on their screen, also when the card they open over stands at its edge.
 - You can see where the keyboard is on the switches, lists and sliders in **Settings** and on the checklist.
 - Very long tooltips have several lines instead of one that leaves the screen.
 - Screen readers now also read what only the tooltips of the ring, the **Next +15** tile and compact mode's own chip said, and call the entries of the lists by their text.
