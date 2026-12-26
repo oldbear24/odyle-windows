@@ -22,15 +22,15 @@ static partial class ReaderChecks
     // ----- What is drawn -----
     sealed record Ink(string Text, Shade Color, Shade Back, bool Sign) { public double Contrast => Color.On(Back); }
     static Shade ShadeOf(Brush brush, double opacity) { var c = ((SolidColorBrush)brush).Color; return new(c.R, c.G, c.B, c.A / 255.0 * brush.Opacity * opacity); }
-    // Lays a window's content out as its window would, up to so tall. (Settled: a layout that takes a busy PC a third of a
-    // second goes on later, when nothing else waits.)
+    // Lays a window's content out as its window would, up to so tall. What changed inside is laid out first: measured
+    // only while its parent is arranged by hand, it would not tell the parent its new size.
     static Size Lay(Window window, double tallest = double.PositiveInfinity)
     {
         var root = (FrameworkElement)window.Content; root.Width = root.Height = double.NaN;
         for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5;)
         {
-            last = root.DesiredSize.Height; root.InvalidateMeasure(); root.Measure(new Size(double.IsNaN(window.Width) ? double.PositiveInfinity : window.Width, Math.Min(tallest, window.MaxHeight)));
-            root.Arrange(new Rect(root.DesiredSize)); root.UpdateLayout(); HostedCard.Settle();
+            last = root.DesiredSize.Height; root.UpdateLayout(); HostedCard.Settle(); root.InvalidateMeasure(); root.Measure(new Size(double.IsNaN(window.Width) ? double.PositiveInfinity : window.Width, Math.Min(tallest, window.MaxHeight)));
+            root.Arrange(new Rect(root.DesiredSize)); root.UpdateLayout();
         }
         return root.DesiredSize;
     }

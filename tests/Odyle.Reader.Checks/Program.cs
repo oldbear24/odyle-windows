@@ -783,9 +783,9 @@ static partial class ReaderChecks
         var root = (FrameworkElement)window.Content;
         // The window sizes its height to the content; measure it the same way.
         root.Width = width; root.Height = double.NaN;
-        // Templates and expanders settle over a few passes, and what is around a scroller hears of a text that changed in it only
-        // after one; measure anew until the height is stable.
-        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.UpdateLayout(); root.InvalidateMeasure(); root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); HostedCard.Settle(); }
+        // Templates and expanders settle over a few passes, and what is around a text that changed hears of its new size only while
+        // the layout runs by itself, not when it is measured by hand; so lay out, then measure anew, until the height is stable.
+        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.UpdateLayout(); HostedCard.Settle(); root.InvalidateMeasure(); root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
         Draw(root, window.Background, width, height, path, scale);
