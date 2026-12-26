@@ -218,7 +218,8 @@ public partial class MainWindow : Window
         settings.SizeInput.ItemsSource = CardSize.Steps.Select(s => new SizeChoice(s, $"{s} %")).ToArray(); settings.SizeInput.SelectedValue = CardSize.Nearest(preferences.Size);
         settings.SizeInput.SelectionChanged += (_, _) => { if (settings.SizeInput.SelectedValue is int size && size != preferences.Size) SetSize(size, persist: true); };
         // The wheel over the closed box scrolls Settings: turning it would resize everything under the pointer.
-        settings.SizeInput.PreviewMouseWheel += (_, e) => { if (!settings.SizeInput.IsDropDownOpen) { settings.Scroller.ScrollToVerticalOffset(settings.Scroller.VerticalOffset - e.Delta * 0.4); e.Handled = true; } };
+        settings.SizeInput.PreviewMouseWheel += (_, e) => { if (!settings.SizeInput.IsDropDownOpen) { Turn(settings.Scroller, e.Delta); e.Handled = true; } };
+        settings.Scroller.ScrollChanged += (_, e) => Arrived(e);
         // The kept choice is shown before anything listens: a list that gets its items chooses one by itself.
         settings.StripLayoutInput.ItemsSource = new LanguageChoice[] { new("row", T("Side by side")), new("column", T("Under each other")) }; RenderStripChoices();
         foreach (var toggle in new[] { settings.StripCubesToggle, settings.StripTickToggle, settings.StripRunToggle, settings.StripStaleToggle }) toggle.Click += (_, _) => ChooseStrip();
@@ -1853,6 +1854,7 @@ public partial class MainWindow : Window
     // without the player's doing, as when the card itself moves (movedUnder). Their own scrolling changes neither.
     private void CardScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        Arrived(e);
         if (e.OriginalSource == CardScroll && e.VerticalChange != 0 && (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0)) movedUnder.Moved(Environment.TickCount64);
     }
     // The wheel over a list in the card moves the list, and at its end the card, while the card scrolls at all. An open
@@ -1861,11 +1863,25 @@ public partial class MainWindow : Window
     {
         if (CardScroll.ScrollableHeight <= 0) return;
         var at = e.OriginalSource as DependencyObject;
+        ScrollViewer? takes = null;
         for (; at is not null && at != CardScroll; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
-            if (at is ScrollViewer list && (e.Delta > 0 ? list.VerticalOffset > 0 : list.VerticalOffset < list.ScrollableHeight - 0.5)) return;
+            if (takes is null && at is ScrollViewer list && (e.Delta > 0 ? Heading(list) > 0 : Heading(list) < list.ScrollableHeight - 0.5)) takes = list;
         if (at is null) return;
-        CardScroll.ScrollToVerticalOffset(CardScroll.VerticalOffset - e.Delta * 0.4); e.Handled = true;
+        Turn(takes ?? CardScroll, e.Delta); e.Handled = true;
     }
+    // A scroller is where it was sent only after the next layout, and a touchpad or a wheel that spins freely turns several
+    // times before it: each turn goes on from where the last one sends it, until it says that it arrived.
+    private readonly Dictionary<ScrollViewer, double> headings = [];
+    private double Heading(ScrollViewer scroller) => headings.TryGetValue(scroller, out var to) ? Math.Min(to, scroller.ScrollableHeight) : scroller.VerticalOffset;
+    private void Turn(ScrollViewer scroller, int delta)
+    {
+        // A usual turn of the wheel (120) is 48 units, WPF's own step.
+        var to = Math.Clamp(Heading(scroller) - delta * 0.4, 0, scroller.ScrollableHeight);
+        // Sent back to where it still is, it has nothing to say.
+        if (to == scroller.VerticalOffset) headings.Remove(scroller); else headings[scroller] = to;
+        scroller.ScrollToVerticalOffset(to);
+    }
+    private void Arrived(ScrollChangedEventArgs e) { if (e.OriginalSource is ScrollViewer scroller) headings.Remove(scroller); }
     // A contrast theme (Windows' settings → Accessibility) puts its colours in place of the app's, also when it is switched
     // while Odyle runs; what only a colour told then has a sign too (Warns, the hollow dot of a stale player, the ring's
     // thin track). Windows says so on a system thread, several times for one switch, and also for much else.

@@ -296,6 +296,7 @@ static partial class ReaderChecks
         settings.SizeInput.SelectedValue = 150;
         Check((int)settings.SizeInput.SelectedValue == 150 && PreferencesStore.Load().Size == 150 && Drawn() == 1.5 && settings.Width == 510 && settings.RootBorder.LayoutTransform.Value.M11 == 1.5 && news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"150 % applies at once and is kept: {Drawn()}, {settings.Width}, {news.Width}x{news.Height}");
         var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; settings.SizeInput.RaiseEvent(turn); Check(turn.Handled && (int)settings.SizeInput.SelectedValue == 150, "the wheel over the closed box chooses nothing");
+        Lay(settings); settings.Scroller.ScrollToTop(); HostedCard.Settle(); for (var i = 0; i < 8; i++) settings.SizeInput.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -15) { RoutedEvent = UIElement.PreviewMouseWheelEvent }); HostedCard.Settle(); Check(settings.Scroller.ScrollableHeight > 100 && Math.Abs(settings.Scroller.VerticalOffset - 48) < 0.01, $"it scrolls Settings, every small turn of it: {settings.Scroller.VerticalOffset} of {settings.Scroller.ScrollableHeight}");
         news.Close(); Call(window, "OpenWhatsNew"); news = (WhatsNewWindow)Field("whatsNew").GetValue(window)!; Check(news is { Width: 570, Height: 840 } && news.RootBorder.LayoutTransform.Value.M11 == 1.5, $"What's new opened after that has the size too: {news.Width}x{news.Height}");
         // Scaled, letters stand by their true widths and edges on whole pixels.
         Check(new FrameworkElement[] { card, settings.RootBorder, news.RootBorder }.All(c => TextOptions.GetTextFormattingMode(c) == TextFormattingMode.Ideal && c.SnapsToDevicePixels), "sharp at 150 %");
@@ -444,6 +445,17 @@ static partial class ReaderChecks
         party.ScrollToEnd(); HostedCard.Settle(); Wheel(row, -120); Check(scroll.VerticalOffset > from, "at its end the card: " + scroll.VerticalOffset); Wheel(Control<ComboBox>(window, "RunBringInput"), -120 * 40);
         var last = Visuals(party).OfType<Button>().Last(); Check(Math.Abs(scroll.VerticalOffset - scroll.ScrollableHeight) < 1 && Inside(last), "to the last row: " + At(last));
         Check(scroll.Focusable && AutomationProperties.GetName(scroll) == "Card", "the keyboard scrolls it too");
+        // Small turns that come before one layout, as from a touchpad, all count; and they go from a list to the card, down and
+        // up, at the turn that finds the list at its end, though neither has moved yet.
+        void Turned(UIElement over, params int[] deltas) { foreach (var delta in deltas) { var turn = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; over.RaiseEvent(turn); Check(turn.Handled, "a small turn is taken"); } HostedCard.Settle(); }
+        void Turns(UIElement over, int times, int delta) => Turned(over, [.. Enumerable.Repeat(delta, times)]);
+        void From(double card, double list) { scroll.ScrollToVerticalOffset(card); party.ScrollToVerticalOffset(list); HostedCard.Settle(); }
+        void Stands(string what, double card, double list) => Check(Math.Abs(scroll.VerticalOffset - card) < 0.01 && Math.Abs(party.VerticalOffset - list) < 0.01, $"{what}: the card at {scroll.VerticalOffset}, wanted {card}; the list at {party.VerticalOffset}, wanted {list}");
+        var value = Control<TextBlock>(window, "ValueLabel"); var rowThere = MateButton(window, "l1")!; double end = party.ScrollableHeight, bottom = scroll.ScrollableHeight; Check(end > 40 && bottom > 200, $"room to scroll: {end}, {bottom}");
+        From(0, 0); Turns(value, 8, -15); Stands("eight small turns down", 48, 0); Turns(value, 4, 15); Stands("four up", 24, 0); Turns(value, 1, -15); Stands("one more after they arrived", 30, 0);
+        From(20, 0); Turned(value, 60, 60, 60, -15); Stands("no further than the top, and back from there with the next turn", 6, 0); From(bottom - 20, 0); Turned(value, -60, -60, -60, 15); Stands("nor than the bottom", bottom - 6, 0);
+        From(20, 0); Turned(value, -60, 60); Stands("down and up again is where it was", 20, 0); Turns(value, 1, -15); Stands("and goes on from there", 26, 0);
+        From(20, end - 20); Turns(rowThere, 4, -60); Stands("the list to its end with the first turn, the card with the others", 20 + 72, end); From(100, 10); Turns(rowThere, 3, 60); Stands("and up", 100 - 48, 0);
         // Something in the card closes while it is scrolled down: what is under the pointer moves, so the second press of a
         // double-click falls on nothing, as when the card itself moves. The player's own scrolling takes no press away.
         var moved = Field("movedUnder"); bool Taken() => Ignored(Control<Button>(window, "AltToggle"), Environment.TickCount); moved.SetValue(window, new MovedUnder());
