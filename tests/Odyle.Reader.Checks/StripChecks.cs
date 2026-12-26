@@ -157,6 +157,9 @@ static partial class ReaderChecks
                     if (compact) { var help = AutomationProperties.GetHelpText(Control<TextBlock>(window, "CompactValue")); Check(Leak([help]) is not null && All().Contains(help), "the sweep reads what a screen reader is told with the chip's number: " + help); }
                     var before = All().Count(t => Leak([t]) is not null); Click(toggle); var after = All(); Check(before > (compact ? 20 : 40) && Leak(after) is null, $"{(compact ? "the strip" : "the card")} at the moment of the switch, {before} texts with a name before: {Leak(after)?.ReplaceLineEndings(" / ")}");
                     if (!compact) Check(Control<TextBlock>(window, "ReadingLabel").Text == "Player 1 is not yours." && Control<TextBlock>(window, "PacketStateLabel").Text == "The server refused the reading: Player 1 is not yours." && ((string)Control<Button>(window, "ReaderChip").ToolTip).Contains("Player 1 is not yours", StringComparison.Ordinal), "the lines go on, masked: " + Control<TextBlock>(window, "ReadingLabel").Text + " / " + Control<Button>(window, "ReaderChip").ToolTip);
+                    // Off and on again: nobody new was heard meanwhile, and the titles are masked all the same.
+                    string Titles() => string.Join(" | ", ((TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource).SelectMany(g => g.Tasks).Select(t => t.Title));
+                    Click(toggle); var shown = Titles(); Click(toggle); Check(shown == "Give Xerxilda the key | Boss" && Titles() == "Give Player 1 the key | Boss" && Leak(All()) is null, "switched off and on once more: " + shown + " / " + Titles() + Leak(All())?.ReplaceLineEndings(" / "));
                     Click(toggle); var back = All().Count(t => Leak([t]) is not null); Check(back > before / 2, $"switched off again, {back} texts name somebody");
                 }
                 // A character the server refuses: the step in Settings says its words.
@@ -176,45 +179,62 @@ static partial class ReaderChecks
         }
         finally { Field("capture").SetValue(window, null); window.Attribution.Reset(); window.Attribution.Latest = null; window.Link.Api = null; }
     }
-    // Answers like a server whose rooms take a while: the checklist is there before them.
+    // Answers like a server whose rooms take a while (Rooms) and one of whose rooms cannot be read (Broken): the checklist is
+    // there before them. A ticked task comes back done.
     sealed class SlowRooms : HttpMessageHandler
     {
         static readonly JsonSerializerOptions web = new(JsonSerializerDefaults.Web);
-        public readonly TaskCompletionSource Rooms = new(); public RoomSnapshot[] Held = SecretRooms();
+        public TaskCompletionSource Rooms = new(); public RoomSnapshot[] Held = SecretRooms(); public string Broken = "", Ticked = "";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var route = request.RequestUri!.AbsolutePath; if (route.StartsWith("/api/odyle/snapshot/", StringComparison.Ordinal)) await Rooms.Task.WaitAsync(token);
-            if (route == "/api/realtime") return Json(HttpStatusCode.ServiceUnavailable, "{}");
+            if (route == "/api/realtime" || Broken.Length > 0 && route.EndsWith("/snapshot/" + Broken, StringComparison.Ordinal)) return Json(HttpStatusCode.ServiceUnavailable, "{}");
+            if (route == "/api/odyle/task") Ticked = await request.Content!.ReadAsStringAsync(token);
             return Json(HttpStatusCode.OK, route switch
             {
                 "/api/odyle/session" => """{"sessionId":"s","sequence":0}""",
                 "/api/collections/characters/records" => JsonSerializer.Serialize(new { items = Held[0].Members.First(m => m.User == "u").Characters }, web),
                 "/api/odyle/rooms" => JsonSerializer.Serialize(new { rooms = Held.Select(s => s.Room), odylePerCube = 40 }, web),
-                "/api/odyle/tasks" => JsonSerializer.Serialize(new { tasks = new[] { new UserTask("t1", "u", "Give Xerxilda the key", "daily"), new UserTask("t2", "u", "Boss with Ubrmalt", "daily") }, resets = new TaskResets(DateTimeOffset.UtcNow.AddHours(1).Hour), serverNow = DateTimeOffset.UtcNow.ToString("O") }, web),
+                "/api/odyle/tasks" or "/api/odyle/task" => JsonSerializer.Serialize(new { tasks = new[] { new UserTask("t1", "u", "Give Xerxilda the key", "daily"), new UserTask("t2", "u", "Boss with Ubrmalt", "daily", Ticked.Contains("t2", StringComparison.Ordinal) ? Stamp(DateTimeOffset.UtcNow) : "") }, resets = new TaskResets(DateTimeOffset.UtcNow.AddHours(1).Hour), serverNow = DateTimeOffset.UtcNow.ToString("O") }, web),
                 _ when route.StartsWith("/api/odyle/snapshot/", StringComparison.Ordinal) => JsonSerializer.Serialize(Held.First(s => route.EndsWith("/" + s.Room.Id, StringComparison.Ordinal)), web),
                 _ => "{}",
             });
         }
     }
     // A start with names hidden and the checklist open: its titles wait for the rooms, which say whom to hide, and are said
-    // again when somebody new is heard.
+    // again when somebody new is heard. A room that cannot be read takes no task away, only its title.
     static async Task HiddenNamesStartScenario(MainWindow window)
     {
-        Npcap.Probe = () => false; var server = new SlowRooms(); window.Names.On = true; Field("preferences").SetValue(window, ((Preferences)Field("preferences").GetValue(window)!) with { ShowTasks = true });
-        string Titles() => string.Join(" | ", ((TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource).SelectMany(g => g.Tasks).Select(t => t.Title)); string Hint() => Control<TextBlock>(window, "TasksHint").Text;
+        Npcap.Probe = () => false; var server = new SlowRooms { Broken = "r2" }; window.Names.On = true; Field("preferences").SetValue(window, ((Preferences)Field("preferences").GetValue(window)!) with { ShowTasks = true });
+        TaskGroup[] Lists() => (TaskGroup[])Control<ItemsControl>(window, "TaskGroups").ItemsSource; string Titles() => string.Join(" | ", Lists().SelectMany(g => g.Tasks).Select(t => t.Title)); string Hint() => Control<TextBlock>(window, "TasksHint").Text;
+        async Task Connect() { window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.Endpoint = "http://127.0.0.1:8090"; Field("connection").SetValue(window, new ConnectionState()); await (Task)Call(window, "ConnectAsync", new AuthResponse("token", new User("u", "Qvorimund")))!; await (Task)Call(window, "RefreshTasksAsync")!; }
+        Task Refresh() => (Task)Call(window, "RefreshPartyAsync", new object[] { null! })!;
         try
         {
-            window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Link.Endpoint = "http://127.0.0.1:8090"; window.Reminders.Settings = NotificationSettings.Default; ClearNotice(window);
-            // The window shows and asks for the checklist before anybody said which rooms there are.
-            await (Task)Call(window, "RefreshTasksAsync")!; Check(((AccountTasks)Field("checklist").GetValue(window)!).Loaded && Titles() == "" && Hint() == "Loading your checklist…", "before the rooms are listed: " + Titles());
-            await (Task)Call(window, "ConnectAsync", new AuthResponse("token", new User("u", "Qvorimund")))!; await (Task)Call(window, "RefreshTasksAsync")!; Call(window, "TickTasks"); await (Task)Call(window, "TaskRemindersAsync")!;
-            Check(((Room[])Field("rooms").GetValue(window)!).Length == 2 && ((RoomSnapshot[])Field("snapshots").GetValue(window)!).Length == 0 && Titles() == "" && Notice(window) is null, "the rooms are listed, but not read: the titles wait, and so do their reminders: " + Titles() + Notice(window));
-            server.Rooms.SetResult(); await Until(() => Titles().Length > 0, 200); Check(Titles() == "Give Player 1 the key | Boss with Ubrmalt", "once the rooms are read the titles say whom Odyle knows: " + Titles());
+            window.Link.Api = new PartyApi("http://127.0.0.1:8090", "token", null, server); window.Reminders.Settings = NotificationSettings.Default; ClearNotice(window);
+            // The window shows and asks for the checklist before anybody said which rooms there are, and then before they are read.
+            await (Task)Call(window, "RefreshTasksAsync")!; Check(((AccountTasks)Field("checklist").GetValue(window)!).Loaded && Lists().Length == 0 && Hint() == "Loading your checklist…", "before the rooms are listed the tasks wait, without a list that says there are none: " + Titles() + Hint());
+            await Connect(); Call(window, "TickTasks"); await (Task)Call(window, "TaskRemindersAsync")!; Check(((Room[])Field("rooms").GetValue(window)!).Length == 2 && Lists().Length == 0 && Hint() == "Loading your checklist…" && Notice(window) is null, "the rooms are listed, but not read: " + Titles() + Notice(window));
+            // The first fetch ended, but one of the rooms could not be read: the tasks are there without their titles, also to be ticked.
+            server.Rooms.SetResult(); await Until(() => Titles().Length > 0, 200); Check(Titles() == "Task 1 | Task 2" && Hint().StartsWith("Tick a task", StringComparison.Ordinal), "a room that cannot be read takes no task away: " + Titles() + " / " + Hint());
+            await (Task)Call(window, "TaskRemindersAsync")!; Check(Notice(window)?.Text == "Still open: Task 1, Task 2", "nor their reminder: " + Notice(window));
+            await (Task)Call(window, "ToggleTaskAsync", Lists()[0].Tasks[1], true)!; Check(server.Ticked.Contains("\"t2\"", StringComparison.Ordinal) && Lists()[0].Tasks[1] is { Title: "Task 2", Done: true }, "ticked, it is the right one: " + server.Ticked);
+            server.Broken = ""; await Refresh(); Check(Titles() == "Give Player 1 the key | Boss with Ubrmalt", "once every room is read the titles say whom Odyle knows: " + Titles());
+            // Somebody a call to a run names, while the server's pause says who paused it: news without a refresh.
+            Call(window, "ShowAnnouncement", new Announcement("Yggdraun checks the patch.", "info")); Call(window, "ShowAnnouncement_Click", window, new RoutedEventArgs()); Field("readerPaused").SetValue(window, true); Call(window, "RenderHero"); string Reason() => Control<TextBlock>(window, "ReadingLabel").Text; var said = Reason();
+            async Task News(string topic, string json) => await (Task)Call(window, "OnNewsAsync", topic, RealtimeNews.Parse(JsonDocument.Parse(json).RootElement.Clone()))!;
+            await News(RealtimeTopics.Own + "u", """{"invites":[{"runId":"x","roomId":"r1","room":"Zlatobýl","dungeon":"Fire Temple","startsAt":"","by":"Yggdraun"}]}"""); await News(RealtimeTopics.Presence + "r1", $$$"""{"seen":{"a1":"{{{Stamp(DateTimeOffset.UtcNow)}}}"}}""");
+            Check(said == "Paused by the server · Yggdraun checks the patch." && Reason() == "Paused by the server · Player 4 checks the patch.", "the pause's reason once its name is heard: " + said + " / " + Reason()); Field("readerPaused").SetValue(window, false);
             // Somebody Odyle had not heard of joins the room: the titles and the message the player opened are said again.
             Call(window, "ShowAnnouncement", new Announcement("Ubrmalt looks after the server.", "info")); Call(window, "ShowAnnouncement_Click", window, new RoutedEventArgs()); var text = Control<TextBlock>(window, "AnnouncementText"); Check(text.Text.StartsWith("Ubrmalt", StringComparison.Ordinal), "a name Odyle never heard: " + text.Text);
             server.Held[0] = server.Held[0] with { Members = [.. server.Held[0].Members, new RoomMember("m9", "n", "reporter", "Ubrmalt", [])] }; await (Task)Call(window, "OnNewsAsync", RealtimeTopics.Room + "r1", new RealtimeNews(true, false, [], new Dictionary<string, string>()))!;
-            Check(Titles() == "Give Player 1 the key | Boss with Player 4" && text.Text == "Player 4 looks after the server.", "a player who joins later: " + Titles() + " / " + text.Text);
-            await (Task)Call(window, "TaskRemindersAsync")!; Check(Notice(window) is { } told && told.Text == "Still open: Give Player 1 the key, Boss with Player 4", "and the reminder comes then: " + Notice(window));
+            Check(Titles() == "Give Player 1 the key | Boss with Player 5" && text.Text == "Player 5 looks after the server.", "a player who joins later: " + Titles() + " / " + text.Text);
+            // A room just joined that cannot be read yet: the list stays, without titles, until it is.
+            server.Held = [.. server.Held, new RoomSnapshot(new Room("r3", "Trpajzl", 40, "reporter", true), [], Stamp(DateTimeOffset.UtcNow))]; server.Broken = "r3"; await Refresh(); var joined = Titles(); server.Broken = ""; await Refresh();
+            Check(joined == "Task 1 | Task 2" && Titles().StartsWith("Give Player 1", StringComparison.Ordinal), "a room just joined: " + joined + " / " + Titles());
+            // Switched on while the rooms of a start are still read and the list is on screen: it does not go.
+            await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!; Call(window, "SetHideNames", false, true); server.Rooms = new(); await Connect(); var open = Titles(); Call(window, "SetHideNames", true, true); Check(open.StartsWith("Give Xerxilda", StringComparison.Ordinal) && Titles() == "Task 1 | Task 2", "a list on screen stays: " + open + " / " + Titles());
+            server.Rooms.SetResult(); await Until(() => Titles().StartsWith("Give Player 1", StringComparison.Ordinal), 200);
         }
         finally { await (Task)Call(window, "DisconnectAsync", "Disconnected.", true)!; window.Link.Heartbeat.Stop(); ((DispatcherTimer)Field("npcapTimer").GetValue(window)!).Stop(); }
     }

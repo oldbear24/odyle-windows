@@ -72,7 +72,7 @@ public static class Czech
         ["Lock the position"] = "Zamknout polohu", ["Locked in its place · unlock it in the tray menu or in Settings"] = "Zamknuto na místě · odemkneš v nabídce v oznamovací oblasti nebo v Nastavení",
         ["The card and compact mode cannot be dragged by accident; the tray menu unlocks them too"] = "Kartu ani kompaktní režim nejde omylem přetáhnout; odemkneš je i v nabídce v oznamovací oblasti",
         // Hidden names (NameMask)
-        ["Player {0}"] = "Hráč {0}", ["Character {0}"] = "Postava {0}", ["Room {0}"] = "Místnost {0}",
+        ["Player {0}"] = "Hráč {0}", ["Character {0}"] = "Postava {0}", ["Room {0}"] = "Místnost {0}", ["Task {0}"] = "Úkol {0}",
         ["Hide names for streaming"] = "Skrýt jména pro stream",
         ["Odyle's windows, tooltips, notifications and tray menu say Player 1, Character 1 and Room 1 instead"] = "Okna Odyle, popisky, oznámení i nabídka v oznamovací oblasti píšou místo jmen Hráč 1, Postava 1 a Místnost 1",
         ["Odyle on this PC then says Player 1, Character 1 and Room 1 instead of names, also in notifications and copied diagnostics. Task titles are your own words: Odyle replaces the names it knows there, but one may still show. It does not reach your Discord status (it shows your character's name, portrait and armory link), the dashboard or the game itself."] = "Odyle na tomhle PC pak píše místo jmen Hráč 1, Postava 1 a Místnost 1, i v oznámeních a zkopírované diagnostice. Názvy úkolů jsou tvoje vlastní slova: jména, která v nich Odyle pozná, nahradí, ale některé tam může zůstat. Netýká se to tvého stavu na Discordu (ukazuje jméno postavy, její portrét a odkaz do zbrojnice), dashboardu ani samotné hry.",

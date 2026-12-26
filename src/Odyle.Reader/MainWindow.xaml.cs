@@ -1273,7 +1273,7 @@ public partial class MainWindow : Window
     private async Task<RoomsResponse?> ReloadAsync()
     {
         if (api is null) return null;
-        characters = await api.GetCharactersAsync(); var listed = await api.GetRoomsAsync(); rooms = listed.Rooms; connection.RoomsListed = true; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? []; await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
+        characters = await api.GetCharactersAsync(); var listed = await api.GetRoomsAsync(); rooms = listed.Rooms; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? []; await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
         // Until the game names a character, show the one read most recently.
         if (CurrentCharacter is null) currentCharacterId = characters.OrderByDescending(c => c.LastReadingAt, StringComparer.Ordinal).FirstOrDefault()?.Id ?? "";
         RenderRooms(); RenderHero();
@@ -1360,7 +1360,7 @@ public partial class MainWindow : Window
     // The account's rooms and their snapshots, fetched for the connection that is still the window's.
     private async Task ApplyRoomsAsync(RoomsResponse listed, FetchedSnapshot[] fetched)
     {
-        rooms = listed.Rooms; connection.RoomsListed = true; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? [];
+        rooms = listed.Rooms; connection.RoomsFetched = true; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? [];
         var before = snapshots; var after = snapshots = PartySnapshots.Merge(rooms, snapshots, fetched); if (PartySnapshots.ClockOffset(fetched) is { } offset) serverOffset = offset;
         await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
         RenderRooms(); RenderParty(); RenderHero(); TellSeats(before, after); CheckReminders();
@@ -1414,8 +1414,7 @@ public partial class MainWindow : Window
     // resets are kept in preferences.json, so a restart does not repeat them.
     private async Task TaskRemindersAsync()
     {
-        // While names are hidden the titles wait until the rooms said whose to hide (TasksShownNow); the next look is soon.
-        if (!reminders.Settings.TasksInTray || api is not { } current || accountId.Length == 0 || names.On && !RoomsRead) return;
+        if (!reminders.Settings.TasksInTray || api is not { } current || accountId.Length == 0) return;
         var now = DateTimeOffset.UtcNow + serverOffset;
         if (!ResetReminders.Near(now, checklist.Resets)) return;
         if (checklist.Due(DateTimeOffset.UtcNow))
@@ -1427,7 +1426,8 @@ public partial class MainWindow : Window
             finally { refreshingTasks = false; }
             now = DateTimeOffset.UtcNow + serverOffset;
         }
-        reminders.Resets(names.Of(checklist).Tasks, checklist.Resets, now, ResetReminders.Scope(current.Endpoint, accountId));
+        // While names are hidden and the rooms are read for the first time nothing is told; the next look is soon.
+        reminders.Resets(TasksShownNow.Tasks, checklist.Resets, now, ResetReminders.Scope(current.Endpoint, accountId));
     }
     private void OpenLink(string url)
     {
@@ -1551,14 +1551,17 @@ public partial class MainWindow : Window
     }
     // The titles of tasks and an announcement that was opened are somebody's own words, of which only names heard before are
     // masked. The checklist can come before the rooms at a start, and a player can join later: whenever somebody new was heard
-    // they are said again, and until every room was read the tasks wait (TasksShownNow).
-    private (int Known, bool RoomsRead) namesFollowed;
-    private bool RoomsRead => connection.RoomsListed && Array.TrueForAll(rooms, r => Array.Exists(snapshots, s => s.Room.Id == r.Id));
-    private AccountTasks TasksShownNow => !names.On ? checklist : RoomsRead ? names.Of(checklist) : checklist with { Tasks = [], Loaded = false, Problem = null };
+    // they are said again. Until the first fetch of the rooms ended the tasks wait, and as long as one of the rooms was not
+    // read, or a list is on screen already, they are "Task 1", "Task 2", to be ticked all the same.
+    private (int Known, bool Read, bool Fetched) namesFollowed;
+    private bool RoomsRead => (connection.RoomsFetched || rooms.Length > 0) && Array.TrueForAll(rooms, r => Array.Exists(snapshots, s => s.Room.Id == r.Id));
+    private bool TasksWait => names.On && !connection.RoomsFetched && !RoomsRead && TaskGroups.ItemsSource is not TaskGroup[] { Length: > 0 };
+    private AccountTasks TasksShownNow => TasksWait ? checklist with { Tasks = [], Loaded = false, Problem = null } : RoomsRead ? names.Of(checklist) : names.Untitled(checklist);
     private void FollowNames()
     {
-        if (!names.On || namesFollowed == (names.Known, RoomsRead)) return;
-        namesFollowed = (names.Known, RoomsRead);
+        var now = (names.Known, RoomsRead, connection.RoomsFetched);
+        if (!names.On || namesFollowed == now) return;
+        namesFollowed = now;
         RenderTasks(); ShowAnnouncement(announcement); if (readerPaused) RenderHero();
     }
     // What compact mode shows (StripOptions), as Settings chooses it.
@@ -2107,9 +2110,10 @@ public partial class MainWindow : Window
     // The panel as ChecklistCard decides it.
     private void RenderTasks()
     {
-        var card = Facts(); var shown = ChecklistCard.Show(TasksShownNow, card);
+        // Tasks that wait have no lists: empty ones would say that there are none.
+        var card = Facts(); var waits = TasksWait; var shown = ChecklistCard.Show(TasksShownNow, card);
         renderedPeriods = ChecklistCard.Periods(card.ServerNow, checklist.Resets); renderedTasksCharacter = card.Character?.Id;
-        TaskGroups.ItemsSource = shown.Lists.Select(l => new TaskGroup(l.Cadence, l.Tasks) { Reset = l.Reset, ResetAt = l.ResetAt }).ToArray();
+        TaskGroups.ItemsSource = waits ? [] : shown.Lists.Select(l => new TaskGroup(l.Cadence, l.Tasks) { Reset = l.Reset, ResetAt = l.ResetAt }).ToArray();
         TasksHint.Text = shown.Hint;
     }
     // Every second while the panel is open: the countdowns tick and a reset clears the ticks.

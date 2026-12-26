@@ -115,6 +115,8 @@ public sealed partial class NameMask
         if (!on) return checklist;
         lock (sync) return checklist with { Problem = checklist.Problem is { } problem ? Text(problem) : null, Tasks = [.. checklist.Tasks.Select(t => t with { Title = Text(t.Title), CharacterName = t.CharacterName is { Length: > 0 } name ? OwnLabel(t.Character, name) : t.CharacterName })] };
     }
+    // The same while it is not known yet whom a title may name: "Task 1", by its place in the whole list, still to be ticked.
+    public AccountTasks Untitled(AccountTasks checklist) => !on ? checklist : Of(checklist) is var masked ? masked with { Tasks = [.. masked.Tasks.Select((t, i) => t with { Title = Localizer.T("Task {0}", i + 1) })] } : checklist;
     // The server's alerts.
     public CapAlert Of(CapAlert a) => a with { CharacterName = Alerted(a.CharacterId, a.CharacterName) };
     public AffordAlert Of(AffordAlert a) => a with { CharacterName = Alerted(a.CharacterId, a.CharacterName) };
@@ -148,8 +150,9 @@ public sealed partial class NameMask
 
     // ----- Texts people wrote -----
     // The names heard so far in a text, in any case. From four letters on with whatever ending (Czech bends names: Kaelina,
-    // Kaelinu); two or three letters only as a whole word that is no ordinary one, since "Do" or "Na" would be found in every
-    // other title, and a single letter never. A name Odyle never heard, or one bent so that its stem changes (Karel, Karlem),
+    // Kaelinu); two or three letters only as a whole word, and one that is an ordinary word too ("Max", "Na") only written just
+    // as the name and not at the beginning, where every word has a capital: rather a word replaced than a name missed. A
+    // single letter and a name without letters ("10") never. A name Odyle never heard, or one bent so that its stem changes (Karel, Karlem),
     // cannot be told from any other word, so words of others that need not show (a run's note, the operators' announcement)
     // are left out instead.
     public string Text(string text)
@@ -159,7 +162,7 @@ public sealed partial class NameMask
         {
             if (finder is null)
             {
-                var names = heard.Where(h => h.Key.Length > 3 || h.Key.Length > 1 && !Ordinary.Contains(h.Key)).OrderByDescending(h => h.Key.Length).ToArray(); if (names.Length == 0) return text;
+                var names = heard.Where(h => h.Key.Length > 1 && h.Key.Any(char.IsLetter)).OrderByDescending(h => h.Key.Length).ToArray(); if (names.Length == 0) return text;
                 found = [.. names.Select(h => h.Value)];
                 finder = new(@"(?<![\p{L}\p{N}])(?:" + string.Join('|', names.Select((h, i) => $"(?<n{i}>{Form(h.Key)})")) + @")(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
             }
@@ -168,14 +171,14 @@ public sealed partial class NameMask
     }
     private string[] found = [];
     private static int Which(Match m) { var at = 0; while (!m.Groups["n" + at].Success) at++; return at; }
-    private static string Form(string name) => name.Length < 4 ? $"(?i:{Regex.Escape(name)})"
+    private static string Form(string name) => name.Length < 4 ? (Ordinary.Contains(name) ? $@"(?<!^[^\p{{L}}\p{{N}}]*){Regex.Escape(name)}" : $"(?i:{Regex.Escape(name)})")
         : $@"(?i:{Regex.Escape(name.Length > 4 && "aeiouyáéíóúůýě".Contains(char.ToLowerInvariant(name[^1])) ? name[..^1] : name)})[\p{{L}}\p{{N}}]*";
     // Words of two and three letters that a title is made of, in English and Czech.
     private static readonly HashSet<string> Ordinary = new((
         "ah am an as at be by do go ha he hi if in is it me my no of oh ok on or so to up us we " +
-        "add age ago aid aim air all and any are arm ask ate bad bag ban bar bay bed bet big bit bow box boy bug bus but buy can cap car cat cow cry cup cut dad day did die dig dog dot dry due eat egg end eye far fat fee few fit fix fly for fox fun gap gas gem get god got gun guy had has hat her hey hid him his hit hot how ice ill its job joy key kid kit law lay led leg let lie lot low mad man map max may men met mid min mix mob mom net new nor not now odd off oil old one our out own pay pet pig pot pro put rat raw red rid rob row run sad saw say sea see set she shy sit six sky son sum sun tax tea ten the tie tip toe ton too top toy try two use van via war was way wet who why win won yes yet you zoo " +
+        "add age ago aid aim air all and any are arm ash ask ate bad bag ban bar bay bed bet big bit bow box boy bug bus but buy can cap car cat cow cry cup cut dad day did die dig dog dot dry due eat egg end eye far fat fee few fit fix fly for fox fun gap gas gem get god got gun guy had has hat her hey hid him his hit hot how ice ill its job joy key kid kit law lay led leg let lie lot low mad man map max may men met mid min mix mob mom mon net new nor not now odd off oil old one our out own pay pet pig pot pro put pve pvp rat raw red rid rob row run sad sat saw say sea see set she shy sit six sky son sum sun tax tea ten the tie tip toe ton too top toy try two use van via war was way wet who why win won yes yet you zoo " +
         "aj ať až ba by co či da dá do ho já je jí ji ke ku má mé mě mi mu my na ně ne ni no od on ou po se si ta tě té ti to tu tý ty už ve vy za ze že " +
-        "aby ale ani asi běž bez boj bůh buď byl být cíl čas čtu dal dál dám dát daň děj den díl dne dní dnu dům dva dvě had her hod hra hrá hru hry jak jde jdi jdu jed jeď jej jen její jet jez již jím jít kam kde kdo kdy ker kov kus lék les let lov luk mám máš med měl mít moc můj muž mýt nad nám nás něj nic noc nos nůž oba obě obr oči oko on osm pak pán pás pět píš pod pro při půl rád ráj rok sám sem síň síť smí šel šéf stá sto sud svá své svou svý tah tak tam tah těm těž též tím ten tom tou tři tvá tvé tvou tví typ váš vám vás věc věž víc víš vlk vím voj vše vůz zas zda zde zem zub zve žít").Split(' '), StringComparer.OrdinalIgnoreCase);
+        "aby ale ani asi běž bez boj bůh buď byl být cíl čas čtu dal dál dám dát daň dej děj den díl dne dní dnu dům dva dvě had her hod hra hrá hru hry jak jde jdi jdu jed jeď jej jen její jet jez již jím jít kam kde kdo kdy ker kov kus lék les let lov luk mám máš med měl mít moc můj muž mýt nad nám nás něj nic noc nos nůž oba obě obr oči oko on osm pak pán pás pes pět píš pod pro při půl rád ráj rok sám sem síň síť smí šel šéf stá sto sud svá své svou svý tah tak tam tah těm těž též tím ten tom tou tři tvá tvé tvou tví typ váš vám vás věc věž víc víš vlk vím voj vše vůz zas zda zde zem zub zve žít").Split(' '), StringComparer.OrdinalIgnoreCase);
     private const string Unheard = "[name]";
 
     // The log's last lines for Copy diagnostics: written before the names were hidden, also by an earlier run whose players
