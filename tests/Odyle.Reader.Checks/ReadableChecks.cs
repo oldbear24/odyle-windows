@@ -10,6 +10,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Odyle.Core;
 using Odyle.Reader;
@@ -415,6 +416,12 @@ static partial class ReaderChecks
         for (var i = 0; i < sentences.Length; i++) { Say(i); var needs = Lay(window).Height; Check(Math.Abs(drawn[i].ActualHeight - Math.Ceiling(needs)) < 1.5 && drawn[i].ScrollableHeight == 0 && drawn[i].Length == 0, $"picture {i} is {drawn[i]} and needs {needs}"); }
         Empty(window);
     }
+    // How much of a window's width takes hold of its tallest scrollbar, left of its resizing edge.
+    static double Grip(FrameworkElement root, double edge = 0)
+    {
+        var thumb = Visuals(root).OfType<ScrollBar>().Where(b => b.Visibility == Visibility.Visible && b.ActualHeight > 0).OrderByDescending(b => b.ActualHeight).SelectMany(Visuals).OfType<Thumb>().First(); var at = thumb.TransformToAncestor(root).TransformBounds(new Rect(thumb.RenderSize));
+        return Enumerable.Range(0, (int)(4 * (root.ActualWidth - edge))).Count(x => VisualTreeHelper.HitTest(root, new Point(x / 4.0, at.Top + at.Height / 2))?.VisualHit is Visual hit && hit.IsDescendantOf(thumb)) / 4.0;
+    }
     // Everything open at the largest size on a 1920x1080 screen with its taskbar: the card ends with the screen, its controls
     // stay, and every control and the last row can be reached with the wheel and the keyboard.
     static void TallCardScenario(MainWindow window)
@@ -434,6 +441,10 @@ static partial class ReaderChecks
         // Every bar is as thin as the style says: Windows' own least width made those of the lists almost twice as wide.
         var settings = Settings(window); settings.MaxHeight = 400; Lay(settings, 400); var bars = Visuals(card).Concat(Visuals((Visual)settings.Content)).OfType<ScrollBar>().Where(b => b.Visibility == Visibility.Visible && b.ActualHeight > 0).Select(b => $"{(b.TemplatedParent as FrameworkElement)?.Name} {b.ActualWidth}").ToArray();
         Check(bars.Length >= 3 && bars.All(b => b.EndsWith(" 10", StringComparison.Ordinal)), "how wide the bars are: " + string.Join(", ", bars));
+        // And all of that width takes hold of it, also in What's new, whose outermost pixels resize the window instead.
+        var news = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), "1.0.0"); Lay(news, 500); var edge = WindowChrome.GetWindowChrome(news).ResizeBorderThickness.Right;
+        double[] grips = [Grip(card), Grip((FrameworkElement)settings.Content), Grip((FrameworkElement)news.Content, edge)]; news.Close();
+        Check(edge > 0 && grips.All(g => g >= 9.5), "how much of the bars can be grabbed on the card, in Settings and in What's new: " + string.Join(", ", grips));
         var all = Visuals(card).OfType<Control>().Where(c => c is (ButtonBase and not RepeatButton) or ComboBox && c.IsVisible && c.TemplatedParent is not System.Windows.Controls.Control).ToArray();
         var lost = all.Where(c => { c.BringIntoView(); HostedCard.Settle(); return !Inside(c); }).Select(c => $"{c.GetType().Name} {c.Name} {(c as ContentControl)?.Content} {At(c)}").ToArray();
         Check(all.Length > 25 && lost.Length == 0, $"the keyboard brings each of {all.Length} controls into sight: " + string.Join("; ", lost));
