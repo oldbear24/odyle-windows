@@ -9,13 +9,18 @@ namespace Odyle.Reader;
 // layered style that fades the card, its client size, and the compact mode shortcut.
 internal static class NativeWindows
 {
+    // The colour of the border Windows 11 draws around the frameless windows (0x00BBGGRR): the card's own, or the text of a
+    // contrast theme (MainWindow.UseContrast).
+    private const int UsualEdge = 0x00293024;
+    private static int edge = UsualEdge;
+    internal static void UseEdge(Shade? color) => edge = color is { } c ? c.B << 16 | c.G << 8 | c.R : UsualEdge;
     // Windows 11: dark title bar and a border that matches the window.
     internal static void DarkFrame(Window window)
     {
         try
         {
             var handle = new WindowInteropHelper(window).Handle;
-            int dark = 1, caption = 0x0013160F, border = 0x00293024;
+            int dark = 1, caption = 0x0013160F, border = edge;
             _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
             _ = DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
             _ = DwmSetWindowAttribute(handle, 34, ref border, sizeof(int));
@@ -36,7 +41,7 @@ internal static class NativeWindows
         {
             var handle = new WindowInteropHelper(window).Handle;
             if (handle == IntPtr.Zero) return;
-            int corners = floating ? 1 : 2, border = floating ? unchecked((int)0xFFFFFFFE) : 0x00293024;
+            int corners = floating ? 1 : 2, border = floating ? unchecked((int)0xFFFFFFFE) : edge;
             _ = DwmSetWindowAttribute(handle, 33, ref corners, sizeof(int)); _ = DwmSetWindowAttribute(handle, 34, ref border, sizeof(int));
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }

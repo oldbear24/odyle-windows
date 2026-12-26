@@ -22,6 +22,8 @@ public sealed record TaskItem(UserTask Task, bool Done, string Hint)
 {
     public string Id => Task.Id;
     public string Title => Task.Title;
+    // What a screen reader calls it in the list; whether it is done is the tick's to say.
+    public override string ToString() => Title;
 }
 // The reset periods a checklist was drawn for: once either is over, the ticks in it are cleared.
 public sealed record TaskPeriods(DateTimeOffset Daily, DateTimeOffset Weekly);

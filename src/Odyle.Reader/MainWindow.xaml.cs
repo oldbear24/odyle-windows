@@ -169,7 +169,7 @@ public partial class MainWindow : Window
             SetAcrylic(preferences.Acrylic, chosen, persist: false); acrylicSave.Stop(); acrylicSave.Start();
         };
         settings.QuitButton.Click += Quit_Click; PartyList.AddHandler(Mouse.MouseUpEvent, new MouseButtonEventHandler(PartyList_MouseUp), handledEventsToo: true);
-        positionTimer.Tick += (_, _) => { positionTimer.Stop(); SavePosition(); };
+        positionTimer.Tick += (_, _) => { positionTimer.Stop(); SavePosition(); FitScreen(); };
         settings.LogButton.Click += (_, _) => { try { System.IO.Directory.CreateDirectory(Log.Folder); } catch (IOException) { } OpenLink(Log.Folder); };
         link.RetryTimer.Tick += async (_, _) => await Guarded("Reconnecting the saved account", async () =>
         {
@@ -201,9 +201,10 @@ public partial class MainWindow : Window
         clock.Tick += (_, _) => GuardedTick("The one-second tick", Tick);
         clock.Start();
         if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged += Resumed;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged += WindowsChanged;
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
         preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
-        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); RestorePosition();
+        settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); UseContrast(Palette.OfWindows()); SetSize(preferences.Size, persist: false); RestorePosition();
         SetLocked(preferences.LockPosition, persist: false); SetHideNames(preferences.HideNames, persist: false);
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
@@ -214,6 +215,11 @@ public partial class MainWindow : Window
         settings.CompactHotkeyInput.SelectedValue = CompactStrip.Hotkeys.Contains(preferences.CompactHotkey) ? preferences.CompactHotkey : CompactStrip.DefaultHotkey;
         settings.CompactHotkeyInput.SelectionChanged += (_, _) => ChooseHotkey(settings.CompactHotkeyInput.SelectedValue as string ?? "");
         UseHotkey(preferences.CompactHotkey);
+        settings.SizeInput.ItemsSource = CardSize.Steps.Select(s => new SizeChoice(s, $"{s} %")).ToArray(); settings.SizeInput.SelectedValue = CardSize.Nearest(preferences.Size);
+        settings.SizeInput.SelectionChanged += (_, _) => { if (settings.SizeInput.SelectedValue is int size && size != preferences.Size) SetSize(size, persist: true); };
+        // The wheel over the closed box scrolls Settings: turning it would resize everything under the pointer.
+        settings.SizeInput.PreviewMouseWheel += (_, e) => { if (!settings.SizeInput.IsDropDownOpen) { Turn(settings.Scroller, e.Delta); e.Handled = true; } };
+        settings.Scroller.ScrollChanged += (_, e) => Arrived(e);
         // The kept choice is shown before anything listens: a list that gets its items chooses one by itself.
         settings.StripLayoutInput.ItemsSource = new LanguageChoice[] { new("row", T("Side by side")), new("column", T("Under each other")) }; RenderStripChoices();
         foreach (var toggle in new[] { settings.StripCubesToggle, settings.StripTickToggle, settings.StripRunToggle, settings.StripStaleToggle }) toggle.Click += (_, _) => ChooseStrip();
@@ -235,7 +241,7 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e); NativeWindows.DarkFrame(this); NativeWindows.RoundCorners(this);
         var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle); source?.AddHook(layering.Hook); source?.AddHook(backdrop.Hook);
         // Windows 11 draws a border around the frameless window; Windows 10 does not, so the card draws its own.
-        RenderBackdrop();
+        RenderBackdrop(); FitScreen();
     }
     private readonly NativeWindows.Layering layering = new();
     private readonly NativeWindows.Backdrop backdrop = new();
@@ -263,11 +269,12 @@ public partial class MainWindow : Window
     }
     private void RenderBackdrop()
     {
-        var supported = NativeWindows.Backdrop.Supported; var on = preferences.Acrylic && supported;
+        // A contrast theme's colours only read on its own background, so nothing shows through them.
+        var supported = NativeWindows.Backdrop.Supported; var on = preferences.Acrylic && supported && !Palette.Contrast;
         settings.AcrylicToggle.IsChecked = preferences.Acrylic; settings.AcrylicToggle.IsEnabled = supported;
         settings.AcrylicOpacityPanel.IsEnabled = on; settings.AcrylicOpacityLabel.Text = $"{preferences.AcrylicOpacity} %";
         if (Math.Abs(settings.AcrylicOpacityInput.Value - preferences.AcrylicOpacity) > 0.5) settings.AcrylicOpacityInput.Value = preferences.AcrylicOpacity;
-        settings.AcrylicNoteLabel.Visibility = supported ? Visibility.Collapsed : Visibility.Visible;
+        RenderSolidNote();
         // Compact mode's chips float over the game (variant C): the window is clear around them, with no blur, border,
         // corners or shadow; the card is the frosted (or solid) panel. Windows 11 draws the card's border, Windows 10 not.
         var solid = ((SolidColorBrush)Brush("Bg")).Color;
@@ -280,6 +287,13 @@ public partial class MainWindow : Window
         settingsBackdrop.Use(new WindowInteropHelper(settings).Handle, on);
         if (whatsNew is { } news) { news.Background = settings.Background; newsBackdrop.Use(new WindowInteropHelper(news).Handle, on); }
     }
+    // Under the see-through options, why the card shows nothing of what is behind it all the same.
+    private void RenderSolidNote()
+    {
+        settings.AcrylicNoteLabel.Text = !NativeWindows.Backdrop.Supported ? T("The acrylic background needs Windows 10 version 1803 or later.")
+            : Palette.Contrast && (preferences.Acrylic || preferences.FadeInGame) ? T("While a Windows contrast theme is on, the card stays solid and does not fade.") : "";
+        settings.AcrylicNoteLabel.Visibility = settings.AcrylicNoteLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
     // The settings window is frameless like the card: its rounded corners and dark border, the plain blur while it is
     // dragged, and the background again each time it shows (Windows may drop a backdrop set before a window is shown).
     private readonly NativeWindows.Backdrop settingsBackdrop = new(), newsBackdrop = new();
@@ -288,9 +302,9 @@ public partial class MainWindow : Window
     // it is dragged, and its background again each time it shows.
     private void Frame(Window window, NativeWindows.Backdrop backdrop)
     {
-        NativeWindows.DarkFrame(window); NativeWindows.RoundCorners(window);
+        NativeWindows.DarkFrame(window); NativeWindows.RoundCorners(window); FitScreen();
         HwndSource.FromHwnd(new WindowInteropHelper(window).Handle)?.AddHook(backdrop.Hook);
-        window.IsVisibleChanged += (_, _) => { if (window.IsVisible) RenderBackdrop(); };
+        window.IsVisibleChanged += (_, _) => { if (window.IsVisible) { RenderBackdrop(); FitScreen(); Inside(window); } };
         RenderBackdrop();
     }
     private void ShowWindow() { Show(); WindowState = WindowState.Normal; Activate(); _ = RefreshPartyAsync(); _ = RefreshTasksAsync(); }
@@ -410,7 +424,7 @@ public partial class MainWindow : Window
             ReaderState.Problem => T("Problem"),
             _ => T("Off"),
         };
-        ReaderChipText.Foreground = Brush(state == ReaderState.Live ? "Text" : text);
+        ReaderChipText.Foreground = Brush(state == ReaderState.Live ? "Text" : text); FitReaderWord();
         ReaderLine.Visibility = state == ReaderState.Problem ? Visibility.Visible : Visibility.Collapsed;
         RenderChip();
         tray.ShowState(state == ReaderState.Stopped ? null : dot);
@@ -421,6 +435,27 @@ public partial class MainWindow : Window
         {
             lastReaderLog = message; Log.Info($"Reader {state}: {message}");
             readerHistory.Enqueue($"{DateTime.Now:HH:mm:ss} {state} · {message}"); while (readerHistory.Count > 10) readerHistory.Dequeue();
+        }
+    }
+    // The tile's word in its usual size, or a smaller one for a word too long for the tile ("Pozastaveno"), so none is cut off.
+    private void FitReaderWord()
+    {
+        const double usual = 13, room = 67;
+        ReaderChipText.FontSize = usual; ReaderChipText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (ReaderChipText.DesiredSize.Width is var width && width > room) ReaderChipText.FontSize = Math.Floor(usual * room / width * 2) / 2;
+    }
+    // Your chip is as wide as what it says. With a sign (and its word) before the countdown it can be wider than the strip, in
+    // Czech beside a cost: its small words then are a little smaller, so the button after them stays whole.
+    private void FitCompactRow(bool signed)
+    {
+        var room = CompactStrip.Width - CompactPanel.Padding.Left - CompactPanel.Padding.Right;
+        for (var size = 11.0; size >= 9; size -= 0.5)
+        {
+            if (CompactRefill.FontSize != size) CompactRefill.FontSize = CompactCubes.FontSize = size;
+            if (!signed) return;
+            // Asked anew all the way: what is around a text that changed hears of it only when the window lays itself out.
+            CompactWords.InvalidateMeasure(); CompactOwnRow.Child.InvalidateMeasure(); CompactOwnRow.InvalidateMeasure(); CompactOwnRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (CompactOwnRow.DesiredSize.Width <= room) return;
         }
     }
     private void SetPill(string dot, string text, string label, bool live = false)
@@ -549,7 +584,7 @@ public partial class MainWindow : Window
         BonusTrack.Value = value is null ? 0 : OdyleClock.BonusPart(items, clockRules) * 100;
         var split = (connected || offline) && natural is { } n && items is { } i ? T("natural {0:N0} · items {1:N0}", n, i) : "";
         if (split.Length > 0 && lastChange is { } last && last.CharacterId == character?.Id && owned) split += " · " + T("{0} at {1:HH:mm}", last.Delta.ToString("+#,0;−#,0", Culture), last.At);
-        SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0);
+        SplitLabel.Text = split; ToolTipService.SetIsEnabled(RingBox, split.Length > 0); Explain(ValueLabel, split);
         if (checklist.Loaded && CurrentCharacter?.Id != renderedTasksCharacter) RenderTasks();
         // A character your rooms cannot see: you might think the party sees you when it does not.
         var unseen = connected && character is { Id.Length: > 0 } && rooms.Length > 0 && !rooms.Any(r => r.Shares(character.Id));
@@ -577,6 +612,8 @@ public partial class MainWindow : Window
         tray.ShowTip(tip);
         RenderCompact(); FollowNames();
     }
+    // What the tooltip of a tile or a chip says of its number: a screen reader finds the number, not the tile around it.
+    private static void Explain(TextBlock number, string text) { if (System.Windows.Automation.AutomationProperties.GetHelpText(number) != text) System.Windows.Automation.AutomationProperties.SetHelpText(number, text); }
     // Whether the value on the card is live from the game; compact mode names every other state (RenderCompact).
     private bool valueLive;
     // The pill beside the value: what happens to the reading on the card. Sending turns Stale with the time.
@@ -755,8 +792,8 @@ public partial class MainWindow : Window
     private async Task AnswerRunAsync(UIElement from, Func<PartyApi, Task> answer, string done)
     {
         if (api is not { } current || answering == current) return;
-        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away. Only while
-        // the card is still in front: focusing a control of a window behind the game could bring that window up.
+        // Where the answer was given (from) gets the keyboard back once it ended: a disabled control gives it away, to the
+        // window or to the card that scrolls around it, which is nowhere the player went. Only while the card is still in front: focusing a control of a window behind the game could bring that window up.
         var focused = from.IsKeyboardFocusWithin; answering = current; RenderRunBusy();
         try
         {
@@ -772,7 +809,7 @@ public partial class MainWindow : Window
         {
             if (answering == current) answering = null;
             runCountedAt = default; RenderRunChip();
-            if (focused && cardInFront() && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not Window)) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
+            if (focused && cardInFront() && !(Keyboard.FocusedElement is Control { IsEnabled: true } and not (Window or CardScroller))) (from is { IsVisible: true, IsEnabled: true } ? from : RunToggle).Focus();
         }
     }
     private void RenderRunBusy() => RunGoingButton.IsEnabled = RunBringInput.IsEnabled = RunCantButton.IsEnabled = !Answering;
@@ -831,7 +868,7 @@ public partial class MainWindow : Window
     }
     // Variant C draws no frame around floating chips: the chips of the players the game put with you carry the
     // party's or force's colour on their edge.
-    private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleFill"), row.Hint)
+    private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleDot"), row.Hint)
     { Width = Strip.Column ? CompactMate.InColumn : double.NaN, Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
     // The card's character's place, ticking with the clock: what your rooms see of it.
     private void RenderPlace()
@@ -861,7 +898,7 @@ public partial class MainWindow : Window
         OdyleClockLabel.Text = flag.Length > 0 && rest.Length > 0 ? $"{flag} · {rest}" : flag.Length > 0 ? flag : rest;
         // Shown on the card only while the pool is nearly full or full; otherwise the first tile's tooltip has the whole line.
         OdyleClockLabel.Visibility = OdyleClockLabel.Text.Length > 0 && (level != CapLevel.None || state is { Full: true }) ? Visibility.Visible : Visibility.Collapsed;
-        NextTile.ToolTip = full.Length > 0 ? full : null;
+        NextTile.ToolTip = full.Length > 0 ? full : null; Explain(RefillCountdown, full);
         OdyleClockLabel.Foreground = CapBrush(level, "Muted"); RefillCountdown.Foreground = CapBrush(level, "Mint");
         ValueLabel.Foreground = CompactValue.Foreground = CapBrush(level, "Text");
         // The ring fills with the natural pool towards its cap, as the taskbar button does, and turns orange and red with
@@ -1352,7 +1389,7 @@ public partial class MainWindow : Window
         announcement = next is { Text.Length: > 0 } ? next : null;
         // While the server pauses readers the card itself shows the announcement (RenderHero).
         if (announcement is not { } current || current.Text == hiddenAnnouncement || readerPaused && api is not null && !Veiled) { AnnouncementBar.Visibility = Visibility.Collapsed; return; }
-        AnnouncementText.Text = Veiled ? T("Message from the server's operators · it may name somebody, so it waits here.") : names.Text(current.Text);
+        AnnouncementText.Text = (current.IsWarning ? Warns : "") + (Veiled ? T("Message from the server's operators · it may name somebody, so it waits here.") : names.Text(current.Text));
         AnnouncementShow.Visibility = Veiled ? Visibility.Visible : Visibility.Collapsed;
         AnnouncementBar.Background = Brush(current.IsWarning ? "PillAmber" : "PillLive");
         AnnouncementBar.BorderBrush = Brush(current.IsWarning ? "Amber" : "LineStrong");
@@ -1456,7 +1493,7 @@ public partial class MainWindow : Window
         if (settings.DiscordNoteLabel.Text != note) settings.DiscordNoteLabel.Text = note;
         settings.DiscordNoteLabel.Visibility = note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // The status goes on naming the character while names are hidden here: the note at that switch says so, and stands out then.
-        settings.HideNamesNote.Foreground = Brush(names.On && preferences.DiscordStatus ? "Amber" : "Muted");
+        var named = names.On && preferences.DiscordStatus; settings.HideNamesNote.Foreground = Brush(named ? "Amber" : "Muted"); Warn(settings.HideNamesNote, named);
     }
 
     // ----- Jump list -----
@@ -1481,7 +1518,7 @@ public partial class MainWindow : Window
     private void SetStayOnTop(bool on, bool persist)
     {
         Topmost = on; tray.Pin.Checked = on; settings.StayOnTopToggle.IsChecked = on;
-        PinButton.Foreground = Brush(on ? "Mint" : "Muted"); PinButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
+        PinButton.Foreground = Brush(on ? "LitInk" : "Muted"); PinButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
         PinButton.ToolTip = on ? T("Pinned above other windows · click to unpin") : T("Stay on top of other windows, for example the game in windowed mode");
         if (persist) PreferencesStore.Save(preferences = preferences with { StayOnTop = on });
     }
@@ -1576,11 +1613,11 @@ public partial class MainWindow : Window
         settings.FadeInGameToggle.IsChecked = on; preferences = preferences with { FadeInGame = on };
         if (persist) PreferencesStore.Save(preferences);
         if (on) gameFocusTimer.Start(); else gameFocusTimer.Stop();
-        RenderFade();
+        RenderFade(); RenderSolidNote();
     }
     private void RenderFade()
     {
-        var fade = preferences.FadeInGame && !IsMouseOver && gameInFront();
+        var fade = preferences.FadeInGame && !Palette.Contrast && !IsMouseOver && gameInFront();
         // WPF takes the layered style off when it changes the window's style itself: it is put back.
         var handle = new WindowInteropHelper(this).Handle;
         var layered = NativeWindows.Layering.IsLayered(handle);
@@ -1632,7 +1669,7 @@ public partial class MainWindow : Window
         if (whatsNew is null)
         {
             whatsNew = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), VersionText);
-            var news = whatsNew; news.SourceInitialized += (_, _) => Frame(news, newsBackdrop); news.Closed += (_, _) => whatsNew = null;
+            var news = whatsNew; Zoom.Use(news.RootBorder, zoom); news.Width *= zoom; news.Height *= zoom; news.SourceInitialized += (_, _) => Frame(news, newsBackdrop); news.Closed += (_, _) => whatsNew = null;
             if (IsVisible) whatsNew.Owner = this;
         }
         if (!App.Headless) { whatsNew.Show(); whatsNew.WindowState = WindowState.Normal; whatsNew.Activate(); }
@@ -1652,7 +1689,7 @@ public partial class MainWindow : Window
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
-        CompactName.Text = shown.Name; CompactPanel.ToolTip = preferences.LockPosition ? shown.Hint + "\n" + LockedHint : shown.Hint;
+        CompactName.Text = shown.Name; CompactPanel.ToolTip = preferences.LockPosition ? shown.Hint + "\n" + LockedHint : shown.Hint; Explain(CompactValue, shown.Hint);
         CompactCubes.Text = shown.Cubes; CompactCubes.Visibility = shown.Cubes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactState.Text = shown.State; CompactState.Visibility = shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactWords.Visibility = Strip.Cubes || shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1663,7 +1700,11 @@ public partial class MainWindow : Window
             if (count is null) return;
             line.Inlines.Add(new System.Windows.Documents.Run(count.Lead) { Foreground = accent, FontWeight = FontWeights.Bold }); line.Inlines.Add(new System.Windows.Documents.Run(" " + count.Rest));
         }
-        Count(CompactRefill, shown.Tick, CapBrush(shown.Level, "Mint")); CompactRefill.Visibility = shown.Tick is null ? Visibility.Collapsed : Visibility.Visible;
+        // In a contrast theme no orange or red says that the natural pool is nearly full or full: a sign does, before the
+        // countdown, and with a word where none shows (a full pool has none, and the player can turn it off).
+        var tick = !Palette.Contrast || shown.Level == CapLevel.None ? shown.Tick : shown.Tick is { } near ? near with { Lead = Warns + near.Lead } : new("⚠", shown.Level == CapLevel.Full ? T("full") : T("Nearly full").ToLower(Culture));
+        Count(CompactRefill, tick, CapBrush(shown.Level, "Mint")); CompactRefill.Visibility = tick is null ? Visibility.Collapsed : Visibility.Visible;
+        FitCompactRow(signed: tick is not null && tick != shown.Tick);
         Count(CompactRun, shown.Run, Brush("Amber")); CompactClock.Visibility = shown.Run is null ? Visibility.Collapsed : Visibility.Visible;
         CompactRun.ToolTip = nextRunCubes is { } cubes && shownRun.Next is { } next ? RunChip.CubesHint(next, cubes) : null;
         // The chips of your party and force follow your row; what each is stays in its tooltip.
@@ -1700,7 +1741,7 @@ public partial class MainWindow : Window
     {
         preferences = preferences with { ShowTasks = on };
         TasksPanel.Visibility = on && !compactMode ? Visibility.Visible : Visibility.Collapsed; settings.TasksToggle.IsChecked = on;
-        TasksButton.Foreground = Brush(on ? "Mint" : "Muted"); TasksButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
+        TasksButton.Foreground = Brush(on ? "LitInk" : "Muted"); TasksButton.Background = on ? Brush("MintFill") : Brushes.Transparent;
         TasksButton.ToolTip = on ? T("Hide the daily & weekly tasks") : T("Show your daily & weekly tasks beside the card");
         if (persist) PreferencesStore.Save(preferences);
         RenderTasks(); if (on) _ = RefreshTasksAsync();
@@ -1719,12 +1760,14 @@ public partial class MainWindow : Window
     // Pushed from the player's place, it goes back there once it fits again (RestingPlace).
     private readonly RestingPlace resting = new();
     private bool placing;
-    private void KeepOnScreen()
+    private void KeepOnScreen() { if (AreaOf(this) is { } area) Place(ActualWidth, ActualHeight, area); }
+    // The working area of the screen a window is on, in the window's units; null before it has a handle.
+    private static ScreenArea? AreaOf(Window window)
     {
-        if (PresentationSource.FromVisual(this) is not { CompositionTarget: { } target }) return;
-        var area = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+        if (PresentationSource.FromVisual(window) is not { CompositionTarget: { } target }) return null;
+        var area = Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
         var corner = target.TransformFromDevice.Transform(new Point(area.Left, area.Top)); var far = target.TransformFromDevice.Transform(new Point(area.Right, area.Bottom));
-        Place(ActualWidth, ActualHeight, new ScreenArea(corner.X, corner.Y, far.X, far.Y));
+        return new ScreenArea(corner.X, corner.Y, far.X, far.Y);
     }
     private void Place(double width, double height, ScreenArea area)
     {
@@ -1756,7 +1799,7 @@ public partial class MainWindow : Window
     private void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (!IsVisible) return;
-        GuardedTick("Showing the window", () => { RenderHero(); RenderParty(); TickTasks(); RenderRetry(); RenderBusy(); RenderBackdrop(); });
+        GuardedTick("Showing the window", () => { RenderHero(); RenderParty(); TickTasks(); RenderRetry(); RenderBusy(); RenderBackdrop(); FitScreen(); });
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, FitWindow);
     }
     private void Window_StateChanged(object? sender, EventArgs e) { if (WindowState == WindowState.Normal) Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, FitWindow); }
@@ -1772,6 +1815,86 @@ public partial class MainWindow : Window
         // What pushed it may have gone while it was hidden.
         if (resting.Pushed || sizedAway) { sizedAway = false; KeepOnScreen(); }
         NativeWindows.Repaint(source.Handle);
+    }
+    // ----- Readable: the size and Windows' contrast themes (#16) -----
+    // The size chosen in Settings scales the content of the card, compact mode, Settings and What's new (Zoom); their windows
+    // follow it, and the card stays on its screen as when it grows by itself.
+    private double zoom = 1;
+    private void SetSize(int percent, bool persist)
+    {
+        var size = CardSize.Nearest(percent); var before = zoom; zoom = size / 100.0;
+        preferences = preferences with { Size = size }; settings.SizeInput.SelectedValue = size;
+        if (persist) { PreferencesStore.Save(preferences); Log.Info($"The size is {size} %."); }
+        Zoom.UseTips(zoom); Zoom.Use(RootBorder, zoom); Zoom.Use(settings.RootBorder, zoom); settings.Width = SettingsWidth * zoom;
+        if (whatsNew is { } news) { Zoom.Use(news.RootBorder, zoom); news.Width *= zoom / before; news.Height *= zoom / before; Inside(news); }
+        FitReaderWord(); FitScreen(); Inside(settings);
+        // Chosen while the card is in the tray or minimized, it is kept on its screen once it is back (FitWindow). (At a start
+        // it opens where it was left.)
+        if (persist && (!IsVisible || Away)) sizedAway = true;
+    }
+    private const double SettingsWidth = 340, SettingsHeight = 680;
+    // What is taller than its screen has room for scrolls: the card between its controls and its footer (CardScroll), the
+    // other windows as they always did. Looked at again when a window shows, was moved or Windows' settings changed.
+    private void FitScreen()
+    {
+        if (AreaOf(this) is { } mine) RootBorder.MaxHeight = CardSize.Tallest(mine, preferences.Size);
+        double Room(Window window) => AreaOf(window) is { } area ? area.Bottom - area.Top : double.PositiveInfinity;
+        settings.MaxHeight = Math.Min(SettingsHeight * zoom, Room(settings)); if (whatsNew is { } news) news.MaxHeight = Room(news);
+    }
+    // Settings and What's new open over the card, wherever that is, and grow with the size chosen in them: once laid out,
+    // they are brought back onto their screen.
+    private void Inside(Window window) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+    {
+        if (!window.IsVisible || window.WindowState != WindowState.Normal || AreaOf(window) is not { } area) return;
+        var (left, top) = Placement.Clamp(window.Left, window.Top, window.ActualWidth, window.ActualHeight, area);
+        if (left != window.Left) window.Left = left;
+        if (top != window.Top) window.Top = top;
+    });
+    // The card's content became shorter, or its room larger, while it was scrolled down: what is under the pointer moved up
+    // without the player's doing, as when the card itself moves (movedUnder). Their own scrolling changes neither.
+    private void CardScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        Arrived(e);
+        if (e.OriginalSource == CardScroll && e.VerticalChange != 0 && (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0)) movedUnder.Moved(Environment.TickCount64);
+    }
+    // The wheel over a list in the card moves the list, and at its end the card, while the card scrolls at all. An open
+    // drop-down list is a window of its own and keeps the wheel.
+    private void CardScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (CardScroll.ScrollableHeight <= 0) return;
+        var at = e.OriginalSource as DependencyObject;
+        ScrollViewer? takes = null;
+        for (; at is not null && at != CardScroll; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+            if (takes is null && at is ScrollViewer list && (e.Delta > 0 ? Heading(list) > 0 : Heading(list) < list.ScrollableHeight - 0.5)) takes = list;
+        if (at is null) return;
+        Turn(takes ?? CardScroll, e.Delta); e.Handled = true;
+    }
+    // A scroller is where it was sent only after the next layout, and a touchpad or a wheel that spins freely turns several
+    // times before it: each turn goes on from where the last one sends it, until it says that it arrived.
+    private readonly Dictionary<ScrollViewer, double> headings = [];
+    private double Heading(ScrollViewer scroller) => headings.TryGetValue(scroller, out var to) ? Math.Min(to, scroller.ScrollableHeight) : scroller.VerticalOffset;
+    private void Turn(ScrollViewer scroller, int delta)
+    {
+        // A usual turn of the wheel (120) is 48 units, WPF's own step.
+        var to = Math.Clamp(Heading(scroller) - delta * 0.4, 0, scroller.ScrollableHeight);
+        // Sent back to where it still is, it has nothing to say.
+        if (to == scroller.VerticalOffset) headings.Remove(scroller); else headings[scroller] = to;
+        scroller.ScrollToVerticalOffset(to);
+    }
+    private void Arrived(ScrollChangedEventArgs e) { if (e.OriginalSource is ScrollViewer scroller) headings.Remove(scroller); }
+    // A contrast theme (Windows' settings → Accessibility) puts its colours in place of the app's, also when it is switched
+    // while Odyle runs; what only a colour told then has a sign too (Warns, the hollow dot of a stale player, the ring's
+    // thin track). Windows says so on a system thread, several times for one switch, and also for much else.
+    private void WindowsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => GuardedTick("Following Windows' settings", () => { UseContrast(Palette.OfWindows()); FitScreen(); }));
+    private static string Warns => Palette.Contrast ? "⚠ " : "";
+    // The sign before a line whose colour alone says that it warns now.
+    private static void Warn(TextBlock line, bool on) { var text = (on ? Warns : "") + (line.Text.StartsWith("⚠ ", StringComparison.Ordinal) ? line.Text[2..] : line.Text); if (line.Text != text) line.Text = text; }
+    private void UseContrast(ContrastTheme? theme)
+    {
+        if (theme == Palette.Theme) return;
+        Palette.Use(theme); NativeWindows.UseEdge(theme?.WindowText); Log.Info(theme is null ? "No Windows contrast theme is on." : "A Windows contrast theme is on; the app wears its colours.");
+        NativeWindows.DarkFrame(this); NativeWindows.DarkFrame(settings); if (whatsNew is { } news) NativeWindows.DarkFrame(news);
+        RenderBackdrop(); RenderFade(); ShowAnnouncement(announcement); RenderCompact(); RenderDiscordNote();
     }
     // The window opens where it was last, while that is still on a connected screen;
     // otherwise centred as on a first start. Screens are converted with the system DPI,
@@ -2984,6 +3107,7 @@ public partial class MainWindow : Window
         if (quitting) return;
         quitting = true;
         if (!App.Headless) Microsoft.Win32.SystemEvents.PowerModeChanged -= Resumed;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= WindowsChanged; Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= WindowsChanged;
         // A restart from the tray (an update at start with Windows) stays in the tray.
         var hidden = !IsVisible;
         SavePosition(); link.Heartbeat.Stop(); clock.Stop(); publishDelay.Stop(); partyTimer.Stop(); updates.Timer.Stop(); positionTimer.Stop(); link.RetryTimer.Stop(); npcapTimer.Stop(); traceTimer?.Stop(); WriteTrace();

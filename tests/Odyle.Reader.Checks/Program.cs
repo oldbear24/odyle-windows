@@ -30,6 +30,7 @@ using Odyle.Reader;
 //   --names-screenshots <dir>   the card while a reading waits for a name: after a loading screen of two minutes (also in compact mode) and after a start in the middle of the game, in English and Czech (NamesScreenshots)
 //   --characters-screenshots <dir>  your characters closed and open in both orders, more than fit, a paused clock, and the tray's list as text, in English and Czech (CharactersScreenshots)
 //   --steps-screenshots <dir>   Settings → Troubleshooting with everything fine, no game, no server, unchanged Odyle, no Npcap a silent game and a character the server refuses, in English and Czech, and the reader tile's tooltip as text (StepsScreenshots)
+//   --readable-screenshots <dir>  the card, compact mode, Settings and What's new in the smallest, the usual and the largest size and in two made-up contrast themes, the reader's tile, and a card taller than its screen, in English and Czech (ReadableScreenshots)
 //   --strip-screenshots <dir>   compact mode with each of its options and with everything off while something is wrong, the card, the tray's words and Settings with names shown and hidden, in English and Czech (StripScreenshots)
 //   --measure-tick <state>, --measure-seconds <state>  what the app costs each second, on a surface nobody sees (TickMeasure, docs/performance.md)
 //   --update-probe, --compact-probe: opt-in probes on a desktop
@@ -48,6 +49,8 @@ static partial class ReaderChecks
         Autostart.Key = runKey; Autostart.Executable = @"C:\Odyle\Odyle.exe";
         if (args is [var url, var code] && !url.StartsWith("--", StringComparison.Ordinal)) { Register((url, code)); only ??= ["online"]; } else Register(null);
         if (args is ["--list"]) { foreach (var scenario in scenarios) Console.WriteLine(scenario.Name); return; }
+        // Whatever contrast theme the PC of the checks has on: they put on their own.
+        Palette.OfWindows = () => null;
         App.Headless = true; var app = new App(); app.InitializeComponent();
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
@@ -63,6 +66,7 @@ static partial class ReaderChecks
                 if (args is ["--notifications-screenshots", var noticeShots]) { await NotificationsScreenshots(noticeShots); return; }
                 if (args is ["--names-screenshots", var nameShots]) { await NamesScreenshots(nameShots); return; }
                 if (args is ["--characters-screenshots", var characterShots]) { await CharactersScreenshots(characterShots); return; }
+                if (args is ["--readable-screenshots", var readableShots]) { await ReadableScreenshots(readableShots); return; }
                 if (args is ["--steps-screenshots", var stepShots]) { await StepsScreenshots(stepShots); return; }
                 if (args is ["--strip-screenshots", var stripShots]) { await StripScreenshots(stripShots); return; }
                 if (args is ["--measure-tick", var tick]) { await MeasureTick(tick); return; }
@@ -98,6 +102,19 @@ static partial class ReaderChecks
     static void Register((string Url, string Code)? online)
     {
         Add("layout", LayoutScenario);
+        Add("contrast-text", ContrastTextScenario);
+        Add("contrast-theme", ContrastThemeScenario);
+        Add("contrast-strip", ContrastStripScenario);
+        Add("spoken-facts", SpokenFactsScenario);
+        Add("reader-word", ReaderWordScenario);
+        Add("size", SizeScenario);
+        AddStatic("size-texts", SizeTextsEnglishScenario);
+        AddStatic("size-texts-czech", SizeTextsCzechScenario);
+        Add("tall-card", TallCardScenario);
+        Add("card-keys", CardKeysScenario);
+        Add("windows-wiring", WindowsWiringScenario);
+        AddStatic("theme-at-start", ThemeAtStartScenario);
+        Add("picture-helper", PictureHelperScenario);
         AddStatic("updates", UpdateChecks);
         AddStatic("updater", UpdaterChecks.Run);
         AddStatic("session-store", SessionStoreScenario);
@@ -157,6 +174,7 @@ static partial class ReaderChecks
         Add("run-answers", RunAnswersScenario);
         Add("run-answer-gone", RunAnswerGoneScenario);
         Add("run-focus", RunFocusScenario);
+        Add("run-focus-scrolling", RunFocusScrollingScenario);
         Add("run-press", RunPressScenario);
         Add("compact-states", CompactStatesScenario);
         Add("strip-options", StripOptionsScenario);
@@ -192,7 +210,7 @@ static partial class ReaderChecks
         foreach (var scenario in chosen)
         {
             // What one scenario changed of the app's static state never reaches the next.
-            Fresh(scratch, $"{++number:00}-{scenario.Name}"); Npcap.Probe = probeNpcap; Npcap.Restricted = restricted; Localizer.Use("en"); runKey.Values.Clear(); Autostart.Key = runKey;
+            Fresh(scratch, $"{++number:00}-{scenario.Name}"); Npcap.Probe = probeNpcap; Npcap.Restricted = restricted; Localizer.Use("en"); runKey.Values.Clear(); Autostart.Key = runKey; Palette.OfWindows = () => null; Palette.Use(null);
             scenarioName = scenario.Name; var failed = failures.Count; var counted = checks;
             var window = scenario.Window ? NewWindow() : null;
             try
@@ -765,8 +783,9 @@ static partial class ReaderChecks
         var root = (FrameworkElement)window.Content;
         // The window sizes its height to the content; measure it the same way.
         root.Width = width; root.Height = double.NaN;
-        // Templates and expanders settle over a few passes; measure until the height is stable.
-        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
+        // Templates and expanders settle over a few passes, and what is around a text that changed hears of its new size only while
+        // the layout runs by itself, not when it is measured by hand; so lay out, then measure anew, until the height is stable.
+        for (double last = -1; Math.Abs(root.DesiredSize.Height - last) > 0.5; ) { last = root.DesiredSize.Height; root.UpdateLayout(); HostedCard.Settle(); root.InvalidateMeasure(); root.Measure(new Size(width, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height)); root.UpdateLayout(); }
         var height = (int)Math.Ceiling(Math.Min(root.DesiredSize.Height, window.MaxHeight));
         root.Height = height; root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
         Draw(root, window.Background, width, height, path, scale);

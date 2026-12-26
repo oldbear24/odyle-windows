@@ -4,7 +4,7 @@ using System.Xml.Linq;
 using Odyle.Core;
 
 // Every text the app passes to T() or Tn() as a literal, every literal text in its XAML
-// (titles, text blocks, captions, headers, tooltips) and every server message it may show
+// (titles, text blocks, captions, headers, tooltips, names for screen readers) and every server message it may show
 // must have a Czech entry with the same placeholders, as the dashboard's tests/i18n.test.cjs
 // checks for the web app.
 static class LocalizationChecks
@@ -38,7 +38,7 @@ static class LocalizationChecks
         }
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.xaml", SearchOption.AllDirectories))
             foreach (var element in XDocument.Load(file).Descendants().Where(e => e.Name.LocalName is not ("TextBox" or "PasswordBox")))
-                foreach (var attribute in element.Attributes().Where(a => a.Name.LocalName is "Text" or "Content" or "ToolTip" or "Header" or "Title"))
+                foreach (var attribute in element.Attributes().Where(a => a.Name.LocalName is "Text" or "Content" or "ToolTip" or "Header" or "Title" or "AutomationProperties.Name"))
                     if (!attribute.Value.StartsWith('{') && attribute.Value.Any(char.IsLetter)) Need(attribute.Value);
         foreach (var message in ServerMessages) Need(message);
         Check(seen > 200, "the scan found the app's texts");
@@ -64,7 +64,7 @@ static class LocalizationChecks
         finally { Localizer.Use("en"); }
         Console.WriteLine($"Czech translations for {seen} texts, placeholders, language choice and plurals passed.");
     }
-    static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
             if (Directory.Exists(Path.Combine(directory.FullName, "src", "Odyle.Reader"))) return directory.FullName;

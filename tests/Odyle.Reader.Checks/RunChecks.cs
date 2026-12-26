@@ -214,17 +214,21 @@ static partial class ReaderChecks
     }
 
     // The keyboard after an answer: back on what gave it, though that was disabled while the answer was on its way.
-    static async Task RunFocusScenario(MainWindow window)
+    // On a card that scrolls too: there a disabled button hands the keyboard to what scrolls around it, which is nowhere either.
+    static Task RunFocusScenario(MainWindow window) => RunFocus(window, scrolls: false);
+    static Task RunFocusScrollingScenario(MainWindow window) => RunFocus(window, scrolls: true);
+    static async Task RunFocus(MainWindow window, bool scrolls)
     {
+        if (scrolls) Control<Border>(window, "RootBorder").MaxHeight = 300;
         var start = DateTimeOffset.UtcNow.AddMinutes(50); var room = RunRoom(start, ["l", "k"], []);
         var server = new RunServer { Room = () => room }; ShowRun(window, server); Click(window, "RunToggle"); Call(window, "RunGoing_Click", window, new RoutedEventArgs()); await Until(() => server.Sent.Count == 1 && Control<Button>(window, "RunGoingButton").IsEnabled, 200);
-        using var hosted = new HostedCard(window); var inFront = true; Field("cardInFront").SetValue(window, (Func<bool>)(() => inFront));
+        using var hosted = new HostedCard(window); var inFront = true; Check(Control<ScrollViewer>(window, "CardScroll").Focusable == scrolls, "whether the card scrolls: " + scrolls); Field("cardInFront").SetValue(window, (Func<bool>)(() => inFront));
         foreach (var name in new[] { "RunGoingButton", "RunCantButton" })
         {
             var button = Control<Button>(window, name); var gate = new TaskCompletionSource<HttpResponseMessage>(); server.Answer = () => gate.Task; var sent = server.Sent.Count;
             button.Focus(); Check(button.IsKeyboardFocused, "the keyboard is on " + name);
             Click(window, name); await Until(() => server.Sent.Count == sent + 1, 200); HostedCard.Settle();
-            Check(!button.IsEnabled && !button.IsKeyboardFocused, name + " is off while its answer is on its way, and lost the keyboard to " + Keyboard.FocusedElement);
+            Check(!button.IsEnabled && !button.IsKeyboardFocused, name + " is off while its answer is on its way, and lost the keyboard to " + Keyboard.FocusedElement); Check(!scrolls || Keyboard.FocusedElement == Control<ScrollViewer>(window, "CardScroll"), "to the scrolling card");
             gate.SetResult(Json(HttpStatusCode.OK, "{}")); await Until(() => button.IsEnabled, 200);
             Check(button.IsKeyboardFocused, name + " has the keyboard again: " + Keyboard.FocusedElement);
         }

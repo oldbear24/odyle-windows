@@ -154,6 +154,7 @@ static partial class ReaderChecks
                 using (var hosted = Hosted(window))
                 {
                     HostedCard.Settle(); string[] All() { HostedCard.Settle(); return [.. Texts(hosted.Source.RootVisual), .. Texts(settings), window.TaskbarItemInfo?.Description ?? "", TrayTip(window)]; }
+                    if (compact) { var help = AutomationProperties.GetHelpText(Control<TextBlock>(window, "CompactValue")); Check(Leak([help]) is not null && All().Contains(help), "the sweep reads what a screen reader is told with the chip's number: " + help); }
                     var before = All().Count(t => Leak([t]) is not null); Click(toggle); var after = All(); Check(before > (compact ? 20 : 40) && Leak(after) is null, $"{(compact ? "the strip" : "the card")} at the moment of the switch, {before} texts with a name before: {Leak(after)?.ReplaceLineEndings(" / ")}");
                     if (!compact) Check(Control<TextBlock>(window, "ReadingLabel").Text == "Player 1 is not yours." && Control<TextBlock>(window, "PacketStateLabel").Text == "The server refused the reading: Player 1 is not yours." && ((string)Control<Button>(window, "ReaderChip").ToolTip).Contains("Player 1 is not yours", StringComparison.Ordinal), "the lines go on, masked: " + Control<TextBlock>(window, "ReadingLabel").Text + " / " + Control<Button>(window, "ReaderChip").ToolTip);
                     // Off and on again: nobody new was heard meanwhile, and the titles are masked all the same.
