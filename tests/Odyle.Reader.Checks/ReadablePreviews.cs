@@ -79,11 +79,13 @@ static partial class ReaderChecks
                     var scroll = Control<ScrollViewer>(window, "CardScroll"); scroll.ScrollToEnd(); Picture(window, At(name + "-end")); scroll.ScrollToTop();
                 }
                 Call(window, "SetSize", 100, false); Control<Border>(window, "RootBorder").MaxHeight = double.PositiveInfinity;
+                void News(string name) { var news = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), $"{Updater.Current.Major}.{Updater.Current.Minor}.{Updater.Current.Build}") { Background = window.Background }; Picture(news, At(name), tallest: 500); news.Close(); }
+                News("news-100");
                 foreach (var (theme, name) in new[] { (nightTheme, "contrast-dark"), (paperTheme, "contrast-light") })
                 {
                     Call(window, "UseContrast", theme); Call(window, "SetStayOnTop", true, false); Picture(window, At(name + "-all")); Compact(name + "-compact"); Call(window, "SetStayOnTop", false, false);
                     var settings = Settings(window); settings.MaxHeight = double.PositiveInfinity; Call(window, "FollowReader"); Call(window, "RenderSteps"); Picture(settings, At(name + "-settings"));
-                    var news = new WhatsNewWindow(Changelog.Parse(WhatsNewWindow.Embedded()), $"{Updater.Current.Major}.{Updater.Current.Minor}.{Updater.Current.Build}") { Background = window.Background }; Picture(news, At(name + "-news"), tallest: 500); news.Close();
+                    News(name + "-news");
                 }
                 Call(window, "UseContrast", new object[] { null! });
                 Settings(window).MaxHeight = double.PositiveInfinity; Picture(Settings(window), At("settings-100")); Call(window, "SetSize", 150, false); Settings(window).MaxHeight = 1032; Picture(Settings(window), At("settings-150")); Call(window, "SetSize", 100, false);

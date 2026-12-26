@@ -2,6 +2,11 @@
 
 What changed in each release of Odyle for Windows, newest first, written for players. Every pull request that changes the version adds its section here (AGENTS.md, Versioning). The release notes, the app's **What's new** and the dashboard's What's new show it; a release made after several of these versions lists them together.
 
+## 1.14.1 · 2026-12-26
+
+### Changed
+- **Thinner scrollbars.** The party list, the checklist, **Settings**, **What's new** and the other lists have the same thin scrollbar as the card, so their rows get a little more room.
+
 ## 1.14.0 · 2026-12-26
 
 ### New

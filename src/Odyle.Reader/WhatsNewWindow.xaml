@@ -15,8 +15,9 @@
      <TextBlock Text="What's new" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </StackPanel>
    </DockPanel>
-   <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-    <StackPanel x:Name="Entries" Margin="14,0,14,16"/>
+   <!-- The margin keeps the scrollbar out of the edge that resizes the window -->
+   <ScrollViewer x:Name="Scroller" Grid.Row="1" Margin="0,0,6,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <StackPanel x:Name="Entries" Margin="14,0,8,16"/>
    </ScrollViewer>
   </Grid>
  </Border>
