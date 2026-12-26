@@ -85,6 +85,10 @@ public partial class MainWindow : Window
     private bool compactMode;
     private NativeWindows.Shortcut? shortcut;
     private string hotkeyProblem = "";
+    // Hides the names of players, characters and rooms while it is on (Settings → While you play, #127): what a view shows
+    // comes from Facts(), and what a line or a notice says of somebody asks it (NameMask).
+    private readonly NameMask names = new();
+    internal NameMask Names => names;
     // The value the card shows, for the strip.
     private int? heroValue;
     // What's new (WhatsNewWindow), open or not.
@@ -133,9 +137,9 @@ public partial class MainWindow : Window
         reminders = new(() => preferences, saved => PreferencesStore.Save(preferences = saved), Notify);
         partyQueue = new(() => api, id => rooms.Any(r => r.Id == id), ApplyRoomsAsync, ApplySnapshots);
         updates = new(() => api, () => quitting, () => busy, card => { RenderUpdate(); if (card) RenderHero(); }, NotifyReady, Status, () => QuitAsync(restart: true));
-        InitializeComponent(); Translation.Apply(this); gameInFront = GameWindowInFront; cardInFront = () => NativeWindows.InFront(new WindowInteropHelper(this).Handle);
+        InitializeComponent(); Translation.Apply(this); dragWindow = DragMove; gameInFront = GameWindowInFront; cardInFront = () => NativeWindows.InFront(new WindowInteropHelper(this).Handle);
         tray = new(enableTray, Dispatcher, Brush, new(Open: ShowWindow, Reader: () => Reader_Click(this, new RoutedEventArgs()), Tasks: shown => { SetTasksShown(shown, persist: true); if (shown) ShowWindow(); },
-            Opening: TrayMenuOpening, Pin: on => SetStayOnTop(on, persist: true), Compact: on => { SetCompact(on, persist: true); ShowWindow(); }, Settings: () => { ShowWindow(); OpenSettings(); },
+            Opening: TrayMenuOpening, Pin: on => SetStayOnTop(on, persist: true), Lock: on => SetLocked(on, persist: true), Compact: on => { SetCompact(on, persist: true); ShowWindow(); }, Settings: () => { ShowWindow(); OpenSettings(); },
             Quit: () => Guarded("Quit from the tray", QuitAskedAsync)));
         settings.PasteButton.Click += PasteConnect_Click; settings.JoinButton.Click += Pair_Click; settings.RetryButton.Click += Retry_Click;
         settings.DashboardButton.Click += (_, _) => OpenDashboard(""); settings.ManageButton.Click += (_, _) => OpenDashboard("/"); settings.LogoutButton.Click += Logout_Click;
@@ -150,6 +154,7 @@ public partial class MainWindow : Window
         settings.ConfirmQuitToggle.Click += (_, _) => PreferencesStore.Save(preferences = preferences with { ConfirmQuit = settings.ConfirmQuitToggle.IsChecked == true });
         settings.FadeInGameToggle.Click += (_, _) => SetFadeInGame(settings.FadeInGameToggle.IsChecked == true, persist: true);
         settings.FollowGameToggle.Click += (_, _) => PreferencesStore.Save(preferences = preferences with { FollowGame = settings.FollowGameToggle.IsChecked == true });
+        settings.LockToggle.Click += (_, _) => SetLocked(settings.LockToggle.IsChecked == true, persist: true); settings.HideNamesToggle.Click += (_, _) => SetHideNames(settings.HideNamesToggle.IsChecked == true, persist: true);
         settings.DiscordToggle.Click += (_, _) => SetDiscordStatus(settings.DiscordToggle.IsChecked == true, persist: true); discord.Changed += () => Dispatcher.BeginInvoke(RenderDiscordNote);
         gameFocusTimer.Tick += (_, _) => RenderFade(); MouseEnter += (_, _) => RenderFade(); MouseLeave += (_, _) => RenderFade();
         settings.NotificationsButton.Click += (_, _) => OpenDashboard("/account");
@@ -199,6 +204,7 @@ public partial class MainWindow : Window
         ShowConnected(false); RenderRooms(); RenderParty(); RenderHero(); RenderUpdate();
         preferences = saved ?? PreferencesStore.Load(); hiddenAnnouncement = preferences.HiddenAnnouncement; settings.ConfirmQuitToggle.IsChecked = preferences.ConfirmQuit; settings.NotificationSoundToggle.IsChecked = preferences.NotificationSound; SetStayOnTop(preferences.StayOnTop, persist: false);
         settings.FollowGameToggle.IsChecked = preferences.FollowGame; SetDiscordStatus(preferences.DiscordStatus, persist: false); SetFadeInGame(preferences.FadeInGame, persist: false); SetTasksShown(preferences.ShowTasks, persist: false); RenderBackdrop(); RestorePosition();
+        SetLocked(preferences.LockPosition, persist: false); SetHideNames(preferences.HideNames, persist: false);
         if (preferences.CompactMode) SetCompact(true, persist: false);
         // After an update the card says so once. A first start begins at this version; a PC that ran
         // Odyle before (it is paired) hears of this one.
@@ -208,6 +214,10 @@ public partial class MainWindow : Window
         settings.CompactHotkeyInput.SelectedValue = CompactStrip.Hotkeys.Contains(preferences.CompactHotkey) ? preferences.CompactHotkey : CompactStrip.DefaultHotkey;
         settings.CompactHotkeyInput.SelectionChanged += (_, _) => ChooseHotkey(settings.CompactHotkeyInput.SelectedValue as string ?? "");
         UseHotkey(preferences.CompactHotkey);
+        // The kept choice is shown before anything listens: a list that gets its items chooses one by itself.
+        settings.StripLayoutInput.ItemsSource = new LanguageChoice[] { new("row", T("Side by side")), new("column", T("Under each other")) }; RenderStripChoices();
+        foreach (var toggle in new[] { settings.StripCubesToggle, settings.StripTickToggle, settings.StripRunToggle, settings.StripStaleToggle }) toggle.Click += (_, _) => ChooseStrip();
+        settings.StripPlayersInput.SelectionChanged += (_, _) => ChooseStrip(); settings.StripLayoutInput.SelectionChanged += (_, _) => ChooseStrip();
         // Automatic follows the Windows display language; a change applies when the app restarts.
         settings.LanguageInput.ItemsSource = new[] { new LanguageChoice(Automatic, T("Automatic · Windows language")), new("en", "English"), new("cs", "Čeština") };
         settings.LanguageInput.SelectedValue = preferences.Language is "en" or "cs" ? preferences.Language : Automatic;
@@ -230,13 +240,17 @@ public partial class MainWindow : Window
     private readonly NativeWindows.Layering layering = new();
     private readonly NativeWindows.Backdrop backdrop = new();
     private readonly DispatcherTimer acrylicSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    // The frameless card is moved by its header, and in compact mode by any of it.
+    // The frameless card is moved by its header, and in compact mode by any of it, unless its position is locked.
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => Drag(e);
-    private void Drag(MouseButtonEventArgs e)
+    private void Drag(MouseButtonEventArgs e) => Drag(e.ChangedButton, e.ButtonState);
+    internal bool Drag(MouseButton button, MouseButtonState state)
     {
-        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed) return;
-        try { DragMove(); } catch (InvalidOperationException) { }
+        if (preferences.LockPosition || button != MouseButton.Left || state != MouseButtonState.Pressed) return false;
+        try { dragWindow(); } catch (InvalidOperationException) { }
+        return true;
     }
+    // Moves the window with the mouse until its button is up; the checks move nothing.
+    private Action dragWindow;
     // ✕ closes to the tray like the old title bar's close button (Window_Closing hides the window).
     private void Hide_Click(object sender, RoutedEventArgs e) => Close();
     // The see-through background (Settings → Window): Windows blurs what is behind the card, and the card's
@@ -291,12 +305,13 @@ public partial class MainWindow : Window
         try { details = ConnectionDetails.FromAppLink(link); }
         catch (ArgumentException error) { Status(error.Message); Log.Warn("An Open in Odyle link was not taken: " + error.Message); return; }
         var host = new Uri(details.Endpoint).Authority;
-        var replaces = api is not null && accountName.Length > 0 ? "\n\n" + T("This replaces this PC's pairing with {0}.", accountName) : "";
-        if (MessageBox.Show(this, T("Pair Odyle on this PC with the server {0}?", host) + replaces, "Odyle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) { Log.Info("An Open in Odyle link for " + host + " was declined."); return; }
+        if (MessageBox.Show(this, PairQuestion(host), "Odyle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) { Log.Info("An Open in Odyle link for " + host + " was declined."); return; }
         Log.Info("Pairing from an Open in Odyle link for " + host + ".");
         // A link that comes while the start-up connection runs waits for it instead of being dropped (#79).
         await ExecuteAsync(() => { settings.EndpointInput.Text = details.Endpoint; settings.CodeInput.Password = details.Code; return PairAsync(); }, queue: true);
     }
+    private string PairQuestion(string host) => T("Pair Odyle on this PC with the server {0}?", host)
+        + (api is null || accountName.Length == 0 ? "" : "\n\n" + (names.On ? T("This replaces this PC's current pairing.") : T("This replaces this PC's pairing with {0}.", accountName)));
     public void BringToFront()
     {
         ShowWindow();
@@ -326,6 +341,8 @@ public partial class MainWindow : Window
         TaskCanceledException => T("The server did not answer in time."),
         _ => T(error.Message),
     };
+    // The same for the card: while names are hidden, what the server says in words Odyle does not know may hold one.
+    private string Told(Exception error) => names.On && error is HttpRequestException { StatusCode: { } code } and not ServerBusyException && !Known(error.Message) ? T("Server returned {0}.", (int)code) : Describe(error);
     private Brush Brush(string key) => (Brush)FindResource(key);
     private Character? CurrentCharacter => Array.Find(characters, c => c.Id == currentCharacterId);
     // The reading the card shows: the one decoded last while the reader runs. The saved one shows instead, as without the
@@ -337,13 +354,13 @@ public partial class MainWindow : Window
     private bool SendsAgain => attribution.Latest is not null && !(ReadElsewhere && serverOffset != default);
     private LiveReading? Played(PacketCandidate reading) => attribution.OwnerSaved && CurrentCharacter is { } character ? new(character.Id, reading.Total, reading.Base, reading.Bonus, attribution.LatestAt) : null;
     // What the window knows now, for the classes that decide what the card shows (RunCard, ChecklistCard, Roster, PartyCard,
-    // CompactCard); made anew for each render.
-    private CardFacts Facts() => new(DateTimeOffset.UtcNow, serverOffset)
+    // CompactCard); made anew for each render, without the names while they are hidden.
+    private CardFacts Facts() => names.Of(new CardFacts(DateTimeOffset.UtcNow, serverOffset)
     {
         Connected = api is not null, Offline = Offline, AccountId = accountId, Characters = characters, Character = CurrentCharacter,
         Live = Reading is { } reading ? Played(reading) : null, Pools = pools,
         Rooms = rooms, Snapshots = snapshots, PerCube = odylePerCube, Rules = clockRules, Maps = maps,
-    };
+    });
     private void ShowConnected(bool connected)
     {
         settings.JoinPanel.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
@@ -482,7 +499,7 @@ public partial class MainWindow : Window
         {
             if (capture is not null) RenderPill();
             if (!compactMode && AltPanel.Visibility == Visibility.Visible) RenderAlts();
-            RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy();
+            RenderClock(); RenderCompact(); TickTasks(); RenderRetry(); RenderBusy(); FollowNames();
         }
         RenderRunChip(); RenderDiscord(); FollowUnnamed(); FollowReader();
     }
@@ -503,7 +520,7 @@ public partial class MainWindow : Window
         // Offline: paired, but the server has not confirmed the pairing yet (it is tried again by itself);
         // the reader reads locally and what it read is sent once the server answers.
         var connected = api is not null; var offline = Offline;
-        var character = CurrentCharacter;
+        var card = Facts(); var character = card.Character; var gameName = names.Own(attribution.GameName);
         var cost = odylePerCube;
         var reading = Reading;
         // A reading whose owner is not yet the shown character is displayed, but never under its name.
@@ -513,8 +530,8 @@ public partial class MainWindow : Window
         AccountLabel.Text = offline ? T("OFFLINE") : !connected ? T("NOT CONNECTED") : accountName.Length > 0 ? "" : T("CONNECTING…");
         AccountLabel.Visibility = AccountLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; RenderChip();
         ShowHeroTitle(!connected && !offline ? T("Not connected")
-            : offline && reading is not null ? (attribution.GameName.Length > 0 && attribution.OwnerKey == attribution.GameKey ? T("{0} · offline", attribution.GameName) : T("Detecting character…"))
-            : reading is not null && !owned ? (attribution.GameName.Length > 0 && attribution.GameKey != attribution.DetectedKey && attribution.OwnerKey == attribution.GameKey ? T("{0} · not saved", attribution.GameName) : T("Detecting character…"))
+            : offline && reading is not null ? (gameName.Length > 0 && attribution.OwnerKey == attribution.GameKey ? T("{0} · offline", gameName) : T("Detecting character…"))
+            : reading is not null && !owned ? (gameName.Length > 0 && attribution.GameKey != attribution.DetectedKey && attribution.OwnerKey == attribution.GameKey ? T("{0} · not saved", gameName) : T("Detecting character…"))
             : character is not null ? $"{character.CharacterName} · {character.Server}" : T("No character yet"));
         ValueLabel.Text = value is { } v ? v.ToString("N0", Culture) : "—";
         // The inner ring fills with the natural pool towards its cap, with the clock (RenderOdyleClock); the blue one
@@ -523,7 +540,7 @@ public partial class MainWindow : Window
         // Variant C: the cubes large with their word beside the ring, and how far to the next one under them.
         var cubesLine = value is { } total ? Tn(total / cost, "{0} cube", "{0} cubes") + $" · {total % cost}/{cost}" : connected ? T("{0} per cube", cost) : "";
         CubeLabel.Text = value is { } whole ? (whole / cost).ToString("N0", Culture) : connected || offline ? "—" : "";
-        heroValue = value; RenderRun(Facts());
+        heroValue = value; RenderRun(card);
         RefillCaption.Text = value is { } part ? T("{0}/{1} to the next cube", part % cost, cost) : cubesLine;
         CubeLabel.ToolTip = CubeWord.ToolTip = RefillCaption.ToolTip = cubesLine.Length == 0 ? null : value is null ? cubesLine : T("{0} · the usual {1} Odyle per cube", cubesLine, cost);
         // The game's two numbers: the natural pool and what items added, and the last change it made.
@@ -541,13 +558,13 @@ public partial class MainWindow : Window
         ReadingLabel.Text = offline ? (reading is not null ? T("Offline · {0:N0} Odyle read here, sent when the server is back.", reading.Total) : T("Offline · the reader reads locally and sends what it reads when the server is back."))
             : !connected ? T("Open settings to pair with the dashboard.")
             // The operators' announcement, when there is one, says why; it moves into the card meanwhile.
-            : readerPaused ? (announcement is { } reason ? T("Paused by the server · {0}", reason.Text) : T("Paused by the server · reading resumes by itself when the operators allow it again."))
+            : readerPaused ? (announcement is { } reason && !Veiled ? T("Paused by the server · {0}", names.Text(reason.Text)) : T("Paused by the server · reading resumes by itself when the operators allow it again."))
             : Unnamed ? T("Not saved · the game has not said which character you play. A teleport, a channel change or a new login helps.")
             : reading is not null && !owned ? (attribution.GameKey.Length == 0 && !attribution.NameDue ? T("The game names the character after a loading screen: a teleport, channel change or login.") : T("Waiting for the game to name the character."))
             : reading is not null ? (connection.AdapterOutdated ? OutdatedHint : publishFailure?.Text ?? "")
             // The game's snapshot of the named character has no Odyle record; it is thought to unlock at level 22.
             // Waiting for the snapshot needs no caption: the reader line says so.
-            : capture is not null ? (attribution.OdyleMissingKey.Length > 0 && attribution.OdyleMissingKey == attribution.GameKey ? T("No Odyle on {0} yet · it may unlock at level 22.", attribution.GameName)
+            : capture is not null ? (attribution.OdyleMissingKey.Length > 0 && attribution.OdyleMissingKey == attribution.GameKey ? T("No Odyle on {0} yet · it may unlock at level 22.", gameName)
                 : character is null ? T("Log into a character · it is detected automatically.") : "")
             : character is null ? T("Start the reader, then log into your character.")
             : character.Confirmed ? T("Last saved value · start the reader for live values.")
@@ -555,10 +572,10 @@ public partial class MainWindow : Window
         // A saved live reading needs no caption: the card shows the total only.
         ReadingLabel.Visibility = ReadingLabel.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         RenderClock(); RenderKeys();
-        var name = character?.CharacterName ?? accountName;
-        var tip = offline ? T("Odyle · Offline") : !connected ? T("Odyle · Not connected") : value is { } shown ? $"Odyle · {name} · {shown.ToString("N0", Culture)}" : $"Odyle · {name}";
+        var name = character?.CharacterName ?? (names.On ? "" : accountName);
+        var tip = offline ? T("Odyle · Offline") : !connected ? T("Odyle · Not connected") : string.Join(" · ", new[] { "Odyle", name, value?.ToString("N0", Culture) ?? "" }.Where(part => part.Length > 0));
         tray.ShowTip(tip);
-        RenderCompact();
+        RenderCompact(); FollowNames();
     }
     // Whether the value on the card is live from the game; compact mode names every other state (RenderCompact).
     private bool valueLive;
@@ -584,9 +601,10 @@ public partial class MainWindow : Window
     // Sharing is configured on the dashboard; settings only summarizes it.
     private void RenderRooms()
     {
-        settings.SharingList.ItemsSource = rooms.Length == 0 ? Array.Empty<CharacterSharing>() : characters.Select(c =>
+        var card = Facts(); RenderStripChoices();
+        settings.SharingList.ItemsSource = rooms.Length == 0 ? Array.Empty<CharacterSharing>() : card.Characters.Select(c =>
         {
-            var shared = rooms.Where(r => r.Shares(c.Id)).Select(r => r.Name).ToArray();
+            var shared = card.Rooms.Where(r => r.Shares(c.Id)).Select(r => r.Name).ToArray();
             return new CharacterSharing($"{c.CharacterName} · {c.Server}", shared.Length == 0 ? T("Private in every room") : T("Shared in {0}", string.Join(", ", shared)));
         }).ToArray();
         settings.NoRoomsLabel.Text = characters.Length == 0 ? T("No characters yet · start the reader and log into the game.") : rooms.Length == 0 ? T("No rooms yet · create or join one on the dashboard.") : "";
@@ -609,7 +627,7 @@ public partial class MainWindow : Window
         var live = realtime?.IsConnected == true;
         PartyModeLabel.Visibility = live ? Visibility.Collapsed : Visibility.Visible; PartyModeLabel.Text = T("refreshed every 15 s");
         PartyModeLabel.ToolTip = realtime?.LastProblem is { } problem ? T("Live updates are off: {0}", T(problem)) : T("Live updates are not connected; the party is fetched every 15 seconds.");
-        RenderRunChip(); RenderCompact();
+        RenderRunChip(); RenderCompact(); FollowNames();
     }
     // ----- The next planned run -----
     // Under the card, with what became of the ones you joined (RunCard decides both). Ticked every second, when only its
@@ -644,8 +662,8 @@ public partial class MainWindow : Window
     private void RenderRun(CardFacts card)
     {
         runCountedAt = card.Now; runStarted = shownRun.OnCard is { } counted && counted.StartsAt <= card.ServerNow; runPick = RunPanel.Keep(runPick, shownRun.OnCard, asked: Answering);
-        var next = shownRun.OnCard is { } picked ? RunPanel.With(picked, runPick, accountId) : null; var snapshot = RunSnapshot(); RenderRunCubes(next, card);
-        var party = next is not null && snapshot is not null ? RunReadiness.Party(snapshot, next.Run, characters, card.ServerNow, clockRules, odylePerCube) : null;
+        var next = shownRun.OnCard is { } picked ? RunPanel.With(picked, runPick, accountId) : null; var snapshot = RunSnapshot(card); RenderRunCubes(next, card);
+        var party = next is not null && snapshot is not null ? RunReadiness.Party(snapshot, next.Run, card.Characters, card.ServerNow, clockRules, odylePerCube) : null;
         RunCountsLabel.Text = party is null ? "" : RunPanel.Counts(party); RunCountsLabel.ToolTip = party is not null && RunPanel.CountsHint(party) is { Length: > 0 } hint ? hint : null;
         RunCountsLabel.Visibility = RunCountsLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Mint once everyone with a place can open a cube, as a room's party line.
@@ -653,10 +671,11 @@ public partial class MainWindow : Window
         var opened = openRun is not null && next is not null && party is not null;
         RunDetails.Visibility = opened ? Visibility.Visible : Visibility.Collapsed;
         if (opened) RenderOpenRun(RunPanel.Open(next!, snapshot!, party!, card, named: runCubes is not null));
-        else ShowRows(RunPlayers, null);
+        // Closed, it keeps nobody's name behind the card.
+        else { ShowRows(RunPlayers, null); RunWaitingLabel.Text = ""; renderingRunChoice = true; try { RunBringInput.ItemsSource = null; } finally { renderingRunChoice = false; } }
         RenderRunBusy();
     }
-    private RoomSnapshot? RunSnapshot() => shownRun.OnCard is { } run ? Array.Find(snapshots, s => s.Room.Id == run.Room.Id) : null;
+    private RoomSnapshot? RunSnapshot(CardFacts card) => shownRun.OnCard is { } run ? Array.Find(card.Snapshots, s => s.Room.Id == run.Room.Id) : null;
     private void RenderOpenRun(RunOpened run)
     {
         static void Line(TextBlock line, string text) { line.Text = text; line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
@@ -718,7 +737,7 @@ public partial class MainWindow : Window
     private async void RunGoing_Click(object sender, RoutedEventArgs e) => await Guarded("Going to a planned run", async () =>
     {
         if (shownRun.OnCard is not { } run) return;
-        var character = !run.Joined && RunSnapshot() is { } snapshot ? RunPanel.Brings(RunPanel.With(run, runPick, accountId), snapshot, Facts()) : "";
+        var card = Facts(); var character = !run.Joined && RunSnapshot(card) is { } snapshot ? RunPanel.Brings(RunPanel.With(run, runPick, accountId), snapshot, card) : "";
         await AnswerRunAsync(RunGoingButton, current => current.GoingAsync(run.Room.Id, run.Run.Id, !run.Joined, character), $"{(run.Joined ? "Left" : "Joined")} the planned run {run.Run.Id}.");
     });
     private async void RunCant_Click(object sender, RoutedEventArgs e) => await Guarded("Not coming to a planned run", async () =>
@@ -747,7 +766,7 @@ public partial class MainWindow : Window
         // ObjectDisposedException: the account was disconnected meanwhile.
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or InvalidOperationException or ObjectDisposedException)
         {
-            if (api == current) Status(Describe(error));
+            if (api == current) Status(Told(error));
         }
         finally
         {
@@ -813,7 +832,7 @@ public partial class MainWindow : Window
     // Variant C draws no frame around floating chips: the chips of the players the game put with you carry the
     // party's or force's colour on their edge.
     private CompactMate Chip(CompactRow row) => new(row.Name, row.Value, row.Cubes, Brush(row.Live ? "Mint" : "StaleFill"), row.Hint)
-    { Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
+    { Width = Strip.Column ? CompactMate.InColumn : double.NaN, Edge = Brush(row.Band.Party.Length > 0 ? "PartyChipEdge" : row.Band.Force.Length > 0 ? "ForceChipEdge" : "ChipEdge") };
     // The card's character's place, ticking with the clock: what your rooms see of it.
     private void RenderPlace()
     {
@@ -932,7 +951,7 @@ public partial class MainWindow : Window
             {
                 link.NoteFailure(error);
                 if (error is not (HttpRequestException or TaskCanceledException or ArgumentException or InvalidOperationException)) Log.Error("Operation failed", error);
-                Status(Describe(error));
+                Status(Told(error));
             }
             finally { SetBusy(false); operations.Release(); RenderHero(); }
         }
@@ -1042,7 +1061,7 @@ public partial class MainWindow : Window
     {
         accountName = displayName;
         string host; try { host = new Uri(ConnectionDetails.NormalizeEndpoint(ServerAddress)).Host; } catch (ArgumentException) { host = T("server"); } catch (UriFormatException) { host = T("server"); }
-        settings.AccountDetail.Text = T("Signed in as {0} via Discord · {1}", accountName, host);
+        settings.AccountDetail.Text = names.On ? T("Signed in via Discord.") : T("Signed in as {0} via Discord · {1}", accountName, host);
         RenderHero();
     }
     // The dashboard version the server names (PartyApi.ServerVersion), noted after the session starts and after each
@@ -1179,22 +1198,22 @@ public partial class MainWindow : Window
         // notification), and a newer release is looked for at once, verified like any update.
         if (news.AnnouncementChanged)
         {
-            if (news.Announcement is { IsWarning: true } warning && warning.Text != announcement?.Text) Notify(T("Message from the server's operators"), warning.Text);
+            if (news.Announcement is { IsWarning: true } warning && warning.Text != announcement?.Text) Notify(T("Message from the server's operators"), names.On ? T("Names are hidden, so its text waits on the card.") : warning.Text);
             ShowAnnouncement(news.Announcement); RenderHero();
         }
         // Notification settings saved on the dashboard apply at once.
         if (news.Notifications is { } saved) { reminders.Settings = saved; CheckReminders(); }
         // Cap alerts of the account's characters (the server checked the quiet hours).
-        if (reminders.Settings.RunsInTray) foreach (var invite in news.Invites) { var (title, text) = invite.Notice(DateTimeOffset.UtcNow + serverOffset); Notify(title, text); Log.Info(invite.Now ? $"Called to run {invite.RunId}." : $"Invited to run {invite.RunId}."); }
-        if (reminders.Settings.ReadyInTray) foreach (var party in news.PartyReady) { var (title, text) = party.Notice(); Notify(title, text); Log.Info($"Told that the party of run {party.RunId} is ready."); }
+        if (reminders.Settings.RunsInTray) foreach (var invite in news.Invites) { var (title, text) = names.Of(invite).Notice(DateTimeOffset.UtcNow + serverOffset); Notify(title, text); Log.Info(invite.Now ? $"Called to run {invite.RunId}." : $"Invited to run {invite.RunId}."); }
+        if (reminders.Settings.ReadyInTray) foreach (var party in news.PartyReady) { var (title, text) = names.Of(party).Notice(); Notify(title, text); Log.Info($"Told that the party of run {party.RunId} is ready."); }
         if (reminders.Settings.MembershipInTray) foreach (var alert in news.MembershipAlerts) { var (title, text) = alert.Notice(DateTimeOffset.Now); Notify(title, text); Log.Info($"Told that the membership ends {alert.Until}: {alert.State}."); }
-        if (reminders.Settings.CapInTray) foreach (var alert in news.CapAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told of the natural pool of {alert.CharacterId}: {alert.State}."); }
+        if (reminders.Settings.CapInTray) foreach (var alert in news.CapAlerts) { var (title, text) = names.Of(alert).Notice(); Notify(title, text); Log.Info($"Told of the natural pool of {alert.CharacterId}: {alert.State}."); }
         // The alerts the player chose (the server checked the settings and the quiet hours, and sends each once).
         if (reminders.Settings.ChosenInTray)
         {
-            foreach (var alert in news.AffordAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told that {alert.CharacterId} has enough for {alert.Dungeons.Length} dungeon(s)."); }
-            foreach (var alert in news.ShortAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told that {alert.CharacterId} may be short for the planned run {alert.RunId}."); }
-            foreach (var alert in news.EntryAlerts) { var (title, text) = alert.Notice(); Notify(title, text); Log.Info($"Told of {alert.Entries.Length} unused weekly entries on {alert.Server}."); }
+            foreach (var alert in news.AffordAlerts) { var (title, text) = names.Of(alert).Notice(); Notify(title, text); Log.Info($"Told that {alert.CharacterId} has enough for {alert.Dungeons.Length} dungeon(s)."); }
+            foreach (var alert in news.ShortAlerts) { var (title, text) = names.Of(alert).Notice(); Notify(title, text); Log.Info($"Told that {alert.CharacterId} may be short for the planned run {alert.RunId}."); }
+            foreach (var alert in news.EntryAlerts) { var (title, text) = names.Of(alert).Notice(); Notify(title, text); Log.Info($"Told of {alert.Entries.Length} unused weekly entries on {alert.Server}."); }
         }
         if (news.Release is { } release && release > Updater.Current) { Log.Info($"The server says Odyle {release} is out; looking for it now."); await updates.CheckAsync(manual: false); }
         // Versions the operators hold back (#19): a downloaded one is dropped, and this build moves off one it runs.
@@ -1305,7 +1324,7 @@ public partial class MainWindow : Window
     // The account's rooms and their snapshots, fetched for the connection that is still the window's.
     private async Task ApplyRoomsAsync(RoomsResponse listed, FetchedSnapshot[] fetched)
     {
-        rooms = listed.Rooms; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? [];
+        rooms = listed.Rooms; connection.RoomsFetched = true; odylePerCube = listed.OdylePerCube; clockRules = listed.Clock; maps = listed.Maps ?? [];
         var before = snapshots; var after = snapshots = PartySnapshots.Merge(rooms, snapshots, fetched); if (PartySnapshots.ClockOffset(fetched) is { } offset) serverOffset = offset;
         await FollowNotificationsAsync(listed.Notifications); NoteReaderPause(listed.ReaderPaused); ShowAnnouncement(listed.Announcement);
         RenderRooms(); RenderParty(); RenderHero(); TellSeats(before, after); CheckReminders();
@@ -1322,13 +1341,19 @@ public partial class MainWindow : Window
     // shows up when the window is hidden.
     private Announcement? announcement;
     private string hiddenAnnouncement = "";
+    // While names are hidden the message waits behind Show: it is somebody's own words, and Odyle cannot tell a name it
+    // never heard from any other word. shownAnnouncement: the one the player wanted to read.
+    private string shownAnnouncement = "";
+    private bool Veiled => names.On && announcement is { } current && current.Text != shownAnnouncement;
+    private void ShowAnnouncement_Click(object sender, RoutedEventArgs e) { shownAnnouncement = announcement?.Text ?? ""; ShowAnnouncement(announcement); RenderHero(); }
     private void ShowAnnouncement(Announcement? next)
     {
-        if (next is { } shown && shown.Text != announcement?.Text) Log.Info("Announcement from the server: " + shown.Text);
+        if (next is { } shown && shown.Text != announcement?.Text) Log.Info("Announcement from the server: " + (names.On ? "its text is left out while names are hidden" : shown.Text));
         announcement = next is { Text.Length: > 0 } ? next : null;
         // While the server pauses readers the card itself shows the announcement (RenderHero).
-        if (announcement is not { } current || current.Text == hiddenAnnouncement || readerPaused && api is not null) { AnnouncementBar.Visibility = Visibility.Collapsed; return; }
-        AnnouncementText.Text = current.Text;
+        if (announcement is not { } current || current.Text == hiddenAnnouncement || readerPaused && api is not null && !Veiled) { AnnouncementBar.Visibility = Visibility.Collapsed; return; }
+        AnnouncementText.Text = Veiled ? T("Message from the server's operators · it may name somebody, so it waits here.") : names.Text(current.Text);
+        AnnouncementShow.Visibility = Veiled ? Visibility.Visible : Visibility.Collapsed;
         AnnouncementBar.Background = Brush(current.IsWarning ? "PillAmber" : "PillLive");
         AnnouncementBar.BorderBrush = Brush(current.IsWarning ? "Amber" : "LineStrong");
         AnnouncementText.Foreground = Brush(current.IsWarning ? "Amber" : "Text");
@@ -1344,9 +1369,9 @@ public partial class MainWindow : Window
     // The account's notification settings from the rooms answer (TrayReminders.FollowAsync).
     private Task FollowNotificationsAsync(NotificationSettings? listed) => reminders.FollowAsync(listed, api);
     // Planned runs the account joined on the dashboard, reminded in the tray (TrayReminders.Runs).
-    private void CheckReminders() => reminders.Runs(snapshots, accountId, DateTimeOffset.UtcNow + serverOffset);
+    private void CheckReminders() => reminders.Runs(names.Of(snapshots, accountId), accountId, DateTimeOffset.UtcNow + serverOffset);
     // A place on a full run opened for you (TrayReminders.Seats), once: the next refresh starts from after.
-    private void TellSeats(RoomSnapshot[] before, RoomSnapshot[] after) => reminders.Seats(before, after, accountId, DateTimeOffset.UtcNow + serverOffset);
+    private void TellSeats(RoomSnapshot[] before, RoomSnapshot[] after) => reminders.Seats(before, names.Of(after, accountId), accountId, DateTimeOffset.UtcNow + serverOffset);
     // Two hours before each daily and weekly reset, the tasks of that cadence still open, in the
     // tray (Account & data → Notifications on the dashboard), unless it is quiet hours. Near a
     // reset the checklist is fetched every 10 minutes, also while its panel is closed; reminded
@@ -1365,7 +1390,8 @@ public partial class MainWindow : Window
             finally { refreshingTasks = false; }
             now = DateTimeOffset.UtcNow + serverOffset;
         }
-        reminders.Resets(checklist.Tasks, checklist.Resets, now, ResetReminders.Scope(current.Endpoint, accountId));
+        // While names are hidden and the rooms are read for the first time nothing is told; the next look is soon.
+        reminders.Resets(TasksShownNow.Tasks, checklist.Resets, now, ResetReminders.Scope(current.Endpoint, accountId));
     }
     private void OpenLink(string url)
     {
@@ -1429,6 +1455,8 @@ public partial class MainWindow : Window
             : T("Shown in your Discord status while the reader reads your character.");
         if (settings.DiscordNoteLabel.Text != note) settings.DiscordNoteLabel.Text = note;
         settings.DiscordNoteLabel.Visibility = note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // The status goes on naming the character while names are hidden here: the note at that switch says so, and stands out then.
+        settings.HideNamesNote.Foreground = Brush(names.On && preferences.DiscordStatus ? "Amber" : "Muted");
     }
 
     // ----- Jump list -----
@@ -1458,6 +1486,74 @@ public partial class MainWindow : Window
         if (persist) PreferencesStore.Save(preferences = preferences with { StayOnTop = on });
     }
     private void Pin_Click(object sender, RoutedEventArgs e) => SetStayOnTop(!Topmost, persist: true);
+    // Locked, the card and the strip stay where they are when something drags them (Drag); what makes the window larger still
+    // moves it so that it stays on its screen. The tray menu and Settings unlock it, and pointing at what one would drag says so.
+    private void SetLocked(bool on, bool persist)
+    {
+        preferences = preferences with { LockPosition = on }; if (persist) { PreferencesStore.Save(preferences); Log.Info(on ? "The position is locked." : "The position is unlocked."); }
+        tray.Lock.Checked = on; settings.LockToggle.IsChecked = on; Header.ToolTip = on ? LockedHint : null; RenderCompact();
+    }
+    private static string LockedHint => T("Locked in its place · unlock it in the tray menu or in Settings");
+    // Hiding names (NameMask): what a line on screen says already is masked in it, and everything else is said again.
+    private void SetHideNames(bool on, bool persist)
+    {
+        names.On = on; preferences = preferences with { HideNames = on };
+        if (persist) { PreferencesStore.Save(preferences); Log.Info(on ? "Names are hidden." : "Names are shown."); }
+        settings.HideNamesToggle.IsChecked = on;
+        // At the start nothing is on screen yet.
+        if (!persist) return;
+        shownAnnouncement = "";
+        if (on)
+        {
+            // Who there is to hide is heard first.
+            _ = Facts(); StatusLabel.Text = names.Text(StatusLabel.Text); PacketStateLabel.Text = names.Text(PacketStateLabel.Text);
+            if (publishFailure is { } failure) publishFailure = (failure.Kind, names.Text(failure.Text));
+            if (connection.CharacterRefused is { } refused) connection.CharacterRefused = (refused.Key, names.Text(refused.Message));
+        }
+        // The steps of reading before what repeats them (the tile's tooltip, compact mode's note).
+        FollowReader(); RenderSteps(); RenderRooms(); RenderParty(); RenderTasks(); ShowAnnouncement(announcement); if (accountName.Length > 0) ShowAccount(accountName); else RenderHero(); RenderStrip(); RenderDiscordNote();
+    }
+    // The titles of tasks and an announcement that was opened are somebody's own words, of which only names heard before are
+    // masked. The checklist can come before the rooms at a start, and a player can join later: whenever somebody new was heard
+    // they are said again. Until the first fetch of the rooms ended the tasks wait, and as long as one of the rooms was not
+    // read, or a list is on screen already, they are "Task 1", "Task 2", to be ticked all the same.
+    private (int Known, bool Read, bool Fetched) namesFollowed;
+    private bool RoomsRead => (connection.RoomsFetched || rooms.Length > 0) && Array.TrueForAll(rooms, r => Array.Exists(snapshots, s => s.Room.Id == r.Id));
+    private bool TasksWait => names.On && !connection.RoomsFetched && !RoomsRead && TaskGroups.ItemsSource is not TaskGroup[] { Length: > 0 };
+    private AccountTasks TasksShownNow => TasksWait ? checklist with { Tasks = [], Loaded = false, Problem = null } : RoomsRead ? names.Of(checklist) : names.Untitled(checklist);
+    private void FollowNames()
+    {
+        var now = (names.Known, RoomsRead, connection.RoomsFetched);
+        if (!names.On || namesFollowed == now) return;
+        namesFollowed = now;
+        RenderTasks(); ShowAnnouncement(announcement); if (readerPaused) RenderHero();
+    }
+    // What compact mode shows (StripOptions), as Settings chooses it.
+    private StripOptions Strip => preferences.Strip ?? StripOptions.Default;
+    private bool renderingStrip;
+    private void RenderStripChoices()
+    {
+        // An open list keeps its rooms until it closes.
+        if (settings.StripPlayersInput.IsDropDownOpen) return;
+        renderingStrip = true;
+        try
+        {
+            LanguageChoice[] choices = [new("", T("Everyone in my rooms")), new(StripOptions.Party, T("My party in the game")), .. Facts().Rooms.Select(r => new LanguageChoice(r.Id, r.Name))];
+            if (settings.StripPlayersInput.ItemsSource is not LanguageChoice[] listed || !listed.SequenceEqual(choices)) settings.StripPlayersInput.ItemsSource = choices;
+            settings.StripPlayersInput.SelectedValue = Strip.Whose(rooms); settings.StripLayoutInput.SelectedValue = Strip.Column ? "column" : "row";
+            settings.StripCubesToggle.IsChecked = Strip.Cubes; settings.StripTickToggle.IsChecked = Strip.Tick; settings.StripRunToggle.IsChecked = Strip.Run; settings.StripStaleToggle.IsChecked = Strip.Stale;
+        }
+        finally { renderingStrip = false; }
+    }
+    private void ChooseStrip()
+    {
+        if (renderingStrip) return;
+        // A room that is gone for now stays chosen until something else is.
+        var players = settings.StripPlayersInput.SelectedValue as string ?? ""; if (players == Strip.Whose(rooms)) players = Strip.Players ?? "";
+        var chosen = new StripOptions(players, settings.StripLayoutInput.SelectedValue as string == "column", settings.StripCubesToggle.IsChecked == true, settings.StripTickToggle.IsChecked == true, settings.StripRunToggle.IsChecked == true, settings.StripStaleToggle.IsChecked == true);
+        if (chosen == Strip) return;
+        PreferencesStore.Save(preferences = preferences with { Strip = chosen }); RenderCompact();
+    }
     // While you play (W#18), on this PC like stay on top. Fading: while the game's window is in
     // front the card is 60 % opaque (a layered window, so the game shows through), and fully
     // opaque while the pointer is on it; the foreground window is looked at twice a second.
@@ -1548,17 +1644,18 @@ public partial class MainWindow : Window
     private void ToggleCompact() { SetCompact(!compactMode, persist: true); if (!IsVisible) ShowWindow(); }
     // Compact mode as CompactCard decides it, beside what it repeats of the card as it is drawn: the value, the state's
     // dot and colour, and the rings.
-    private void RenderCompact()
+    private void RenderCompact() { if (compactMode) RenderStrip(); }
+    private void RenderStrip()
     {
-        if (!compactMode) return;
         var shown = CompactCard.Show(Facts(), new(heroTitle, heroValue, StateText.Text, valueLive, CardClock(), shownRun.Next, nextRunCubes),
-            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: Reading is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect));
+            new(link.RetryAt, link.RetryProblem == "busy", ReadHere: Reading is not null, readerPaused, api?.BusyUntil ?? default, link.NeedsReconnect, watch.Interrupted is { } step ? (step.Text, step.Help) : null), Strip);
         CompactValue.Text = ValueLabel.Text; CompactDot.Fill = StateDot.Fill; CompactState.Foreground = StateCaps.Foreground;
         CompactTrack.Value = EnergyTrack.Value; CompactTrack.Visibility = EnergyTrack.Visibility;
         CompactBonusTrack.Value = BonusTrack.Value; CompactBonusTrack.Visibility = BonusTrack.Visibility;
-        CompactName.Text = shown.Name; CompactPanel.ToolTip = shown.Hint;
+        CompactName.Text = shown.Name; CompactPanel.ToolTip = preferences.LockPosition ? shown.Hint + "\n" + LockedHint : shown.Hint;
         CompactCubes.Text = shown.Cubes; CompactCubes.Visibility = shown.Cubes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactState.Text = shown.State; CompactState.Visibility = shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompactWords.Visibility = Strip.Cubes || shown.State.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Variant C: "+15 1:12" in your pill, and "RUN 2:10:00" under the chips, ticking with the clock.
         static void Count(TextBlock line, CompactCount? count, Brush accent)
         {
@@ -1575,7 +1672,7 @@ public partial class MainWindow : Window
         ShowRows(CompactOwnPartyMates, party is null ? Array.Empty<object>() : CompactEntries(party.Children!, "party", "row"));
         ShowRows(CompactOwnForceMates, force is null ? Array.Empty<object>() : CompactEntries(shown.InForce, "force", party is null ? "row" : "frame"));
         ShowRows(CompactMates, CompactEntries(shown.Rest, "", force is null && party is null ? "" : "frame"));
-        CompactNote.Text = shown.Note; CompactNote.Visibility = shown.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompactNote.Text = shown.Note; CompactNote.ToolTip = shown.NoteHint.Length > 0 ? shown.NoteHint : null; CompactNote.Visibility = shown.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompactDivider.Visibility = shown.Divider ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ChooseHotkey(string hotkey)
@@ -1752,7 +1849,7 @@ public partial class MainWindow : Window
             ("Adapter", OdyleDecoder.Version + (connection.AdapterOutdated ? " · refused by the server" : "")),
             ("Server", readerPaused ? "packet readers paused by the operators" : "packet readers allowed")],
             watch.Steps.Select(s => $"{s.Kind} {s.State.ToString().ToLowerInvariant()}: {s.Line}"),
-            counted is null ? ["the reader has not run"] : Diagnostics.Counters(counted.Counters, watch.SinceFrame(Moments.Now)), readerHistory, Log.Tail(80));
+            counted is null ? ["the reader has not run"] : Diagnostics.Counters(counted.Counters, watch.SinceFrame(Moments.Now)), readerHistory.Select(state => names.Text(Diagnostics.Redact(state))), names.Lines([.. Log.Tail(80).Select(Diagnostics.Redact)]));
     }
     private void RenderNpcap()
     {
@@ -1809,7 +1906,7 @@ public partial class MainWindow : Window
                 : readerPaused && api is not null ? CaptureFact.Paused : npcapTimer.IsEnabled ? npcapFault : Paired ? CaptureFact.Stopped : CaptureFact.Unpaired,
             Adapters = found.Capturing, GameAdapterDown = found.GameAdapterDown, Connected = found.Connected || two, TwoClients = two, Missing = found.Missing ?? MissingConnection.Unknown,
             GameRuns = gameRuns, GivenUp = streams.Any(s => s.GivenUp > 0), Segments = streams.Sum(s => s.Segments), Frames = streams.Sum(s => s.Frames),
-            Character = CharacterNow(now), CharacterName = attribution.GameName, CharacterRefusal = connection.CharacterRefused?.Message ?? "", Total = attribution.Latest?.Total, ReadAt = attribution.LatestAt, ChangedAt = attribution.ChangedAt,
+            Character = CharacterNow(now), CharacterName = names.Own(attribution.GameName), CharacterRefusal = connection.CharacterRefused?.Message ?? "", Total = attribution.Latest?.Total, ReadAt = attribution.LatestAt, ChangedAt = attribution.ChangedAt,
             NoOdyle = attribution.OdyleMissingKey.Length > 0 && attribution.OdyleMissingKey == attribution.GameKey,
             ReadHere = attribution.ConnectionRead, NamedSinceLogin = attribution.NamedSinceLogin, SnapshotUnread = attribution.SnapshotUnread, HadOdyle = attribution.Playing && CurrentCharacter is { Confirmed: true },
             Server = ServerNow(now, refused?.Kind), Refusal = refused is { Kind: ServerFact.Refused, Text: var why } ? why : "", UpdateReady = updates.Staged is not null, Realtime = realtime?.IsConnected == true,
@@ -1879,7 +1976,7 @@ public partial class MainWindow : Window
         if (api is not { } current || !TasksShown || refreshingTasks) return;
         refreshingTasks = true;
         try { ApplyTasks(current, await current.GetTasksAsync()); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (checklist.Failed(current, api, Describe(error)) is { } failed) { checklist = failed; RenderTasks(); } }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (checklist.Failed(current, api, Told(error)) is { } failed) { checklist = failed; RenderTasks(); } }
         finally { refreshingTasks = false; }
     }
     // The checklist as the server answered a request of the connection asked; false when that connection is gone (AccountTasks).
@@ -1895,7 +1992,7 @@ public partial class MainWindow : Window
     {
         if (api is not { } current) return;
         try { ApplyTasks(current, await current.SetTaskDoneAsync(item.Id, done)); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (api == current) { Status(T("Could not update the task: {0}", Describe(error))); RenderTasks(); } }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { if (api == current) { Status(T("Could not update the task: {0}", Told(error))); RenderTasks(); } }
     }
     private async void Task_Click(object sender, RoutedEventArgs e) => await Guarded("Ticking a task", async () =>
     {
@@ -1906,9 +2003,10 @@ public partial class MainWindow : Window
     // The panel as ChecklistCard decides it.
     private void RenderTasks()
     {
-        var card = Facts(); var shown = ChecklistCard.Show(checklist, card);
+        // Tasks that wait have no lists: empty ones would say that there are none.
+        var card = Facts(); var waits = TasksWait; var shown = ChecklistCard.Show(TasksShownNow, card);
         renderedPeriods = ChecklistCard.Periods(card.ServerNow, checklist.Resets); renderedTasksCharacter = card.Character?.Id;
-        TaskGroups.ItemsSource = shown.Lists.Select(l => new TaskGroup(l.Cadence, l.Tasks) { Reset = l.Reset, ResetAt = l.ResetAt }).ToArray();
+        TaskGroups.ItemsSource = waits ? [] : shown.Lists.Select(l => new TaskGroup(l.Cadence, l.Tasks) { Reset = l.Reset, ResetAt = l.ResetAt }).ToArray();
         TasksHint.Text = shown.Hint;
     }
     // Every second while the panel is open: the countdowns tick and a reset clears the ticks.
@@ -2060,7 +2158,7 @@ public partial class MainWindow : Window
                 }
         };
         next.LayoutObserved += l => { lock (layouts) if (layouts.Count >= limit || !layouts.Add(l)) return; Log.Info($"Decoder: stat frame {l.Opcode:X4} {l.Header0:X2} {l.Header1:X2} {l.Header2:X2}, {l.PayloadBytes} bytes."); };
-        next.IdentityObserved += identity => Log.Info($"Decoder: own character {identity.CharacterName}, server {identity.ServerId} ({identity.Server ?? "unmapped"}, {identity.Region ?? "unmapped region"}), class {identity.Class}.");
+        next.IdentityObserved += identity => Log.Info($"Decoder: own character {names.Own(identity.CharacterName)}, server {identity.ServerId} ({identity.Server ?? "unmapped"}, {identity.Region ?? "unmapped region"}), class {identity.Class}.");
         try { startCapture(next); }
         // Npcap missing, not loading or showing no interface: the reader row says why and links to
         // its download page, and the reader starts by itself once Npcap works (NpcapTickAsync).
@@ -2213,11 +2311,11 @@ public partial class MainWindow : Window
         }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            publishFailure = (ServerFact.Refused, T(error.Message)); publishBlockedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
+            publishFailure = (ServerFact.Refused, Told(error)); publishBlockedUntil = DateTimeOffset.UtcNow.AddSeconds(60);
             if (error.StatusCode == HttpStatusCode.Forbidden) link.Failed(error);
-            SetReaderState(ReaderState.Problem, T("The server refused the reading: {0}", T(error.Message)));
+            SetReaderState(ReaderState.Problem, T("The server refused the reading: {0}", Told(error)));
         }
-        catch (Exception error) { link.Failed(error); publishFailure = (ServerFact.Unreachable, T("Connection problem")); SetReaderState(ReaderState.Problem, T("Could not send the reading: {0}", Describe(error))); }
+        catch (Exception error) { link.Failed(error); publishFailure = (ServerFact.Unreachable, T("Connection problem")); SetReaderState(ReaderState.Problem, T("Could not send the reading: {0}", Told(error))); }
         RenderHero();
         if (readerPaused) await FollowReaderPauseAsync();
     }
@@ -2250,7 +2348,7 @@ public partial class MainWindow : Window
         {
             if (capture != next || attribution.TwoClients || api is null && !Offline) return;
             // A name tried again after the game went on to another character: following it would give it that one's readings.
-            if (attribution.Outdated(said)) { Log.Info($"{identity.CharacterName} was named before the character the game plays now and is not followed again."); return; }
+            if (attribution.Outdated(said)) { Log.Info($"{names.Own(identity.CharacterName)} was named before the character the game plays now and is not followed again."); return; }
             var key = ReaderAttribution.KeyOf(identity);
             // The game now plays a different character: a reading the previous one owns does not move over to it.
             if (attribution.Name(key, identity.CharacterName)) { locations.Switched(); await InvalidateActiveAsync(); }
@@ -2263,7 +2361,7 @@ public partial class MainWindow : Window
             {
                 pendingIdentity = (next, identity, said);
                 attribution.Claim(key, said);
-                Log.Info($"Offline: {identity.CharacterName} is followed and saved once the server answers.");
+                Log.Info($"Offline: {names.Own(identity.CharacterName)} is followed and saved once the server answers.");
                 RenderHero(); return;
             }
             if (attribution.DetectedKey != key)
@@ -2282,12 +2380,12 @@ public partial class MainWindow : Window
                 identity = identity with { Server = GameIdentity.ServerOf(identity.ServerId).Server };
                 if (identity.Server is null || identity.Region is null)
                 {
-                    Status(T("Detected {0}, but its server ({1}) is not supported yet. Its Odyle is not saved.", identity.CharacterName, identity.ServerId));
+                    Status(T("Detected {0}, but its server ({1}) is not supported yet. Its Odyle is not saved.", names.Own(identity.CharacterName), identity.ServerId));
                     RenderHero(); return;
                 }
                 var saved = await api.SaveCharacterAsync(identity.CharacterName, identity.Server, identity.Region);
                 currentCharacterId = saved.Id; attribution.DetectedKey = key; connection.CharacterRefused = null; connection.SaveAsked = connection.Unsaved = ""; await ReloadAsync();
-                Log.Info($"{identity.CharacterName} · {identity.Server} is saved to the account."); Status("");
+                Log.Info($"{names.Own(identity.CharacterName)} · {identity.Server} is saved to the account."); Status("");
             }
             if (attribution.OdyleMissingKey == key) _ = MarkNoOdyleAsync();
             // A world load still waiting for its owner is where the character just named arrived.
@@ -2316,8 +2414,8 @@ public partial class MainWindow : Window
                 if (connection.SaveAsked == ReaderAttribution.KeyOf(identity)) connection.Unsaved = connection.SaveAsked;
             }
             // Anything else is an answer: asked the same again, the server says the same (a 31st character, say).
-            else if (attribution.DetectedKey != ReaderAttribution.KeyOf(identity)) connection.CharacterRefused = (ReaderAttribution.KeyOf(identity), Describe(error));
-            Status(T("Could not save the detected character: {0}", Describe(error)));
+            else if (attribution.DetectedKey != ReaderAttribution.KeyOf(identity)) connection.CharacterRefused = (ReaderAttribution.KeyOf(identity), Told(error));
+            Status(T("Could not save the detected character: {0}", Told(error)));
             RenderHero();
         }
         finally { attribution.NamesWaiting--; operations.Release(); }
@@ -2329,8 +2427,8 @@ public partial class MainWindow : Window
     {
         if (api is null || currentCharacterId.Length == 0 || attribution.DetectedKey != attribution.OdyleMissingKey || connection.NoOdyleSent == currentCharacterId) return;
         var id = currentCharacterId; connection.NoOdyleSent = id;
-        try { await api.NoOdyleAsync(id); Log.Info($"No Odyle yet on {attribution.GameName}: the rooms are told."); }
-        catch (Exception error) { Log.Info($"No Odyle yet on {attribution.GameName}, not told to the server: {Describe(error)}"); }
+        try { await api.NoOdyleAsync(id); Log.Info($"No Odyle yet on {names.Own(attribution.GameName)}: the rooms are told."); }
+        catch (Exception error) { Log.Info($"No Odyle yet on {names.Own(attribution.GameName)}, not told to the server: {Describe(error)}"); }
     }
 
     // ----- Location sharing -----
@@ -2700,12 +2798,12 @@ public partial class MainWindow : Window
         }
         // The reader starts before the server is asked (#86): a snapshot it read meanwhile came with a world load and
         // waits for the game to name its character like any other, so the character is not taken over.
-        if (!attribution.TakeOver(handed, DateTimeOffset.UtcNow)) { Log.Info($"Did not take over {handed.CharacterName}: the game loaded a character since the restart."); return; }
+        if (!attribution.TakeOver(handed, DateTimeOffset.UtcNow)) { Log.Info($"Did not take over {names.Own(handed.CharacterName)}: the game loaded a character since the restart."); return; }
         // The party and force the rosters said before the restart: the game sends no roster until the group changes.
         if (groups.Restore(handed.Party, handed.Force, handed.GroupOwner, handed.GroupMember))
             Log.Info($"Took over the group from before the restart: {(groups.Party.Length > 0 ? "in a party" : "in no party")}, {(groups.Force.Length > 0 ? "in a force" : "in no force")}.");
         currentCharacterId = character.Id;
-        Log.Info($"Took over {handed.CharacterName} ({attribution.Latest!.Total} Odyle) from before the restart.");
+        Log.Info($"Took over {names.Own(handed.CharacterName)} ({attribution.Latest!.Total} Odyle) from before the restart.");
         await PublishCoreAsync();
         RenderHero();
     }
@@ -2810,7 +2908,7 @@ public partial class MainWindow : Window
             if (!IsVisible) Notify(T("Odyle is no longer paired"), Unpaired);
         }
         catch (ServerBusyException error) { link.LastTick = error.Until; Log.Warn($"Server busy (429); requests pause until {error.Until.ToLocalTime():HH:mm:ss}."); RenderBusy(); }
-        catch (Exception error) { link.Failed(error); Log.Warn($"Heartbeat failed: {error.Message}"); Status(Describe(error)); }
+        catch (Exception error) { link.Failed(error); Log.Warn($"Heartbeat failed: {error.Message}"); Status(Told(error)); }
         finally { operations.Release(); }
     }
     private async Task DisconnectAsync(string message, bool clearSaved)
@@ -2872,9 +2970,10 @@ public partial class MainWindow : Window
     // for the party, so Odyle asks first (Settings turns the question off).
     private async Task QuitAskedAsync()
     {
-        if (preferences.ConfirmQuit && LiveHandover() is { } live && MessageBox.Show(T("Quit Odyle? It stops reading {0}, and your party sees {0} offline.\n\nSettings can turn this question off.", live.CharacterName), "Odyle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (preferences.ConfirmQuit && LiveHandover() is { } live && MessageBox.Show(QuitQuestion(live.CharacterName), "Odyle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         await QuitAsync();
     }
+    private string QuitQuestion(string character) => T("Quit Odyle? It stops reading {0}, and your party sees {0} offline.\n\nSettings can turn this question off.", names.Own(character));
     // "Odyle.exe --unpair" (the uninstaller) asks the running Odyle to quit before it forgets the pairing.
     public async void QuitOnRequest() { Log.Info("Another start of Odyle (--quit or --unpair) asked this one to quit."); await Guarded("Quitting on request", () => QuitAsync()); }
     // How quitting ends the app: restarted (in the tray when it was hidden) or shut down. The checks end nothing.
@@ -2895,7 +2994,7 @@ public partial class MainWindow : Window
         await operations.WaitAsync();
         // A restart hands the live character to the next start (TakeOverAsync) instead of marking it stale.
         var handover = restart ? LiveHandover() : null;
-        if (handover is not null) { HandoverStore.Save(handover); Log.Info($"Handing {handover.CharacterName} over to the restart."); }
+        if (handover is not null) { HandoverStore.Save(handover); Log.Info($"Handing {names.Own(handover.CharacterName)} over to the restart."); }
         try { await Task.WhenAny(StopCaptureAsync(invalidate: handover is null), Task.Delay(4000)); realtime?.Dispose(); api?.Dispose(); discord.Dispose(); }
         finally
         {
